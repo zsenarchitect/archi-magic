@@ -1,0 +1,277 @@
+{
+  "_comment": "Test data for tests/test-rhino-setup.ps1. Classes are set by what the code does, not by the RhinoAI readOnly/destructive flags (they are inconsistent). ask = can change a file, the model, Rhino itself or the machine. view-change = changes camera, display mode or selection, not the model or a file. read-only = changes nothing. always_ask = keeps its ask rule in do-not-ask mode (-NoAsk); the list must equal $CoreTools in scripts/rhino-setup.ps1.",
+  "pinned_sha": "8c9693f7b85f7fecc52f0d6c93620bcfa400909a",
+  "repo": "mcneel/RhinoAI",
+  "pin_bump_checklist": [
+    "Set the new sha in .claude-plugin/marketplace.json.",
+    "List every tool at the new commit: search for McpServerTool in rhino/plugin, rhino/router and rhino/plugin/Internal, and for tool names in cc-plugin/router-launcher.mjs.",
+    "Diff that list against the tools array in this file.",
+    "Read the code of each new tool and give it a class: ask, read-only or view-change. Do not trust the RhinoAI readOnly or destructive flags.",
+    "Check every removed or renamed tool: remove its dead ask rule.",
+    "Add each new ask tool to $WriteTools in scripts/rhino-setup.ps1 and to this file. Add every new tool to this file. Decide for each new ask tool whether it is always_ask (keeps asking in do-not-ask mode) and update $CoreTools to match.",
+    "Set pinned_sha in this file. Run tests/test-rhino-setup.ps1.",
+    "Re-check SKILL.md step 3 (plugin install and settings) and kit-README.md (tool list, router settings, Rhino 9 text)."
+  ],
+  "tools": [
+    {
+      "name": "run_python",
+      "source": "rhino/plugin/Tools/RunPythonTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "run_csharp",
+      "source": "rhino/plugin/Tools/RunCSharpTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "run_command",
+      "source": "rhino/plugin/Tools/RunCommandTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "open_doc",
+      "source": "rhino/plugin/Tools/OpenDocTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "save_doc",
+      "source": "rhino/plugin/Tools/SaveDocTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "close_doc",
+      "source": "rhino/plugin/Tools/CloseDocTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "set_layer_material",
+      "source": "rhino/plugin/Tools/SetLayerMaterialTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "manage_plugin_commands",
+      "source": "rhino/plugin/Tools/CreateTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "list_objects",
+      "source": "rhino/plugin/Tools/ListObjectsTool.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "get_context",
+      "source": "rhino/plugin/Tools/GetContextTool.ai.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "get_selection",
+      "source": "rhino/plugin/Tools/GetSelectionTool.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "get_commands",
+      "source": "rhino/plugin/Tools/GetCommandsTool.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "get_viewport_image",
+      "source": "rhino/plugin/Tools/GetViewportImageTool.cs",
+      "class": "view-change"
+    },
+    {
+      "name": "set_camera",
+      "source": "rhino/plugin/Tools/SetCameraTool.cs",
+      "class": "view-change"
+    },
+    {
+      "name": "set_selection",
+      "source": "rhino/plugin/Tools/SetSelectionTool.cs",
+      "class": "view-change"
+    },
+    {
+      "name": "zoom_to_layer",
+      "source": "rhino/plugin/Tools/ZoomToLayerTool.cs",
+      "class": "view-change"
+    },
+    {
+      "name": "zoom_to_object",
+      "source": "rhino/plugin/Tools/ZoomToObjectTool.cs",
+      "class": "view-change"
+    },
+    {
+      "name": "ask_user",
+      "source": "rhino/plugin/Tools/AskUserTool.ai.cs",
+      "class": "read-only",
+      "note": "InPanelOnly: hidden from external clients. Asks the user a question in the Rhino panel."
+    },
+    {
+      "name": "g1_apply_graph",
+      "source": "rhino/plugin/Tools/GH1/GH1_ApplyGraphTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g1_clear_canvas",
+      "source": "rhino/plugin/Tools/GH1/GH1_ClearCanvasTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g1_connect",
+      "source": "rhino/plugin/Tools/GH1/GH1_ConnectTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g1_connect_many",
+      "source": "rhino/plugin/Tools/GH1/GH1_ConnectManyTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g1_delete_component",
+      "source": "rhino/plugin/Tools/GH1/GH1_DeleteComponentTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g1_describe_component",
+      "source": "rhino/plugin/Tools/GH1/GH1_DescribeComponentTool.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "g1_get_canvas_graph",
+      "source": "rhino/plugin/Tools/GH1/GH1_GetCanvasGraphTool.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "g1_place_component",
+      "source": "rhino/plugin/Tools/GH1/GH1_PlaceComponentTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g1_place_slider",
+      "source": "rhino/plugin/Tools/GH1/GH1_PlaceSliderTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g1_search_components",
+      "source": "rhino/plugin/Tools/GH1/GH1_SearchComponentsTool.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "g1_solve_graph",
+      "source": "rhino/plugin/Tools/GH1/GH1_SolveTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g1_start",
+      "source": "rhino/plugin/Tools/GH1/GH1_StartTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_apply_graph",
+      "source": "rhino/plugin/Tools/GH2/GH2_ApplyGraphTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_clear_canvas",
+      "source": "rhino/plugin/Tools/GH2/GH2_ClearCanvasTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_connect",
+      "source": "rhino/plugin/Tools/GH2/GH2_ConnectTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_connect_many",
+      "source": "rhino/plugin/Tools/GH2/GH2_ConnectManyTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_delete_component",
+      "source": "rhino/plugin/Tools/GH2/GH2_DeleteComponentTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_describe_component",
+      "source": "rhino/plugin/Tools/GH2/GH2_DescribeComponentTool.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "g2_get_canvas_graph",
+      "source": "rhino/plugin/Tools/GH2/GH2_GetCanvasGraphTool.ai.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "g2_place_component",
+      "source": "rhino/plugin/Tools/GH2/GH2_PlaceComponentTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_place_slider",
+      "source": "rhino/plugin/Tools/GH2/GH2_PlaceSliderTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_search_components",
+      "source": "rhino/plugin/Tools/GH2/GH2_SearchComponentsTool.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "g2_solve_canvas",
+      "source": "rhino/plugin/Tools/GH2/GH2_SolveTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "g2_start",
+      "source": "rhino/plugin/Tools/GH2/GH2_StartTool.cs",
+      "class": "ask"
+    },
+    {
+      "name": "spawn_slot",
+      "source": "rhino/router/Tools/SpawnSlotTool.ai.cs",
+      "class": "ask"
+    },
+    {
+      "name": "close_slot",
+      "source": "rhino/router/Tools/SpawnSlotTool.ai.cs",
+      "class": "ask"
+    },
+    {
+      "name": "list_slots",
+      "source": "rhino/router/Tools/SpawnSlotTool.ai.cs",
+      "class": "read-only"
+    },
+    {
+      "name": "_router_quit_app",
+      "source": "rhino/plugin/Internal/RouterControlTool.ai.cs",
+      "class": "ask",
+      "always_ask": true,
+      "note": "Sets Modified=false on every open document, then runs _Exit. Unsaved work is lost."
+    },
+    {
+      "name": "_router_close_listener",
+      "source": "rhino/plugin/Internal/RouterControlTool.ai.cs",
+      "class": "ask",
+      "always_ask": true,
+      "note": "Closes the listener document without saving."
+    },
+    {
+      "name": "_router_spawn_listener",
+      "source": "rhino/plugin/Internal/RouterControlTool.ai.cs",
+      "class": "ask",
+      "always_ask": true,
+      "note": "Creates a new document and listener."
+    },
+    {
+      "name": "install_rhino_mcp_platform",
+      "source": "cc-plugin/router-launcher.mjs",
+      "class": "ask",
+      "always_ask": true,
+      "note": "Fallback tool, listed only when the Rhino-MCP-Platform package is missing. Runs yak install."
+    },
+    {
+      "name": "rhino_not_installed",
+      "source": "cc-plugin/router-launcher.mjs",
+      "class": "read-only",
+      "note": "Fallback tool, listed only when Rhino is not installed. Returns text."
+    }
+  ]
+}
