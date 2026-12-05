@@ -1,11 +1,11 @@
 ---
 name: am-revit2rhino
-description: Send the active Revit 3D view to Rhino 8 on the same PC. The user picks one of two routes. DWG route - Revit's own DWG export of the 3D view (ACIS solids, internal origin; it writes a file and does not change the model), then an import into Rhino with an explicit unit. Mesh route - read element meshes and element ids with a read-only query, then rebuild them in Rhino as meshes with the Revit element id as user text, for traceability (slower on big views). Both routes check that a target .3dm is not open, label the units, and report counts. Use when the user asks to "send this view to Rhino", "Revit to Rhino", "export the 3D view to Rhino", "bring the Revit model into Rhino", "Revit meshes with element ids in Rhino". NOT for Rhino to Revit (use am-rhino2revit), NOT for a 3D viewer page (use am-model-viewer), and NOT for connecting Claude to Rhino (use am-rhino-setup).
+description: Send the active Revit 3D view to Rhino 8 or 9 on the same PC. The user picks one of two routes. DWG route - Revit's own DWG export of the 3D view (ACIS solids, internal origin; it writes a file and does not change the model), then an import into Rhino with an explicit unit. Mesh route - read element meshes and element ids with a read-only query, then rebuild them in Rhino as meshes with the Revit element id as user text, for traceability (slower on big views). Both routes check that a target .3dm is not open, label the units, and report counts. Use when the user asks to "send this view to Rhino", "Revit to Rhino", "export the 3D view to Rhino", "bring the Revit model into Rhino", "Revit meshes with element ids in Rhino". NOT for Rhino to Revit (use am-rhino2revit), NOT for a 3D viewer page (use am-model-viewer), and NOT for connecting Claude to Rhino (use am-rhino-setup).
 ---
 
 # am-revit2rhino
 
-Sends the geometry of one Revit 3D view to Rhino 8 on the same PC. Revit and Rhino must both run on this PC.
+Sends the geometry of one Revit 3D view to Rhino 8 or 9 on the same PC. Revit and Rhino must both run on this PC.
 
 Two terms:
 - **Internal origin**: the 0,0,0 point of Revit's own coordinates. Both routes keep it, so the geometry lands at the same coordinates in Rhino.
@@ -14,7 +14,7 @@ Two terms:
 ## Before you start
 
 1. Revit: call `get_context` first (house rules). Note the document title and the active view. The active view must be a 3D view. If it is not, ask the user to open the 3D view to send. Do not change the view yourself.
-2. Rhino: if the Rhino tools are missing, use am-rhino-setup first. Run `list_slots`, then `get_context`, and use the slot id that `list_slots` shows. Find a slot by its pid, not by its name. Read `references/rhino-gotchas.md` in am-rhino-setup, mainly "Slots", "Units between Revit and Rhino" and "After a timeout or a dropped call".
+2. Rhino: if the Rhino tools are missing, use am-rhino-setup first. Run `list_slots`, then confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name), and use the slot id that `list_slots` shows. Find a slot by its pid, not by its name. Read `references/rhino-gotchas.md` in am-rhino-setup, mainly "Slots", "Units between Revit and Rhino" and "After a timeout or a dropped call".
 3. Tell the user that geometry and names from the model go to the AI provider. Use this skill only on projects where that is allowed.
 4. Make a work folder with an absolute path, for example `C:/Users/<user>/am-revit2rhino/<yyyyMMdd-HHmmss>/`. Use forward slashes. Never pass `%TEMP%` or a relative path to a Revit script: it resolves inside the Revit process.
 
@@ -34,7 +34,7 @@ Never guess a unit. If a unit is `None` or a custom unit, ask the user.
 
 ## Check the target
 
-- Open document: call `get_context`, or run a one-line read with `run_python` that returns `str(__rhino_doc__.ModelUnitSystem)`. That is the target unit.
+- Open document: run a one-line read with `run_python` that returns `str(__rhino_doc__.ModelUnitSystem)`. That is the target unit.
 - A .3dm file:
   1. Run `python "<this skill dir>\scripts\transfer_units.py" target --path "<full path>.3dm"`.
   2. `locked`: Rhino has the file open (`<file>.3dm.rhl` exists). Stop. Tell the user to close the file, or to pick the open document as the target. Do not delete the lock file.

@@ -1,6 +1,6 @@
 ---
 name: am-rhino-model-health
-description: Read-only health check of the open Rhino 8 document through McNeel's rhino-mcp tools, as a short ranked report. It checks units and tolerance, counts objects by type and by layer, and finds invalid geometry, very small stray objects, open polysurfaces, objects on the Default layer, empty layers, unused block definitions and hidden or locked objects. Before a mesh-only export it finds breps without render meshes and ground surfaces that face down. Also checks massing solids after an edit (closed solids, overhang and sliver faces, volume change against the base option, next option name) and texture paths after a repath (paths outside the folder, missing files, embedded images). Use when the user asks "check my Rhino model", "Rhino model health", "check the massing option", "check Rhino texture paths", "is my Rhino file clean", "Rhino tolerance check", "bad objects in Rhino", "unused blocks in Rhino", "missing render meshes", "ground faces down". NOT for Revit models (use am-model-health), NOT for fixing or deleting anything (use am-rhino-layer-cleanup for layers), NOT for areas (use am-rhino-area-report), and NOT for connecting Claude to Rhino (use am-rhino-setup).
+description: Read-only health check of the open Rhino 8 or 9 document through McNeel's rhino-mcp tools, as a short ranked report. It checks units and tolerance, counts objects by type and by layer, and finds invalid geometry, very small stray objects, open polysurfaces, objects on the Default layer, empty layers, unused block definitions and hidden or locked objects. Before a mesh-only export it finds breps without render meshes and ground surfaces that face down. Also checks massing solids after an edit (closed solids, overhang and sliver faces, volume change against the base option, next option name) and texture paths after a repath (paths outside the folder, missing files, embedded images). Use when the user asks "check my Rhino model", "Rhino model health", "check the massing option", "check Rhino texture paths", "is my Rhino file clean", "Rhino tolerance check", "bad objects in Rhino", "unused blocks in Rhino", "missing render meshes", "ground faces down". NOT for Revit models (use am-model-health), NOT for fixing or deleting anything (use am-rhino-layer-cleanup for layers), NOT for areas (use am-rhino-area-report), and NOT for connecting Claude to Rhino (use am-rhino-setup).
 ---
 
 # am-rhino-model-health
@@ -12,7 +12,7 @@ The script `scripts/rhino_health.py` does the work. Read the file and pass its f
 ## Before you start
 
 1. If the Rhino tools are missing, use am-rhino-setup first.
-2. Call `get_context`. It shows which Rhino and document the tools target. If more than one Rhino is open, ask the user which one to check, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist.
+2. Confirm the document and the slot (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). If more than one Rhino is open, ask the user which one to check, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist. When other agent sessions can use Rhino too, run `spawn_slot` and use only your own slot. Pass it on every call, and never use the default auto-started slot. Write the slot id in your report. Do not run Rhino calls in parallel on one slot, even when the house rules below say to use subagents for independent parts. Empty stdout with no `AM_RESULT` line means that the script did not run (see "Commands that wait" in that page).
 3. Claude Code asks before every `run_python` call (the setup added this rule). Tell the user that this script only reads the model, then let them approve.
 
 ## Steps
@@ -60,7 +60,19 @@ Run `scripts/rhino_texture_check.py` with `run_python`. It only reads.
 - Report `texture_count`, `outside_folder`, `missing`, `name_clashes`, `embedded_files`, `stale_text_hits` and, for `paths`, `shared_names`. `ok` is true only when there are no paths outside the folder, no missing files, no embedded files, no stale text hits and no shared names. `embedded_files` is null when this Rhino cannot count them. Say so.
 - A passing script is not the full check. The recipe also attaches all models in a new Rhino. Not verified live: the byte search and the `paths` mode.
 
-The full recipe is `references/texture-repath.md` in am-rhino-setup.
+The full recipe is `references/texture-repath.md` in am-rhino-setup. The recipe requires a clean host file for every worksession.
+
+## Find autosave and backup files after a crash
+
+Use this when Rhino crashed or closed and the user fears lost work. It needs no Rhino, and Rhino can stay closed. It only lists files.
+
+1. Run in a terminal: `python scripts/rhino_recovery_files.py --defaults "<folder of the .3dm>"`. Give more folders as more arguments. Use `--days 7` to list only the last week, and `--json` for JSON.
+2. The list shows `.3dmbak` and `.bak` backups, `.rhl` lock files, and `.3dm` autosave or recovery files. Each line has the time, size and path. The newest file is first.
+3. `--defaults` searches the Windows temp folder and the per-user McNeel folders. These places are an assumption for Rhino 8. One real Rhino 8 install kept its autosave file in the per-user McNeel folder, under `Rhinoceros\8.0\AutoSave`. The user can change the autosave folder in Rhino, in Options > Files > Autosave. Ask the user for that folder when the list is empty.
+4. Tell the user which file is newest and how old it is. A `.rhl` file is a lock, not a model. A stale one does not hold any work.
+5. The user opens a candidate in Rhino and uses Save As with a new name. Never open, copy or overwrite a file for the user without a yes. Never overwrite the original file.
+
+Revit counterpart: `am-revit-crash-doctor` reads the Revit journals after a crash.
 
 ## Rules
 
