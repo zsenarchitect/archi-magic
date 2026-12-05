@@ -34,6 +34,7 @@ import json
 import os
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # also under python -I
 
 
 def isolated_hint(packages, no_user_site=None, user_site=None):
@@ -185,6 +186,8 @@ def main(argv=None):
     ap.add_argument("--source-col", help="column that names the source issue of each sheet (for find_sources.py --source-map)")
     ap.add_argument("--json")
     a = ap.parse_args(argv)
+    from winpath import fix_args  # Git Bash /c/... paths on Windows
+    fix_args(a, ("xlsx", "json"))
     for stream in (sys.stdout, sys.stderr):  # file names can hold characters the Windows console code page lacks
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")

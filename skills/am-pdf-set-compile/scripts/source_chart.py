@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # also under python -I
 
 
 def isolated_hint(packages, no_user_site=None, user_site=None):
@@ -136,6 +137,8 @@ def main(argv=None):
     ap.add_argument("--note", action="append", default=[], help='SHEET=TEXT, for the "Note" column (repeatable)')
     ap.add_argument("--notes", help='JSON file {"SHEET": "text"} for the "Note" column')
     a = ap.parse_args(argv)
+    from winpath import fix_args  # Git Bash /c/... paths on Windows
+    fix_args(a, ("plan", "out", "base", "notes"))
     for stream in (sys.stdout, sys.stderr):  # file names can hold characters the Windows console code page lacks
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")

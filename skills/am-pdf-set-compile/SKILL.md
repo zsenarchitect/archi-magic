@@ -61,6 +61,7 @@ Record these for each package. Use them on every rebuild of that package.
    - Whether a later rebuild may replace the output file. Ask once for each package.
 2. **Check Python.** Run `python "<skill dir>\scripts\compile_set.py" --check` and `python "<skill dir>\scripts\read_sheet_list.py" --check`. Exit 3 means a library is missing. Ask before you install it with `python -m pip install --user <name>`.
    - Run the scripts of this skill without `-I` and `-s`. These flags hide the per-user packages folder, where `pip install --user` puts pypdf, pdfplumber and openpyxl. Give file paths as arguments, and do not run a script from the folder that holds the PDF files. If a script prints `ISOLATED-MODE`, run it again without these flags.
+   - Give Windows paths (`C:/...` or `C:\...`) to the scripts. In Git Bash, the scripts convert a `/c/...` path, but `cygpath -w` is the safe way.
 3. **Find the issue column.** Run:
    `python "<skill dir>\scripts\read_sheet_list.py" "<list.xlsx>" --columns`
    It prints each tab and the header rows of each column (issue name, purpose, date). Pick the column whose header matches the package. If more than one column matches, or none matches, ask with AskUserQuestion. Show the header text of each candidate column.

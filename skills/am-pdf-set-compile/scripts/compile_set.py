@@ -54,6 +54,7 @@ import json
 import os
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # also under python -I
 import time
 
 
@@ -535,6 +536,8 @@ def main(argv=None):
     ap.add_argument("--remove", action="append", default=[], help="sheet to remove with --edit (repeatable)")
     ap.add_argument("--out", dest="edit_out", help="new file for --edit (without it, --overwrite replaces the PDF after a backup)")
     a = ap.parse_args(argv)
+    from winpath import fix_args  # Git Bash /c/... paths on Windows
+    fix_args(a, ("src", "sheets", "out", "report", "fallback", "plan", "check_list", "edit", "edit_out"))
     for stream in (sys.stdout, sys.stderr):  # file names can hold characters the Windows console code page lacks
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
