@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import glob
 import io
 import json
 import os
@@ -57,6 +56,16 @@ SIGNAL_RX = re.compile(
     r"revit_busy|pipe_error|ResultSerializationError|Traceback \(most recent call last\)|\"ok\"\s*:\s*false",
     re.IGNORECASE,
 )
+# User text that the user did not type. It never counts as a correction.
+NOT_TYPED_RX = re.compile(
+    r"^\s*(?:<task-notification|<local-command-|This session is being continued from a previous conversation"
+    r"|STOP\. READ THIS FIRST|You are a forked (?:worker|agent|process)|You are a fork)",
+    re.IGNORECASE,
+)
+# pyRevit tools whose result is a status report of a call. Other tools print text (skills, files, search).
+STATUS_TOOLS = ("run_query", "run_modify", "run_automation", "capture_view", "inspect_elements",
+                "show_elements", "navigate_revit_link", "get_run")
+STATUS_KEYS = ("status", "error", "error_code", "code", "reason", "type")
 INPUT_KEYS = ("skill", "subagent_type", "description", "command", "file_path", "pattern", "query", "url", "path")
 
 
@@ -181,6 +190,44 @@ def _block_text(content: Any) -> str:
     return ""
 
 
+def is_correction(text: str) -> bool:
+    """True when typed user text looks like a correction. Notices and summaries do not count."""
+    return not NOT_TYPED_RX.match(text or "") and bool(CORRECTION_RX.search(text or ""))
+
+
+def _is_status_tool(name: str) -> bool:
+    """True for a pyRevit run tool. The server name can differ (mcp__pyrevit__x, mcp__plugin_y_pyrevit__x)."""
+    parts = (name or "").split("__")
+    return len(parts) >= 3 and parts[0] == "mcp" and "pyrevit" in parts[1].lower() and parts[-1] in STATUS_TOOLS
+
+
+def _is_shell_tool(name: str) -> bool:
+    return name in ("Bash", "PowerShell")
+
+
+def status_signal(body: str) -> Optional[str]:
+    """Signal text from the JSON status fields of a pyRevit tool result, or None.
+
+    Only the status fields are read ("ok", "status", "error", ...), not the whole text.
+    """
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if data.get("ok") is False:
+        return '"ok": false'
+    for key in STATUS_KEYS:
+        val = data.get(key)
+        if isinstance(val, dict):
+            val = " ".join(str(val.get(k) or "") for k in STATUS_KEYS)
+        m = SIGNAL_RX.search(str(val or ""))
+        if m:
+            return m.group(0)
+    return None
+
+
 def _first_line(text: str) -> str:
     """First non-empty line. A bare 'Exit code N' line also gets the next line (the message)."""
     lines = [line for line in str(text or "").splitlines() if line.strip()]
@@ -209,19 +256,79 @@ def skill_name(raw: Any) -> Optional[str]:
     return m.group(1) if m else None
 
 
+LONG_PATH_LIMIT = 240  # Windows stops at 260 characters; stay below it to be safe.
+
+
+def long_path(path: str) -> str:
+    """Return a path that Windows can open when it is longer than 260 characters.
+
+    On Windows the extended-length prefix is added to an absolute path (a network path
+    gets the UNC form). On Linux and macOS, and for a short path, the path is unchanged.
+    The prefix is built with chr(92), so no backslash-question-mark text is needed in code.
+    """
+    if os.name != "nt" or not path:
+        return path
+    bs = chr(92)
+    if path.startswith(bs * 2 + "?" + bs) or path.startswith(bs * 2 + "." + bs):
+        return path
+    full = os.path.abspath(path)
+    if len(full) < LONG_PATH_LIMIT:
+        return path
+    if full.startswith(bs * 2):
+        return bs * 2 + "?" + bs + "UNC" + bs + full[2:]
+    return bs * 2 + "?" + bs + full
+
+
+def _reason(exc: BaseException) -> str:
+    """Short reason for a skipped file. It never holds a path (strerror has none)."""
+    text = getattr(exc, "strerror", None) or type(exc).__name__
+    return SPACE_RX.sub(" ", str(text)).strip()[:80] or type(exc).__name__
+
+
+def _list_jsonl(folder: str, skipped: Dict[str, int]) -> List[str]:
+    """Names of the .jsonl files in a folder. A folder that cannot be listed is counted as skipped."""
+    try:
+        with os.scandir(long_path(folder)) as it:
+            return sorted(e.name for e in it if e.name.endswith(".jsonl"))
+    except OSError as exc:
+        _count(skipped, exc)
+        return []
+
+
+def _list_dirs(folder: str, skipped: Dict[str, int]) -> List[str]:
+    try:
+        with os.scandir(long_path(folder)) as it:
+            return sorted(e.name for e in it if e.is_dir())
+    except OSError as exc:
+        _count(skipped, exc)
+        return []
+
+
+def _count(skipped: Dict[str, int], exc: BaseException) -> None:
+    key = _reason(exc)
+    skipped[key] = skipped.get(key, 0) + 1
+
+
+def skipped_line(skipped: Dict[str, int]) -> str:
+    """One header line for the files that could not be read: counts and reasons, no path."""
+    total = sum(skipped.values())
+    why = "; ".join("%d x %s" % (n, r) for r, n in sorted(skipped.items()))
+    return "SKIPPED: %d file(s) or folder(s) could not be read (%s). Their events are missing from this digest." % (total, why)
+
+
 def is_scout_transcript(path: str) -> bool:
     """True for the transcript of a feedback scout run (its .meta.json names the scout agent)."""
     meta = path[: -len(".jsonl")] + ".meta.json"
-    if os.path.isfile(meta):
+    if os.path.isfile(long_path(meta)):
         try:
-            with io.open(meta, "r", encoding="utf-8-sig") as fh:
+            with io.open(long_path(meta), "r", encoding="utf-8-sig") as fh:
                 agent = str(json.load(fh).get("agentType") or "")
             return agent == SCOUT_AGENT or agent.endswith(":" + SCOUT_AGENT)
         except (ValueError, OSError, AttributeError):
             pass
     # No readable meta file: look at the first prompt of a subagent transcript.
     try:
-        with io.open(path, "r", encoding="utf-8", errors="replace") as fh:
+        with io.open(long_path(path), "r", encoding="utf-8", errors="replace") as fh:
             for _ in range(5):
                 line = fh.readline()
                 if not line:
@@ -245,7 +352,7 @@ def read_events(path: str, since: dt.datetime, text_chars: int = 160) -> Dict[st
     pyrevit_calls = 0
     skills = set()
     bad_lines = 0
-    with io.open(path, "r", encoding="utf-8", errors="replace") as fh:
+    with io.open(long_path(path), "r", encoding="utf-8", errors="replace") as fh:
         for raw in fh:
             raw = raw.strip()
             if not raw:
@@ -293,7 +400,7 @@ def read_events(path: str, since: dt.datetime, text_chars: int = 160) -> Dict[st
                         continue
                     text = TAG_RX.sub(" ", REMINDER_RX.sub(" ", content))
                     if text.strip():
-                        add("user", text, correction=bool(CORRECTION_RX.search(text)))
+                        add("user", text, correction=is_correction(REMINDER_RX.sub(" ", content)))
                     continue
                 for b in content if isinstance(content, list) else []:
                     if not isinstance(b, dict):
@@ -303,14 +410,19 @@ def read_events(path: str, since: dt.datetime, text_chars: int = 160) -> Dict[st
                         body = bound(_block_text(b.get("content")))
                         if b.get("is_error"):
                             add("result", _first_line(body), tool=name, error=True)
-                        else:
-                            sig = SIGNAL_RX.search(body)
+                            # A signal word counts in a real error of a code or shell tool, not of a reader tool.
+                            sig = SIGNAL_RX.search(body) if (_is_status_tool(name) or _is_shell_tool(name)) else None
                             if sig:
                                 add("signal", sig.group(0) + ": " + _first_line(body), tool=name)
+                        elif _is_status_tool(name):
+                            # A successful call can still report a status in its JSON fields.
+                            sig = status_signal(body.strip())
+                            if sig:
+                                add("signal", sig + ": " + _first_line(body), tool=name)
                     elif b.get("type") == "text":
                         text = REMINDER_RX.sub(" ", bound(b.get("text")))
                         if text.strip():
-                            add("user", text, correction=bool(CORRECTION_RX.search(text)))
+                            add("user", text, correction=is_correction(text))
             else:
                 for b in content if isinstance(content, list) else []:
                     if not isinstance(b, dict):
@@ -335,12 +447,21 @@ def find_sessions(projects: str, since: dt.datetime) -> Dict[str, Any]:
     since_ts = since.timestamp()
     groups: Dict[str, Dict[str, Any]] = {}
     scouts = 0
-    mains = glob.glob(os.path.join(projects, "*", "*.jsonl"))
-    subs = glob.glob(os.path.join(projects, "*", "*", "subagents", "*.jsonl"))
+    skipped: Dict[str, int] = {}
+    mains: List[str] = []
+    subs: List[str] = []
+    for proj in _list_dirs(projects, skipped):
+        pdir = os.path.join(projects, proj)
+        mains.extend(os.path.join(pdir, n) for n in _list_jsonl(pdir, skipped))
+        for sess in _list_dirs(pdir, skipped):
+            sdir = os.path.join(pdir, sess, "subagents")
+            if os.path.isdir(long_path(sdir)):
+                subs.extend(os.path.join(sdir, n) for n in _list_jsonl(sdir, skipped))
     for path in mains + subs:
         try:
-            mtime = os.path.getmtime(path)
-        except OSError:
+            mtime = os.path.getmtime(long_path(path))
+        except OSError as exc:
+            _count(skipped, exc)
             continue
         if mtime <= since_ts:
             continue
@@ -361,16 +482,18 @@ def find_sessions(projects: str, since: dt.datetime) -> Dict[str, Any]:
         g["mtime"] = max(g["mtime"], mtime)
     # A subagent whose main file did not change still belongs to its session.
     for key, g in groups.items():
-        if g["main"] is None and os.path.isfile(key + ".jsonl"):
+        if g["main"] is None and os.path.isfile(long_path(key + ".jsonl")):
             g["main"] = key + ".jsonl"
         g["subagents"].sort()
-    return {"sessions": sorted(groups.values(), key=lambda s: s["mtime"], reverse=True), "scouts_skipped": scouts}
+    return {"sessions": sorted(groups.values(), key=lambda s: s["mtime"], reverse=True), "scouts_skipped": scouts,
+            "skipped": skipped}
 
 
 def build_digest(projects: str, since: dt.datetime, max_sessions: int = 10, max_events: int = 400,
                  text_chars: int = 160, include_all: bool = False) -> str:
     found = find_sessions(projects, since)
     since_txt = since.strftime("%Y-%m-%dT%H:%M:%SZ")
+    skipped: Dict[str, int] = dict(found["skipped"])
     selected = []
     without = 0
     for s in found["sessions"]:
@@ -380,7 +503,8 @@ def build_digest(projects: str, since: dt.datetime, max_sessions: int = 10, max_
         for tag, path in files:
             try:
                 reads.append((tag, path, read_events(path, since, text_chars)))
-            except OSError:
+            except OSError as exc:
+                _count(skipped, exc)
                 reads.append((tag, path, {"events": [], "pyrevit_calls": 0, "skills": set(), "bad_lines": -1}))
         calls = sum(r["pyrevit_calls"] for _t, _p, r in reads)
         skills = sorted(set().union(*[r["skills"] for _t, _p, r in reads])) if reads else []
@@ -393,6 +517,8 @@ def build_digest(projects: str, since: dt.datetime, max_sessions: int = 10, max_
     if not selected:
         lines.append("DIGEST since %s: no session used archi-magic (%d changed session(s), %d scout transcript(s) skipped). "
                      "Nothing to read." % (since_txt, total, found["scouts_skipped"]))
+        if skipped:
+            lines.append(skipped_line(skipped))
         return "\n".join(lines) + "\n"
     shown = selected[:max_sessions]
     lines.append("DIGEST since %s: %d of %d changed session(s) %s; showing %d; %d scout transcript(s) skipped; "
@@ -401,6 +527,8 @@ def build_digest(projects: str, since: dt.datetime, max_sessions: int = 10, max_
                                                  len(shown), found["scouts_skipped"], without))
     lines.append("Columns: time (UTC), transcript, kind, tool, text. ERROR = failed tool call; "
                  "[correction?] = user text that may correct the agent.")
+    if skipped:
+        lines.append(skipped_line(skipped))
     for n, (s, reads, calls, skills) in enumerate(shown, 1):
         use = "pyRevit calls %d; skills %s" % (calls, ", ".join(skills) if skills else "none")
         lines.append("")
@@ -457,7 +585,7 @@ def main(argv=None) -> int:
     except ValueError as exc:
         sys.stdout.write("DIGEST ERROR: %s\n" % exc)
         return 2
-    if not os.path.isdir(args.projects):
+    if not os.path.isdir(long_path(args.projects)):
         sys.stdout.write("DIGEST ERROR: no projects folder at %s\n" % args.projects)
         return 2
     text = build_digest(args.projects, since, args.max_sessions, args.max_events, args.text_chars, args.all)

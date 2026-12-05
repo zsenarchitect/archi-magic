@@ -400,3 +400,151 @@ def test_the_private_key_header_is_redacted_after_any_run_of_dashes(dashes, befo
     text = "k " + head + "\nMIIEvQ\n" + "-" * dashes + "END " + "RSA " + "PRIVATE KEY" + "-" * dashes
     out = td.redact(text)
     assert "MIIEvQ" not in out
+
+
+# ---- false signals and false corrections (synthetic entries only) ----
+
+def _kinds(tmp_path, records):
+    return [(e["kind"], e["tool"], e["correction"], e["text"]) for e in _events_for(tmp_path, records)]
+
+
+def _result_events(tmp_path, tool, body, is_error=False):
+    recs = [tool_use(tool, {}, tid="r1"), tool_result(body, tid="r1", is_error=is_error)]
+    return [e for e in _events_for(tmp_path, recs) if e["kind"] in ("signal", "result")]
+
+
+@pytest.mark.parametrize("tool", ["mcp__pyrevit__get_skill", "mcp__pyrevit__list_skills", "Read", "Skill",
+                                  "Grep", "ToolSearch"])
+def test_reader_tool_text_with_signal_words_gives_no_signal(tmp_path, tool):
+    body = "Error names: revit_busy, pipe_error.\nTraceback (most recent call last) is a Python term."
+    assert _result_events(tmp_path, tool, body) == []
+
+
+def test_shell_result_with_a_printed_traceback_word_and_no_error_gives_no_signal(tmp_path):
+    assert _result_events(tmp_path, "Bash", "A1\nA2\nTraceback (most recent call last) was caught") == []
+
+
+def test_real_busy_error_of_a_code_tool_still_gives_revit_busy(tmp_path):
+    evs = _result_events(tmp_path, "mcp__pyrevit__run_modify", '{"ok": false, "error": "revit_busy"}', is_error=True)
+    assert [e["kind"] for e in evs] == ["result", "signal"]
+    assert "revit_busy" in evs[1]["text"]
+
+
+def test_busy_status_in_the_json_of_a_successful_code_tool_still_gives_revit_busy(tmp_path):
+    evs = _result_events(tmp_path, "mcp__pyrevit__run_query", '{"status": "revit_busy", "message": "wait"}')
+    assert [e["kind"] for e in evs] == ["signal"]
+    assert evs[0]["text"].startswith("revit_busy")
+
+
+def test_code_tool_result_that_only_prints_the_word_gives_no_signal(tmp_path):
+    body = '{"ok": true, "output": "the name revit_busy appears in this text"}'
+    assert _result_events(tmp_path, "mcp__pyrevit__run_query", body) == []
+
+
+def test_ok_false_in_a_successful_code_tool_result_still_gives_a_signal(tmp_path):
+    evs = _result_events(tmp_path, "mcp__pyrevit__run_modify", '{"ok": false, "error": "x"}')
+    assert [e["kind"] for e in evs] == ["signal"]
+
+
+@pytest.mark.parametrize("text", [
+    "<task-notification><task-id>x</task-id><summary>no, it did not finish; wrong path</summary></task-notification>",
+    "This session is being continued from a previous conversation. The user said no, that is wrong.",
+    "STOP. READ THIS FIRST. You are a forked worker process. Do not do it instead.",
+])
+def test_notices_summaries_and_fork_text_are_not_corrections(tmp_path, text):
+    for content in (text, [{"type": "text", "text": text}]):
+        evs = [e for e in _events_for(tmp_path, [rec("user", content)]) if e["kind"] == "user"]
+        assert len(evs) == 1 and evs[0]["correction"] is False
+
+
+@pytest.mark.parametrize("text", ["no, that is the wrong sheet", "Please undo that, you missed one"])
+def test_a_real_user_correction_still_counts(tmp_path, text):
+    for content in (text, [{"type": "text", "text": text}]):
+        evs = [e for e in _events_for(tmp_path, [rec("user", content)]) if e["kind"] == "user"]
+        assert len(evs) == 1 and evs[0]["correction"] is True
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("mcp__pyrevit__run_query", True),
+    ("mcp__plugin_archi-magic_pyrevit__run_modify", True),
+    ("mcp__PyRevit__get_run", True),
+    ("mcp__pyrevit__get_skill", False),
+    ("mcp__other__run_query", False),
+    ("run_query", False),
+    ("", False),
+])
+def test_status_tool_is_found_under_any_pyrevit_server_name(name, expected):
+    assert td._is_status_tool(name) is expected
+
+
+def test_plugin_prefixed_pyrevit_error_still_gives_a_signal(tmp_path):
+    evs = _result_events(tmp_path, "mcp__plugin_x_pyrevit__run_modify", '{"ok": false, "error": "revit_busy"}')
+    assert [e["kind"] for e in evs] == ["signal"]
+
+
+def _long_subagent_projects(tmp_path):
+    """A projects folder whose subagent log has a full path over 260 characters, or None."""
+    proj = tmp_path / "projects" / ("proj-" + "x" * 150)
+    sub = os.path.join(str(proj), "11111111-2222-3333-4444-555555555555", "subagents", "agent-" + "a" * 17 + ".jsonl")
+    assert len(sub) > 260
+    try:
+        os.makedirs(td.long_path(os.path.dirname(sub)), exist_ok=True)
+        with io.open(td.long_path(sub), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(tool_use("Skill", {"skill": "am-safe-change"}), separators=(",", ":")) + "\n")
+            fh.write(json.dumps(tool_result("error text", is_error=True), separators=(",", ":")) + "\n")
+        with io.open(td.long_path(str(proj / "11111111-2222-3333-4444-555555555555.jsonl")), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec("user", "hello")) + "\n")
+    except OSError:
+        return None
+    return str(tmp_path / "projects"), sub
+
+
+def test_long_path_is_unchanged_off_windows_or_when_short():
+    short = os.path.join("a", "b.jsonl")
+    assert td.long_path(short) == short
+    assert td.long_path("") == ""
+    if os.name != "nt":
+        assert td.long_path("/x/" + "y" * 300) == "/x/" + "y" * 300
+
+
+def test_long_path_prefix_on_windows():
+    import pytest
+    if os.name != "nt":
+        pytest.skip("the extended-length prefix is added on Windows only")
+    bs = chr(92)
+    out = td.long_path("C:" + bs + "a" * 300)
+    assert out.startswith(bs * 2 + "?" + bs + "C:")
+    assert td.long_path(out) == out
+
+
+def test_subagent_log_with_path_over_260_chars_is_read(tmp_path):
+    import pytest
+    made = _long_subagent_projects(tmp_path)
+    if made is None:
+        pytest.skip("this OS or folder cannot create a path over 260 characters")
+    projects, sub = made
+    text = td.build_digest(projects, td.parse_utc(BEFORE), include_all=True)
+    assert "1 subagent(s)" in text
+    assert "SKIPPED" not in text
+    assert "ERROR" in text and "am-safe-change" in text
+
+
+def test_unreadable_file_is_counted_in_the_header_without_a_path(tmp_path):
+    proj = tmp_path / "projects" / "proj-private-name"
+    write_jsonl(proj / "ok.jsonl", [rec("user", "hello")])
+    # A folder with a .jsonl name lists like a log but cannot be opened as a file.
+    os.makedirs(str(proj / "broken.jsonl"))
+    for extra in ([], ["--all"]):
+        out = subprocess.run([sys.executable, "-I", PY, "--since", BEFORE, "--projects", str(tmp_path / "projects")] + extra,
+                             capture_output=True, text=True, encoding="utf-8").stdout
+        lines = [ln for ln in out.splitlines() if ln.startswith("SKIPPED")]
+        assert len(lines) == 1, out
+        assert lines[0].startswith("SKIPPED: 1 file(s) or folder(s) could not be read (")
+        assert "proj-private-name" not in lines[0] and "broken" not in lines[0]
+        assert out.splitlines().index(lines[0]) <= 2  # in the header, before any session
+
+
+def test_clean_run_has_no_skipped_line(tmp_path):
+    make_projects(tmp_path)
+    text = td.build_digest(str(tmp_path / "projects"), td.parse_utc(BEFORE), include_all=True)
+    assert "SKIPPED" not in text
