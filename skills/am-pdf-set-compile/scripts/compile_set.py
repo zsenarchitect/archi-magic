@@ -7,7 +7,11 @@ Usage:
   python compile_set.py --plan <plan.json> <out.pdf> [--dry] [--overwrite] [--report <report.json>] [--compress]
   python compile_set.py --check-list <sheets.json> <built.pdf>
   python compile_set.py --edit <existing.pdf> --remove <SHEET> [--remove <SHEET> ...]
+         [--replace <SHEET>=<new.pdf> ...] [--bookmark-from-file]
+         [--set-bookmarks <table.csv|xlsx> [--sheet-col A] [--title-col B] [--table-tab NAME] [--skip-unknown]]
+         [--bookmarks-from-title-block]
          (--out <new.pdf> | --overwrite) [--dry] [--no-title-block]
+  python compile_set.py --check-folder <folder> <built.pdf> [--no-title-block]
 
 --check-list compares a built PDF with the drawing list and builds nothing. It prints
 IN LIST NOT IN PDF, IN PDF NOT IN LIST, NUMBER FORMAT DIFFERS, ORDER DIFFERS and a COUNT line.
@@ -18,6 +22,14 @@ Dot, dash and space in sheet numbers are ignored ("XX1.0" = "XX1-0").
 title block of each page to remove. A sheet not in the PDF, or a bookmark that the title block
 contradicts, stops it (exit 8) before it writes. Without --out, --overwrite replaces the PDF and
 keeps "<name>.backup-<date>-<time>.pdf" next to it.
+
+--edit --replace puts a new one-page PDF in place of a sheet. Order and bookmark stay (the bookmark
+stays as it was unless --bookmark-from-file). The title block of the new page must agree with the
+sheet number, else exit 8. A new file with more than one page gives exit 6. The stored page list is
+updated (file name and modified time). --set-bookmarks (a table) and --bookmarks-from-title-block
+rewrite bookmark text; a change that is only upper or lower case is not made. The CHANGED lines print
+before the write; --dry writes nothing. --check-folder lists the PDFs in a folder that are newer than
+the pages in the built PDF (by the stored modified time). It is read only.
 
 --plan builds from the page plan of find_sources.py (many folders, pages inside combined PDFs).
 The scan rules below then belong to find_sources.py; the build, overwrite, manifest and verify
@@ -54,6 +66,7 @@ import json
 import os
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # also under python -I
 import time
 
 
@@ -398,18 +411,10 @@ def check_list(sheets_path, pdf_path):
     return 0
 
 
-def edit_pdf(path, remove, out, overwrite, dry, read_title_block=True):
-    """--edit: remove sheets from a PDF that exists, with no rebuild. Returns an exit code."""
-    import shutil
-    from pypdf import PdfReader, PdfWriter
-    r = PdfReader(long_path(path))
-    n = len(r.pages)
-    outline = outline_flat(r)
-    manifest = read_manifest(long_path(path))
-    use_manifest = manifest_matches(manifest, n, outline)
-    if manifest and not use_manifest:
-        print("MANIFEST NOT USED  the page list stored in the PDF does not match its pages and bookmarks. "
-              "Bookmarks are used.")
+def locate_pages(n, outline, manifest, use_manifest):
+    """Map each sheet to its pages. Returns (pages_of {norm sheet: {page index}}, names {norm sheet:
+    sheet as stored}, sheets_on {page index: [norm sheet]}). Uses the stored page list when it fits
+    (use_manifest), else the bookmarks."""
     pages_of, names = {}, {}
     if use_manifest:
         for i, m in enumerate(manifest):
@@ -425,44 +430,214 @@ def edit_pdf(path, remove, out, overwrite, dry, read_title_block=True):
     for k, pgs in pages_of.items():
         for pg in pgs:
             sheets_on.setdefault(pg, []).append(k)
-    stop, drop = [], {}
-    for s in remove:
+    return pages_of, names, sheets_on
+
+
+def read_table(path, sheet_col="A", title_col="B", tab=None):
+    """Read a table of (sheet number, wanted bookmark) from a .csv or .xlsx file (read only).
+    Rows whose sheet cell is not a sheet number (a header row) are skipped. When the first row has a
+    "confidence" column, only the rows marked "high" are used: the others come back in `low`.
+    Returns (rows [(sheet, text)], low [(sheet, text, confidence)])."""
+    from read_sheet_list import col_index  # one column-letter rule for the skill
+    if not (sheet_col or "").strip() or not (title_col or "").strip():
+        raise ValueError("bad column letter")
+    si, ti = col_index(sheet_col), col_index(title_col)
+    if path.lower().endswith((".xlsx", ".xlsm")):
+        import openpyxl
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        ws = wb[tab] if tab else wb.active
+        grid = [list(r) for r in ws.iter_rows(values_only=True)]
+        wb.close()
+    else:
+        import csv
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            grid = [list(r) for r in csv.reader(fh)]
+    conf_i = None
+    if grid:
+        for j, c in enumerate(grid[0]):
+            if str(c or "").strip().lower() == "confidence":
+                conf_i = j
+
+    def cell(g, j):
+        return str(g[j]).strip() if j is not None and j < len(g) and g[j] is not None else ""
+
+    rows, low = [], []
+    for g in grid:
+        sh, text = cell(g, si), cell(g, ti)
+        lead = lead_sheet(sh)
+        if not sh or not lead or norm_sheet(lead) != norm_sheet(sh) or not text:
+            continue
+        conf = cell(g, conf_i).lower() if conf_i is not None else "high"
+        if conf != "high":
+            low.append((sh, text, conf))
+        else:
+            rows.append((sh, text))
+    return rows, low
+
+
+def edit_pdf(path, remove, out, overwrite, dry, read_title_block=True, replace=None, bookmarks=None,
+             from_title_block=False, skip_unknown=False, bookmark_from_file=False):
+    """--edit: change a PDF that exists, with no rebuild. Returns an exit code.
+    remove: sheets to take out. replace: [(sheet, new one-page pdf)]. bookmarks: [(sheet, text)] to
+    rewrite. from_title_block: read the new bookmark text from each title block (only a high
+    confidence read is used). All checks run before anything is written."""
+    import shutil
+    from pypdf import PdfReader, PdfWriter
+    replace = replace or []
+    bookmarks = list(bookmarks or [])
+    r = PdfReader(long_path(path))
+    n = len(r.pages)
+    outline = outline_flat(r)
+    manifest = read_manifest(long_path(path))
+    use_manifest = manifest_matches(manifest, n, outline)
+    if manifest and not use_manifest:
+        print("MANIFEST NOT USED  the page list stored in the PDF does not match its pages and bookmarks. "
+              "Bookmarks are used.")
+    pages_of, names, sheets_on = locate_pages(n, outline, manifest, use_manifest)
+    stop, drop, swap, six = [], {}, {}, False
+
+    def one_page(s):
+        """The page index of sheet s, or None after a stop line."""
         k = norm_sheet(s)
         if k not in pages_of:
             stop.append("NOT IN PDF  " + s.strip().upper())
-            continue
+            return None
         pgs = sorted(pages_of[k])
         if len(pgs) > 1:
             stop.append("SHEET ON TWO PAGES  %s: %s" % (names[k], ", ".join("p%d" % (p + 1) for p in pgs)))
-            continue
+            return None
         if len(sheets_on[pgs[0]]) > 1:
             stop.append("PAGE WITH TWO BOOKMARKS  p%d: %s" % (pgs[0] + 1, ", ".join(names[x] for x in sheets_on[pgs[0]])))
-            continue
-        drop[pgs[0]] = names[k]
-    if not use_manifest and read_title_block and drop:
+            return None
+        return pgs[0]
+
+    for s in remove:
+        pg = one_page(s)
+        if pg is not None:
+            drop[pg] = names[norm_sheet(s)]
+    fs = None
+    if (not use_manifest and read_title_block and drop) or (replace and read_title_block) or from_title_block:
         try:
             import pdfplumber  # noqa: F401
             import find_sources as fs
         except ImportError:
             fs = None
-            print("NOTE      pdfplumber missing: the title blocks of the pages to remove are not checked")
-        if fs is not None:
+            print("NOTE      pdfplumber missing: title blocks are not read")
+    if not use_manifest and read_title_block and drop and fs is not None:
+        want = {k: names[k] for k in names}
+        for pg, sh in sorted(drop.items()):
+            toks = fs.title_block_tokens((path, pg))[2]
+            tsh, sure = fs.pick_title_block_ex(toks, want)
+            if tsh and sure and norm_sheet(tsh) != norm_sheet(sh):
+                stop.append("BOOKMARK MISMATCH  %s p%d: bookmark %s, title block %s" % (
+                    os.path.basename(path), pg + 1, sh, tsh))
+            elif not tsh:
+                print("TITLE BLOCK NOT READ  p%d %s: the bookmark is used" % (pg + 1, sh))
+    for s, newpath in replace:
+        pg = one_page(s)
+        if pg is None:
+            continue
+        sh = names[norm_sheet(s)]
+        if pg in drop:
+            stop.append("SHEET TWICE  %s: --remove and --replace" % sh)
+            continue
+        if pg in swap:
+            stop.append("SHEET TWICE  %s: two --replace" % sh)
+            continue
+        if not os.path.isfile(newpath):
+            stop.append("FILE NOT FOUND  " + newpath)
+            continue
+        nr = PdfReader(long_path(newpath))
+        if len(nr.pages) != 1:
+            print("STOP: %s has %d pages. A replacement file must have one page." % (os.path.basename(newpath), len(nr.pages)))
+            six = True
+            continue
+        if read_title_block and fs is not None:
+            toks = fs.title_block_tokens((newpath, 0))[2]
             want = {k: names[k] for k in names}
-            for pg, sh in sorted(drop.items()):
-                toks = fs.title_block_tokens((path, pg))[2]
-                tsh, sure = fs.pick_title_block_ex(toks, want)
-                if tsh and sure and norm_sheet(tsh) != norm_sheet(sh):
-                    stop.append("BOOKMARK MISMATCH  %s p%d: bookmark %s, title block %s" % (
-                        os.path.basename(path), pg + 1, sh, tsh))
-                elif not tsh:
-                    print("TITLE BLOCK NOT READ  p%d %s: the bookmark is used" % (pg + 1, sh))
+            tsh, sure = fs.pick_title_block_ex(toks, want)
+            plain = [t for t in (toks or []) if not (len(t) > 4 and t[4] == "label")]
+            if tsh and norm_sheet(tsh) != norm_sheet(sh) and sure:
+                stop.append("TITLE BLOCK MISMATCH  %s: the new file %s shows %s" % (sh, os.path.basename(newpath), tsh))
+                continue
+            if tsh and norm_sheet(tsh) != norm_sheet(sh):
+                print("TITLE BLOCK UNSURE  %s: the new file shows %s too (not a sure read). The file is used." % (sh, tsh))
+            elif not tsh:
+                if len(plain) == 1 and norm_sheet(plain[0][0]) != norm_sheet(sh):
+                    stop.append("TITLE BLOCK MISMATCH  %s: the new file %s shows %s" % (sh, os.path.basename(newpath), plain[0][0]))
+                    continue
+                print("TITLE BLOCK NOT READ  %s: the new file %s is used without a check" % (sh, os.path.basename(newpath)))
+        swap[pg] = (sh, newpath, nr)
+    # New bookmark text per page: from the file name, from the title block, or from the table.
+    first_title = {}
+    for title, pg in outline:
+        first_title.setdefault(pg, title)
+    wanted, low = {}, []
+    if bookmark_from_file:
+        for pg, (sh, newpath, nr) in swap.items():
+            parsed = parse_name(os.path.basename(newpath))
+            if parsed:
+                wanted[pg] = sh + " " + normalize_title(parsed[1])
+            else:
+                print("NAME NOT READ  %s: the old bookmark stays" % os.path.basename(newpath))
+    if from_title_block and fs is not None:
+        import title_block_titles as tbt
+        for pg in sorted(sheets_on):
+            if pg in drop or len(sheets_on[pg]) != 1:
+                continue
+            sh = names[sheets_on[pg][0]]
+            text, conf, why = tbt.read_title(path, pg, sh)
+            if conf == "high":
+                wanted[pg] = sh + " " + normalize_title(text)
+            else:
+                low.append("LOW CONFIDENCE  p%d %s: title block text %r (%s). The bookmark stays." % (pg + 1, sh, text, why))
+    seen = {}
+    for s, text in bookmarks:
+        k = norm_sheet(s)
+        if k in seen and seen[k] != text:
+            stop.append("TABLE CONFLICT  %s: %r and %r" % (s, seen[k], text))
+            continue
+        seen[k] = text
+        if k not in pages_of:
+            if skip_unknown:
+                print("NOT IN PDF (skipped)  " + s.strip().upper())
+            else:
+                stop.append("NOT IN PDF  " + s.strip().upper())
+            continue
+        pg = one_page(s)
+        if pg is None or pg in drop:
+            continue
+        wanted[pg] = text
     for line in stop:
         print(line)
     if stop:
         print("STOP: nothing was written. Check the lines above with the user.")
         return 8
+    if six:
+        print("STOP: nothing was written.")
+        return 6
+    for line in low:
+        print(line)
+    final = dict(first_title)
+    changed = same = 0
+    for pg in sorted(wanted):
+        old, new = first_title.get(pg, ""), wanted[pg]
+        sh = names[sheets_on[pg][0]] if pg in sheets_on else ""
+        if new == old:
+            same += 1
+        elif new.upper() == old.upper():
+            print("CASE ONLY  p%d %s: %r = %r (not changed)" % (pg + 1, sh, old, new))
+        else:
+            print("CHANGED   p%d  %s: %r -> %r" % (pg + 1, sh, old, new))
+            final[pg] = new
+            changed += 1
+    if (bookmarks or from_title_block or bookmark_from_file) and not (drop or swap):
+        print("BOOKMARKS changed %d, same %d" % (changed, same))
+        if not changed:
+            print("NOTHING TO CHANGE")
+            return 0
     target = out or path
-    same = os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(path))
+    same_file = os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(path))
     if not out and not overwrite:
         print("Give --out <new.pdf>, or --overwrite to replace the PDF (a backup goes next to it).")
         return 2
@@ -471,24 +646,42 @@ def edit_pdf(path, remove, out, overwrite, dry, read_title_block=True):
         return 4
     for pg, sh in sorted(drop.items()):
         print("REMOVED   %s  p%d" % (sh, pg + 1))
+    for pg, (sh, newpath, nr) in sorted(swap.items()):
+        print("REPLACED  %s  p%d  <- %s (%s)" % (sh, pg + 1, os.path.basename(newpath), stamp(os.path.getmtime(newpath))))
     if dry:
         return 0
     keep = [i for i in range(n) if i not in drop]
     w = PdfWriter()
     expected = []
     for j, i in enumerate(keep):
-        w.add_page(r.pages[i])
+        w.add_page(swap[i][2].pages[0] if i in swap else r.pages[i])
+        done = False
         for title, pg in outline:
             if pg == i:
-                w.add_outline_item(title=title, page_number=j)
-                expected.append(title)
+                t = title if done else final[i]
+                done = True
+                w.add_outline_item(title=t, page_number=j)
+                expected.append(t)
     w.page_mode = "/UseOutlines"
     meta = {k: v for k, v in (r.metadata or {}).items() if k != "/SheetManifest" and isinstance(v, str)}
-    kept = [manifest[i] for i in keep] if use_manifest else None
-    if kept is not None:
+    kept = None
+    if use_manifest:
+        kept = []
+        for i in keep:
+            m = dict(manifest[i])
+            if i in swap:
+                newpath = swap[i][1]
+                m.update({"file": os.path.basename(newpath), "mtime": stamp(os.path.getmtime(newpath))})
+                if "page" in m:
+                    m["page"] = 0
+                for stale in ("raw", "note", "kind", "how", "title_from", "not_used", "check", "number_in_source"):
+                    m.pop(stale, None)
+            if i in final and final[i] != first_title.get(i):
+                m["bookmark"] = final[i]
+            kept.append(m)
         meta["/SheetManifest"] = json.dumps(kept, ensure_ascii=False)
     w.add_metadata(meta)
-    if same:
+    if same_file:
         stem = os.path.splitext(path)[0]
         backup = "%s.backup-%s.pdf" % (stem, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
         shutil.copy2(long_path(path), long_path(backup))
@@ -507,9 +700,68 @@ def edit_pdf(path, remove, out, overwrite, dry, read_title_block=True):
     ok = len(r2.pages) == len(keep) and got == expected
     if kept is not None:
         ok = ok and read_manifest(long_path(target)) == kept
-    print("VERIFY    pages %d, bookmarks %d, removed %d, %s" % (len(r2.pages), len(got), len(drop), "OK" if ok else "FAILED"))
+    print("VERIFY    pages %d, bookmarks %d, removed %d, replaced %d, bookmarks changed %d, %s" % (
+        len(r2.pages), len(got), len(drop), len(swap), changed, "OK" if ok else "FAILED"))
     print("OUTPUT    " + target)
     return 0 if ok else 7
+
+
+def check_folder(folder, pdf_path, read_title_block=True):
+    """--check-folder: read only. For each sheet PDF in the folder, compare its modified time with
+    the time stored in the built PDF's page list. Returns an exit code."""
+    from pypdf import PdfReader
+    r = PdfReader(long_path(pdf_path))
+    outline = outline_flat(r)
+    manifest = read_manifest(long_path(pdf_path))
+    if not manifest_matches(manifest, len(r.pages), outline):
+        print("NO PAGE LIST  the PDF has no stored page list that fits its pages, so the file times are not known.")
+        print("Rebuild the set with compile_set.py, or compare the sheet list with --check-list.")
+        return 2
+    stored = {}
+    for m in manifest:
+        stored.setdefault(norm_sheet(m["sheet"]), m)
+    files, unparsed = scan_folder(folder)
+    note = None
+    if read_title_block:
+        files = {k: [(mt, nm, t, 0) for (mt, nm, t) in v] for k, v in files.items()}
+        listed = {m["sheet"].upper() for m in stored.values()}
+        files, moved, check, note = check_same_number(files, listed, [folder])
+        for name, frm, to in moved:
+            print("NUMBER FROM TITLE BLOCK  %s -> %s (file name says %s)" % (name, to, frm))
+        for sh, nms in check:
+            print("SAME NUMBER, CHECK  %s: title block not read in %s; newest used" % (sh, ", ".join(nms)))
+    if note:
+        print("NOTE      " + note)
+    by_key = {}
+    for k, v in files.items():
+        by_key.setdefault(norm_sheet(k), []).extend(v)
+    newer = older = same = 0
+    not_in_pdf, not_in_folder = [], []
+    for k, cands in sorted(by_key.items()):
+        cands = sorted(cands, key=lambda c: -c[0])
+        mt, name = cands[0][0], cands[0][1]
+        if k not in stored:
+            not_in_pdf.append("NOT IN PDF  %s (%s)" % (name, stamp(mt)))
+            continue
+        m = stored[k]
+        if stamp(mt) > m["mtime"]:
+            newer += 1
+            print("NEWER IN FOLDER  %s  %s (%s) is newer than page %s (%s)" % (m["sheet"], name, stamp(mt), m["file"], m["mtime"]))
+        elif stamp(mt) < m["mtime"]:
+            older += 1
+            print("OLDER IN FOLDER  %s  %s (%s) is older than page %s (%s)" % (m["sheet"], name, stamp(mt), m["file"], m["mtime"]))
+        else:
+            same += 1
+    for k, m in stored.items():
+        if k not in by_key:
+            not_in_folder.append("NOT IN FOLDER  " + m["sheet"])
+    for line in not_in_pdf + not_in_folder:
+        print(line)
+    for u in unparsed:
+        print("NAME NOT READ (left out)  " + u)
+    print("COUNT     newer %d, older %d, same %d, not in PDF %d, not in folder %d" % (
+        newer, older, same, len(not_in_pdf), len(not_in_folder)))
+    return 0
 
 
 def main(argv=None):
@@ -531,10 +783,26 @@ def main(argv=None):
                     help="do not read title blocks of files that share one sheet number")
     ap.add_argument("--check-list", nargs=2, metavar=("SHEETS_JSON", "BUILT_PDF"),
                     help="compare a built PDF with the drawing list; builds nothing")
-    ap.add_argument("--edit", metavar="EXISTING_PDF", help="remove sheets from this PDF, with no rebuild")
+    ap.add_argument("--edit", metavar="EXISTING_PDF", help="change this PDF with no rebuild: --remove, --replace, --set-bookmarks")
     ap.add_argument("--remove", action="append", default=[], help="sheet to remove with --edit (repeatable)")
+    ap.add_argument("--replace", action="append", default=[], metavar="SHEET=NEW.PDF",
+                    help="with --edit: put a new one-page PDF in place of a sheet (repeatable)")
+    ap.add_argument("--bookmark-from-file", action="store_true",
+                    help="with --replace: take the bookmark from the new file name (default: keep the old bookmark)")
+    ap.add_argument("--set-bookmarks", metavar="TABLE", help="with --edit: csv or xlsx table of sheet number and wanted bookmark")
+    ap.add_argument("--sheet-col", default="A", help="sheet number column of the table (default A)")
+    ap.add_argument("--title-col", default="B", help="bookmark column of the table (default B)")
+    ap.add_argument("--table-tab", help="tab of an xlsx table (default: the first tab)")
+    ap.add_argument("--skip-unknown", action="store_true", help="with --set-bookmarks: skip table sheets that are not in the PDF")
+    ap.add_argument("--bookmarks-from-title-block", action="store_true",
+                    help="with --edit: set each bookmark to the title text read from the title block (high confidence only)")
+    ap.add_argument("--check-folder", nargs="+", metavar=("FOLDER", "BUILT_PDF"),
+                    help="list the sheet PDFs in FOLDER that are newer than the pages of the built PDF; builds nothing")
     ap.add_argument("--out", dest="edit_out", help="new file for --edit (without it, --overwrite replaces the PDF after a backup)")
     a = ap.parse_args(argv)
+    from winpath import fix_args  # Git Bash /c/... paths on Windows
+    fix_args(a, ("src", "sheets", "out", "report", "fallback", "plan", "check_list", "edit", "edit_out",
+                      "set_bookmarks", "check_folder"))
     for stream in (sys.stdout, sys.stderr):  # file names can hold characters the Windows console code page lacks
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -551,11 +819,36 @@ def main(argv=None):
     raise_pypdf_limits()
     if a.check_list:
         return check_list(*a.check_list)
-    if a.edit:
-        if not a.remove:
-            print("Give one --remove <sheet> for each sheet to remove.")
+    if a.check_folder:
+        pdf = a.check_folder[1] if len(a.check_folder) > 1 else a.edit
+        if len(a.check_folder) > 2 or not pdf:
+            print("Give --check-folder <folder> <built.pdf>.")
             return 2
-        return edit_pdf(a.edit, a.remove, a.edit_out, a.overwrite, a.dry, not a.no_title_block)
+        return check_folder(a.check_folder[0], pdf, not a.no_title_block)
+    if a.edit:
+        from winpath import windows_path
+        replace = []
+        for item in a.replace:
+            if "=" not in item:
+                print("Give --replace as <SHEET>=<new.pdf>.")
+                return 2
+            sh, _, newp = item.partition("=")
+            replace.append((sh.strip(), windows_path(newp.strip())))
+        table = []
+        if a.set_bookmarks:
+            try:
+                table, low = read_table(a.set_bookmarks, a.sheet_col, a.title_col, a.table_tab)
+            except (ValueError, OSError, KeyError) as e:
+                print("TABLE NOT READ  %s" % e)
+                return 2
+            for sh, text, conf in low:
+                print("LOW CONFIDENCE  %s: %r (%s). The bookmark stays." % (sh, text, conf))
+        if not (a.remove or replace or a.set_bookmarks or a.bookmarks_from_title_block):
+            print("Give --remove <sheet>, --replace <sheet>=<new.pdf>, --set-bookmarks <table> or --bookmarks-from-title-block.")
+            return 2
+        return edit_pdf(a.edit, a.remove, a.edit_out, a.overwrite, a.dry, not a.no_title_block, replace=replace,
+                        bookmarks=table, from_title_block=a.bookmarks_from_title_block,
+                        skip_unknown=a.skip_unknown, bookmark_from_file=a.bookmark_from_file)
     drop = {x.strip().upper() for x in a.exclude}
     if a.plan:
         a.out = a.out or a.sheets or a.src

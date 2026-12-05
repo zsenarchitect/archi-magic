@@ -1,6 +1,6 @@
 ---
 name: am-pdf-set-compile
-description: Use when the user wants to combine sheet PDFs into one drawing set with bookmarks, in the order of a drawing list (sheet list) in Excel, or to rebuild that set after some sheets change - also when the sheets are spread over many folders (consultant drawings) or some are only inside combined multi-page PDFs, and when the team needs a chart of which sheet came from where. Triggers on "compile the PDF set", "combine these sheets into one PDF", "merge the sheet PDFs in drawing list order", "recompile the set", "replace T-005 in the combined PDF", "full package with consultant drawings", "find the PDFs in these folders", "split the consultant set", "which folder did each sheet come from", "take each sheet from the issue in the list", "delete these sheets from this PDF", "compare the list with the built PDF", "which sheets are still missing", "add the sheets from this folder to the set". NOT for reading review markups (use am-markup-intake) and NOT for renumbering sheets in Revit (use am-safe-change).
+description: Use when the user wants to combine sheet PDFs into one drawing set with bookmarks, in the order of a drawing list (sheet list) in Excel, or to rebuild that set after some sheets change - also when the sheets are spread over many folders (consultant drawings) or some are only inside combined multi-page PDFs, and when the team needs a chart of which sheet came from where. Triggers on "compile the PDF set", "combine these sheets into one PDF", "merge the sheet PDFs in drawing list order", "recompile the set", "replace T-005 in the combined PDF", "full package with consultant drawings", "find the PDFs in these folders", "split the consultant set", "which folder did each sheet come from", "take each sheet from the issue in the list", "delete these sheets from this PDF", "compare the list with the built PDF", "which sheets are still missing", "add the sheets from this folder to the set", "swap one sheet in the built PDF", "which files are newer than the set", "fix the bookmarks from a table", "rename the sheet PDFs to the naming rule", "build the package drawing list from several issues". NOT for reading review markups (use am-markup-intake) and NOT for renumbering sheets in Revit (use am-safe-change).
 ---
 
 # am-pdf-set-compile
@@ -12,7 +12,10 @@ A "package" is one issue of the set (for example "80% CD, 2026-11-20"). Each pac
 | Script | What it does |
 |---|---|
 | `scripts/read_sheet_list.py` | Shows the columns of the Excel list. Writes the sheets that one issue column marks, in list order, to JSON. Reads lists with two or more column blocks, and an optional source column. Read only. |
-| `scripts/compile_set.py` | Plans the set (dry run), builds the PDF with bookmarks, checks it, and reports the changes since the last build. `--compress` makes the file smaller. `--check-list` compares a built PDF with the list. `--edit ... --remove` removes sheets from a PDF that exists. |
+| `scripts/compile_set.py` | Plans the set (dry run), builds the PDF with bookmarks, checks it, and reports the changes since the last build. `--compress` makes the file smaller. `--check-list` compares a built PDF with the list. `--edit` changes a PDF that exists: `--remove` takes sheets out, `--replace` puts a new page in place of a sheet, `--set-bookmarks` and `--bookmarks-from-title-block` rewrite bookmarks. `--check-folder` lists files newer than the pages of a built PDF. |
+| `scripts/title_block_titles.py` | Reads the title text of each page of a built PDF and writes a CSV (sheet, proposed bookmark, text, confidence). Read only. |
+| `scripts/rename_sheet_files.py` | Renames the sheet PDFs of a folder to the naming rule. Dry run by default. `--apply` renames. Older copies of one sheet go to `_superseded`. Writes an undo CSV. |
+| `scripts/build_package_list.py` | Merges the issue columns of one or more Excel lists into one package drawing list. Applies a "which issue wins" rule. Writes a Sheets tab and a Check tab. |
 | `scripts/find_sources.py` | Many-folder mode. Scans many folders and their subfolders, also inside combined PDFs, and writes a page plan for `compile_set.py --plan`. Checks each bookmark of a combined PDF against the title block. `--add-to-plan` adds sheets from more folders to a plan. Keeps a cache, so the next scan is fast. Read only. |
 | `scripts/source_chart.py` | Writes an English Excel chart for the team: each sheet, included or missing, source folder and file, last modified time, list name against source name, and a Note column. |
 
@@ -26,7 +29,9 @@ Run these scripts. Do not rewrite them. They need Python 3 with `pypdf` and `ope
 | In one folder and its subfolders | Many-folder mode with one `--folder`. One-folder mode does not search subfolders. |
 | In many folders, or some only inside combined PDFs (typical for consultant drawings) | Many-folder mode: see "Many folders and combined PDFs". |
 | In many issues, and the drawing list names the issue for each sheet | Many-folder mode with `--source-col` and `--source-map`: see step 3 of "Many folders and combined PDFs". |
-| Already in a built PDF that needs a fix (compare, add folders, remove sheets) | See "Fix an existing build". |
+| Already in a built PDF that needs a fix (compare, add folders, remove or replace sheets, change bookmarks) | See "Fix an existing build". |
+| The file names are not on the naming rule | See "Rename source files". |
+| The user needs one drawing list from several issues | See "Build the package list". |
 
 ## Fixed rules
 
@@ -38,7 +43,7 @@ These rules are the same for every package. Do not ask the user about them again
    A page taken from a combined PDF has no file name: its bookmark is the sheet number plus the title from the source's own bookmark. With no source bookmark, the title comes from the drawing list, and the chart says so.
 4. Bookmarks are flat (one level) and in the same order as the pages.
 5. A marked sheet with no PDF is left out. Report it as missing. Do not add a blank page.
-6. When sheets change, rebuild the whole set. It takes seconds when the PDFs are on the computer. Online-only cloud files (OneDrive, SharePoint) download first, so the first build can take about a minute. Do not patch single pages.
+6. When sheets change, rebuild the whole set. It takes seconds when the PDFs are on the computer. Online-only cloud files (OneDrive, SharePoint) download first, so the first build can take about a minute. Do not patch single pages with your own script. When there is no source folder (for example a PDF issued earlier), use `--edit --replace`: see "Fix an existing build".
 
 ## Package options
 
@@ -61,6 +66,7 @@ Record these for each package. Use them on every rebuild of that package.
    - Whether a later rebuild may replace the output file. Ask once for each package.
 2. **Check Python.** Run `python "<skill dir>\scripts\compile_set.py" --check` and `python "<skill dir>\scripts\read_sheet_list.py" --check`. Exit 3 means a library is missing. Ask before you install it with `python -m pip install --user <name>`.
    - Run the scripts of this skill without `-I` and `-s`. These flags hide the per-user packages folder, where `pip install --user` puts pypdf, pdfplumber and openpyxl. Give file paths as arguments, and do not run a script from the folder that holds the PDF files. If a script prints `ISOLATED-MODE`, run it again without these flags.
+   - Give Windows paths (`C:/...` or `C:\...`) to the scripts. In Git Bash, the scripts convert a `/c/...` path, but `cygpath -w` is the safe way.
 3. **Find the issue column.** Run:
    `python "<skill dir>\scripts\read_sheet_list.py" "<list.xlsx>" --columns`
    It prints each tab and the header rows of each column (issue name, purpose, date). Pick the column whose header matches the package. If more than one column matches, or none matches, ask with AskUserQuestion. Show the header text of each candidate column.
@@ -141,6 +147,45 @@ Use these steps when the set is already built and the user changes the list, nam
    `python "<skill dir>\scripts\compile_set.py" --edit "<existing.pdf>" --remove <SHEET> --remove <SHEET> --out "<new.pdf>"`
    It finds the pages from the page list stored in the PDF. When the PDF has no page list, or the page list does not match the pages (MANIFEST NOT USED), it uses the bookmarks and checks the title block of each page to remove. It prints REMOVED and VERIFY lines. NOT IN PDF or BOOKMARK MISMATCH stops it with exit 8, and it writes nothing. Ask the user for the new name. Use `--overwrite` without `--out` only when the user wants the PDF replaced: the script then keeps a backup next to the PDF (`<name>.backup-<date>-<time>.pdf`) and prints BACKUP.
 4. **Rebuild** with `compile_set.py --plan "<work>\plan.json" "<output.pdf>" --overwrite` (when the user allowed replacement). Report the CHANGE lines: after step 2 only ADDED lines are expected.
+5. **Find newer files.** To see which files of a folder are newer than the pages of the built PDF, run:
+   `python "<skill dir>\scripts\compile_set.py" --check-folder "<folder>" "<built.pdf>"`
+   It reads the file times stored in the PDF. It prints NEWER IN FOLDER, OLDER IN FOLDER, NOT IN PDF, NOT IN FOLDER and a COUNT line. It changes no file. A PDF with no stored page list gives NO PAGE LIST (exit 2): rebuild the set first.
+6. **Replace one sheet.** The user gives a new one-page PDF for a sheet. Run:
+   `python "<skill dir>\scripts\compile_set.py" --edit "<built.pdf>" --replace <SHEET>="<new.pdf>" --out "<new set.pdf>"`
+   Repeat `--replace` for more sheets. The new page takes the place of the old page. The order and the bookmark text stay. Add `--bookmark-from-file` only when the user wants the bookmark from the new file name. The script reads the title block of the new page. When it shows another sheet number, it prints TITLE BLOCK MISMATCH and stops with exit 8. It writes nothing then. Exit 6 means the new file has more than one page. The stored page list gets the new file name and time. Use `--dry` first, and the same `--out`, `--overwrite` and backup rules as for `--remove`. Show the REPLACED and VERIFY lines.
+7. **Change bookmarks.** Ask which source gives the new text.
+   - A table (`.csv` or `.xlsx`) with the sheet number in one column and the wanted bookmark in another:
+     `python "<skill dir>\scripts\compile_set.py" --edit "<built.pdf>" --set-bookmarks "<table>" --sheet-col A --title-col D --dry`
+   - The title block text. First write the CSV, and let the user read it:
+     `python "<skill dir>\scripts\title_block_titles.py" "<built.pdf>" --csv "<titles.csv>"`
+     Then use that CSV as the table (columns A and B), or run `--edit "<built.pdf>" --bookmarks-from-title-block --dry`.
+   - Always run with `--dry` first. Show the CHANGED lines (old and new text) to the user. A change in upper or lower case only is not made: the script prints CASE ONLY. A row with a "confidence" column that is not "high" is not used (LOW CONFIDENCE). Show these rows to the user and ask. Do not set them yourself.
+   - Then run again without `--dry`, with `--out` or `--overwrite`. A sheet that is not in the PDF gives exit 8 and writes nothing. `--skip-unknown` skips such rows. The pages and their order do not change. The bookmarks stay flat.
+
+## Rename source files
+
+Use this when the PDF names do not follow rule 3 of "Fixed rules" (for example `A-101 - Plan.pdf`, `A-101-PLAN.pdf`, `A-101 _PLAN.pdf`), before a build.
+
+1. Dry run. It changes nothing:
+   `python "<skill dir>\scripts\rename_sheet_files.py" "<folder>"`
+   It prints RENAME (old name, new name, reason), SUPERSEDED and NOT MATCHED lines, and a COUNT line.
+2. Show the table to the user. Ask about each NOT MATCHED name: the script does not touch it.
+3. When two files give one new name, they are old and new copies of one sheet. The newest file (modified time) wins. Show each SUPERSEDED line. Ask the user before the run.
+4. Apply: add `--apply`. The script keeps upper and lower case unless you add `--upper`. It keeps hyphens and underscores inside the title unless you add `--space-hyphens` or `--space-underscores`.
+5. The older copies move to the `_superseded` subfolder. The script never deletes a file and never overwrites one. The `UNDO FILE` line names a CSV. To go back, run `rename_sheet_files.py --undo "<undo.csv>"`.
+
+## Build the package list
+
+Use this when one package takes sheets from several issues, and the user needs one list in Excel. Ask which issue column of which file gives each source, the label of each issue, and which issue wins.
+
+1. Run `read_sheet_list.py --columns` for each list file (step 3 of "Steps"). Pick the issue column.
+2. Run:
+   `python "<skill dir>\scripts\build_package_list.py" --from "<list1.xlsx>|<tab>|B|C|M|3=CD1" --from "<list2.xlsx>|<tab>|B|C|P|3=CD2" --out "<package list.xlsx>"`
+   The fields are number column, title column, mark column and header rows. Use `-` for the mark column when every row counts. The label follows the last `=`.
+3. Which issue wins: by default, the last `--from` that marks the sheet. Add `--default-win first` to turn it round. Add `--win "A-101..A-199=CD1"` to make one issue win for a range of sheets in list order. Add `--drop <SHEET>` to remove a sheet. Add `--add "<SHEET>=<title>=<label>"` for a sheet that no list marks. Add `--newer-than "YYYY-MM-DD HH:MM"` to flag a list file that changed after the user's copy. Add `--two-column` for a list with sheet number and title only.
+4. Show the Check tab lines: IN TWO SOURCES, TITLE DIFFERS, NOT MARKED, DROPPED, ADDED, WIN NOT MARKED, DUPLICATE IN SOURCE and FILE NEWER. Ask the user about each TITLE DIFFERS and NOT MARKED line.
+5. Ask for the output folder and file name (Fixed rule: always ask). The script does not replace a file without `--overwrite`. It never changes the input files.
+6. Use the list for the build. Read the Sheets tab with `read_sheet_list.py --tab Sheets --number-col A --title-col B --source-col C --all-rows --header-rows 1`.
 
 ## Rebuild after changes
 
@@ -173,6 +218,12 @@ When the user says that sheets changed (for example "T-005 was updated, recompil
 | Edit `plan.json` by hand, or write your own plan builder for a source column | Use `--source-col` and `--source-map`, or `--add-to-plan`. |
 | Remove pages from a PDF with your own script, and replace the file with a backup in a temporary folder | Use `compile_set.py --edit ... --remove ... --out`. With `--overwrite`, the backup goes next to the PDF. |
 | Write your own script to compare the list with the built PDF | Use `compile_set.py --check-list`. |
+| Edit `plan.json` by hand and rebuild, to swap one sheet | Use `compile_set.py --edit --replace`. |
+| Write your own script to compare file times with a built PDF | Use `compile_set.py --check-folder`. |
+| Rewrite bookmarks with throwaway code | Use `--set-bookmarks` or `title_block_titles.py`. Show the `--dry` table first. |
+| Use a low-confidence title block read | Show it to the user. The scripts skip it. |
+| Rename files with a one-off script, or delete the older copy | Use `rename_sheet_files.py`. The older copy goes to `_superseded`. |
+| Build the merged drawing list with throwaway openpyxl code | Use `build_package_list.py`. |
 
 ## House rules (all am-* skills)
 
