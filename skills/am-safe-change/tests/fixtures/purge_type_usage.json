@@ -1,0 +1,30 @@
+{
+  "document": "Project A",
+  "categories": ["Floors"],
+  "escaped": false,
+  "families_complete": true,
+  "types": [
+    {"id": 101, "name": "Floor A", "category": "Floors", "placed": 0, "material_ids": [201, 205]},
+    {"id": 102, "name": "Floor B", "category": "Floors", "placed": 0, "material_ids": [202]},
+    {"id": 103, "name": "Floor C", "category": "Floors", "placed": 4, "material_ids": [201, 203]},
+    {"id": 104, "name": "Floor D", "category": "Floors", "placed": 0, "material_ids": [202]},
+    {"id": 105, "name": "Floor E", "category": "Floors", "placed": 2, "material_ids": [204]}
+  ],
+  "materials": [
+    {"id": 201, "name": "Material A", "used_by": [
+      {"id": 101, "name": "Floor A", "category": "Floors", "placed": 0},
+      {"id": 103, "name": "Floor C", "category": "Floors", "placed": 4}]},
+    {"id": 202, "name": "Material B", "used_by": [
+      {"id": 102, "name": "Floor B", "category": "Floors", "placed": 0},
+      {"id": 104, "name": "Floor D", "category": "Floors", "placed": 0}]},
+    {"id": 203, "name": "Material C", "used_by": [
+      {"id": 103, "name": "Floor C", "category": "Floors", "placed": 4}]},
+    {"id": 204, "name": "Material D", "used_by": [
+      {"id": 105, "name": "Floor E", "category": "Floors", "placed": 2},
+      {"id": 900, "name": "Stool", "category": "Furniture", "placed": null}]},
+    {"id": 205, "name": "Material E", "used_by": [
+      {"id": 101, "name": "Floor A", "category": "Floors", "placed": 0}]},
+    {"id": 206, "name": "Material F", "used_by": [
+      {"id": 301, "name": "Wall A", "category": "Walls", "placed": 0}]}
+  ]
+}

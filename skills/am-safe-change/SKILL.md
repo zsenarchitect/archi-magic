@@ -55,6 +55,10 @@ Recipes (the task-specific parts):
 
 - [Place existing views on sheets](recipes/place-sheet-views.md). Place reviewed views and repeat a legend or schedule at the same coordinates.
 
+- Purge unused types: [recipes/purge-unused-types.md](recipes/purge-unused-types.md). Delete named floor, wall, roof or ceiling types and the materials they use, types first. It blocks a type with placed instances and a material that another type still uses (issue #140).
+
+- Plan views per level: [recipes/duplicate-views.md](recipes/duplicate-views.md). Make one plan view for each level from a source view and a view template, with a name rule, then link to the sheet recipes (issues #143, #144, #145).
+
 - Annotate a detail view: [recipes/detail-annotation.md](recipes/detail-annotation.md). Use it to add filled regions, detail lines and text notes with leaders in the style of the finished details, with a drawing preview over a capture of the view ("finish this empty detail like the others").
 
 For a change with no recipe yet, follow the same 8 steps. Write the read query, the pure compute function and the apply script in the recipe style: one transaction, a stale-state guard, and a result that lists the values after the change.

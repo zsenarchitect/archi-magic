@@ -1,0 +1,25 @@
+{
+  "document": "Project A",
+  "escaped": false,
+  "levels": [
+    {"id": 13, "name": "Level 3", "elevation": 24.0},
+    {"id": 11, "name": "Level 1", "elevation": 0.0},
+    {"id": 12, "name": "Level 2", "elevation": 12.0},
+    {"id": 14, "name": "Roof", "elevation": 36.0}
+  ],
+  "plan_types": [
+    {"id": 21, "name": "Floor Plan", "view_family": "FloorPlan"},
+    {"id": 22, "name": "Ceiling Plan", "view_family": "CeilingPlan"}
+  ],
+  "templates": [
+    {"id": 31, "name": "Template A", "view_type": "FloorPlan"},
+    {"id": 32, "name": "Ceiling Template", "view_type": "CeilingPlan"},
+    {"id": 33, "name": "Plan Review", "view_type": "FloorPlan"}
+  ],
+  "views": [
+    {"id": 41, "name": "Source Plan", "kind": "plan", "view_type": "FloorPlan", "type_id": 21, "level_id": 11, "template_id": 31},
+    {"id": 42, "name": "Plan Level 2", "kind": "plan", "view_type": "FloorPlan", "type_id": 21, "level_id": 12, "template_id": null},
+    {"id": 43, "name": "Section 1", "kind": "other", "view_type": "Section", "type_id": null, "level_id": null, "template_id": null},
+    {"id": 44, "name": "Bare Plan", "kind": "plan", "view_type": "FloorPlan", "type_id": 21, "level_id": 14, "template_id": null}
+  ]
+}
