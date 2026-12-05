@@ -1,0 +1,12 @@
+{
+  "status": "EXAMPLE VALUES - NOT CODE VALUES",
+  "note": "Every number below is an example so that the checks can run. It is not a code requirement. The project team must check each value against the accessibility code and edition that apply to the project, then copy this file, change the values, set confirmed_by_user to true and write the code basis. Do not use the example values as proof of compliance.",
+  "confirmed_by_user": false,
+  "code_basis": "",
+  "min_door_clear_width_in": 32,
+  "door_width_deduction_in": 2,
+  "double_door_active_leaf_share": 0.5,
+  "double_door_name_words": ["double", "pair", "dbl"],
+  "never_accessible_door_words": ["revolving", "turnstile"],
+  "unknown_width_passes": false
+}
