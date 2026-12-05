@@ -31,6 +31,16 @@ function Invoke-Check([string]$script, [string]$root, [string[]]$extra = @()) {
     $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "scripts\$script") @extra 2>&1 | Out-String
     return @{ Code = $LASTEXITCODE; Out = $out }
 }
+# Counts of manifests in a copied tree. The expected numbers in the cases come from here, so a new
+# valid mod or plugin in the repo keeps the table green (issue #360). Same rules as the checks:
+# a mod or plugin counts when its folder has .claude-plugin/plugin.json; a game mod has a game/ folder.
+function Get-TreeCounts([string]$root) {
+    $mods = @(Get-ChildItem (Join-Path $root 'mods') -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName '.claude-plugin\plugin.json') })
+    $plugins = @(Get-ChildItem (Join-Path $root 'plugins') -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName '.claude-plugin\plugin.json') })
+    $game = @($mods | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'game') })
+    # check-version-bump counts the root manifest, every mod and every plugin.
+    return @{ Mods = $mods.Count; Plugins = $plugins.Count; Game = $game.Count; All = 1 + $mods.Count + $plugins.Count }
+}
 function Expect([string]$name, $r, [bool]$wantRed, [string]$pattern) {
     $script:Cases++
     $red = $r.Code -ne 0
@@ -54,8 +64,20 @@ try {
 
     # 0. Control: the unchanged tree is green for every check.
     $t = New-Tree 'control'
-    Expect 'control: check-skills green' (Invoke-Check 'check-skills.ps1' $t) $false '(?s)Checked mod manifests: 5 .*game mods with nothing that runs on its own: 3.*PASS'
-    Expect 'control: check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false 'PASS'
+    $n = Get-TreeCounts $t
+    Expect 'control: check-skills green' (Invoke-Check 'check-skills.ps1' $t) $false ('(?s)Checked mod manifests: {0} .*game mods with nothing that runs on its own: {1}\s.*PASS' -f $n.Mods, $n.Game)
+    Expect 'control: check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false ('PASS: no pinned versions \({0} plugin manifest' -f $n.All)
+
+    # 0b. Legitimate: a new valid mod and a new valid game mod, each with a marketplace entry, keep the
+    # checks green with no change to this table. The counts rise by exactly what is added here (#360).
+    $t = New-Tree 'newmod'
+    Set-Text (Join-Path $t 'mods\am-test-extra\.claude-plugin\plugin.json') '{ "name": "am-test-extra" }'
+    Add-MarketEntry $t 'am-test-extra' './mods/am-test-extra'
+    Set-Text (Join-Path $t 'mods\am-test-extra-game\.claude-plugin\plugin.json') '{ "name": "am-test-extra-game" }'
+    Set-Text (Join-Path $t 'mods\am-test-extra-game\game\index.html') '<!doctype html>'
+    Add-MarketEntry $t 'am-test-extra-game' './mods/am-test-extra-game'
+    Expect 'legitimate: new mod + new game mod -> check-skills green, counts +2 / +1' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false ('(?s)Checked mod manifests: {0} .*game mods with nothing that runs on its own: {1}\s.*PASS' -f ($n.Mods + 2), ($n.Game + 1))
+    Expect 'legitimate: new mod + new game mod -> check-version-bump green, count +2' (Invoke-Check 'check-version-bump.ps1' $t) $false ('PASS: no pinned versions \({0} plugin manifest' -f ($n.All + 2))
     Expect 'control: sync-house-rules green' (Invoke-Check 'sync-house-rules.ps1' $t) $false 'unchanged'
 
     # 1. Break: a shared-file copy drifts from its source.
@@ -195,8 +217,8 @@ try {
     Set-Text $sf (([IO.File]::ReadAllText($sf)) -replace "Copy = 'skills/am-model-viewer/", "Copy = 'plugins/revit/skills/am-model-viewer/")
     $dt = Join-Path $t 'scripts\lib\design-templates.ps1'
     Set-Text $dt (([IO.File]::ReadAllText($dt)) -replace "'skills/am-schedule-view/", "'plugins/revit/skills/am-schedule-view/" -replace "'skills/am-model-health/", "'plugins/revit/skills/am-model-health/" -replace "'skills/am-safe-change/", "'plugins/revit/skills/am-safe-change/")
-    Expect 'legitimate: simulated split -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'Checked split plugin manifests: 3; rules hook in 1 hooks.json\s+Checked mod manifests: 5 '
-    Expect 'legitimate: simulated split -> check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false '9 plugin manifest'
+    Expect 'legitimate: simulated split -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false ('Checked split plugin manifests: 3; rules hook in 1 hooks.json\s+Checked mod manifests: {0} ' -f $n.Mods)
+    Expect 'legitimate: simulated split -> check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false ('PASS: no pinned versions \({0} plugin manifest' -f ($n.Mods + 1 + 3))
     Expect 'legitimate: simulated split -> sync-house-rules green' (Invoke-Check 'sync-house-rules.ps1' $t) $false 'unchanged'
 } finally {
     $env:ARCHI_MAGIC_PRIVATE_TERMS = $savedTermsEnv

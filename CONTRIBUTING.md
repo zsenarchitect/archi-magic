@@ -103,7 +103,16 @@ These tips come from sessions where an agent did most of the work.
 - **Write files with the file-writing tool, not with shell heredocs.** A multi-line `bash` heredoc or a `sed` one-liner with an apostrophe in it can fail with `unexpected EOF while looking for matching`. Write the file, then splice it with `head` and `tail`.
 - **An agent session may not be allowed to run the repo's checks** (for example `check-skills.ps1`, `npm test`) in a cloned repo. If so, the agent checks the rules by hand (read the script), says so under "Not verified", and CI is the judge. A human can run them in a terminal.
 - **Use a fork and, for parallel work, `git worktree`.** Give each independent pull request its own worktree and branch. Do not touch the other branches.
-- **Merging several PRs into protected `main`:** merge one at a time. The protected `main` branch requires strict up-to-date checks. After each merge, update the next branch (`gh pr update-branch`), wait for both CI jobs to conclude, read the head SHA *after* the checks finish, and merge with `gh pr merge --merge --match-head-commit <sha>`. Treat `UNKNOWN` mergeability right after a merge as a transient wait state (not a failure).
+- **Merging several PRs into protected `main`:** merge one PR at a time. The protected `main` branch requires strict up-to-date checks. Auto-merge is off in this repo, so no tool can merge a PR when CI turns green. Follow these steps:
+  1. Before the first merge, make a trial merge of the whole batch (for example `git merge-tree --write-tree`) and run the checks on the result. This shows conflicts early.
+  2. Update the branch of the next PR (`gh pr update-branch`).
+  3. Wait for both CI jobs on the new head SHA. Read the head SHA *after* the checks finish.
+  4. Merge at once with `gh pr merge --merge --match-head-commit <sha>`. The merge fails safely if the head changed.
+  5. Repeat for the next PR.
+  - `UNKNOWN` mergeability right after a merge is a wait state, not a failure.
+  - "no checks reported" right after an update-branch is not a result. CI has not started on the new head yet. Wait and look again.
+  - A PR from a fork can show its CI run as `action_required`. A maintainer must approve the run. If your `gh` has no `gh run approve`, use `gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/approve`. Each update-branch starts a new run, so approve again.
+  - If other sessions merge often, the PR can go `BEHIND` again while it waits for CI. Do steps 2 to 4 again. Do not merge a PR that is `BEHIND`.
 - **PowerShell 5.1 JSON-as-argument trap:** Windows PowerShell 5.1 strips embedded double quotes when passing JSON as a native argument to `powershell.exe -File ... $json`. Never pass JSON as a command argument; pipe it on stdin (`$json | powershell.exe ...`) or write it to a temp file.
 - **PowerShell 5.1 BOM trap:** in Windows PowerShell 5.1, `Set-Content -Encoding utf8` and `Out-File -Encoding utf8` write a UTF-8 byte-order mark (BOM, the bytes `EF BB BF`), and `>` writes UTF-16. Many JSON readers, Claude Code among them, then fail (`JSON Parse error: Unrecognized token`). To write JSON or other UTF-8 text, use:
   ```powershell
