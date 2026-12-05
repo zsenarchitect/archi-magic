@@ -1,5 +1,5 @@
 {
-  "description": "archi-magic lifecycle hooks: session rules (hooks/session-rules.md), SessionStart update check (hooks/update-check.ps1), SessionEnd feedback scan (hooks/session-end-feedback.ps1), SessionStart feedback note (hooks/session-start-feedback.ps1), SessionStart and UserPromptSubmit feedback scout nudge (hooks/feedback-scout-nudge.ps1), SessionStart standards recheck reminder (hooks/standards-recheck-reminder.ps1). Windows PowerShell, never blocks the session.",
+  "description": "archi-magic lifecycle hooks: session rules (hooks/session-rules.md), SessionStart language line (hooks/session-language.ps1), SessionStart update check (hooks/update-check.ps1), SessionEnd feedback scan (hooks/session-end-feedback.ps1), SessionStart feedback note (hooks/session-start-feedback.ps1), SessionStart and UserPromptSubmit feedback scout nudge (hooks/feedback-scout-nudge.ps1), SessionStart standards recheck reminder (hooks/standards-recheck-reminder.ps1). Windows PowerShell, never blocks the session.",
   "hooks": {
     "SessionStart": [
       {
@@ -14,6 +14,23 @@
               "Bypass",
               "-Command",
               "try { [Console]::Out.Write([IO.File]::ReadAllText([IO.Path]::Combine($env:CLAUDE_PLUGIN_ROOT, 'hooks', 'session-rules.md'))) } catch { }; exit 0"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "args": [
+              "-NoProfile",
+              "-NonInteractive",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-Command",
+              "try { & ([IO.Path]::Combine($env:CLAUDE_PLUGIN_ROOT, 'hooks', 'session-language.ps1')) } catch { }; exit 0"
             ],
             "timeout": 10
           }
