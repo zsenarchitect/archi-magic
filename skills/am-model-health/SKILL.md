@@ -37,6 +37,8 @@ The current file name comes from the current path. Central and cloud paths have 
 
 To keep a BIM execution plan in step with the model (facts, drafting-view notes and a document check), follow [recipes/bep-sync.md](recipes/bep-sync.md).
 
+The build in that list is the running Revit build. To report the build each file and each link was saved in, and to flag builds that differ from the BEP build, follow [recipes/file-build-report.md](recipes/file-build-report.md). It reads the file header and does not open the files.
+
 ## What the script returns
 
 `result` is JSON: `model`, `revit_year`, `timestamp`, `path`, `workshared`, and `metrics[]`. Each metric has `id`, `label`, `value`, `unit`, `threshold {warn, bad}`, `status` (`ok`, `warn`, `bad` or `info`), `hint`, and `details[]` (`label`, `count`, `ids` = element IDs).

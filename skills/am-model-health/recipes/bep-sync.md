@@ -32,5 +32,5 @@ Every step is read-only. No step changes the model or the document.
 ## Notes
 
 - Run the steps again after each rename, move or Revit upgrade. The facts from an old run are not proof of the current state.
-- The facts query reports the build of the running Revit application, not the build that last saved the file.
+- The facts query reports the build of the running Revit application, not the build that last saved the file. To read the saved-in build of the host and each link, use [file-build-report.md](file-build-report.md).
 - A text box, a tracked change or a merged table cell in the `.docx` can hide a name from step 3. The check reports this as incomplete coverage.
