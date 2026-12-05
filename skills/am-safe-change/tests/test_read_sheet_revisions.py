@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 import runpy
 import subprocess
@@ -287,3 +288,97 @@ def test_wrong_revit_readback_rolls_back_every_sheet(inventory, tmp_path, monkey
         apply_revision(execute, plan)
     assert [txn.state for txn in execute.document.transactions] == ["rolled_back"]
     assert execute(revision_sheet_ids=ids, revision_ids=["8"]) == read
+
+
+def test_scripts_never_read_the_revision_own_number_property():
+    # Revision.RevisionNumber throws when numbering is per sheet. Use GetRevisionNumberOnSheet.
+    for name in ("read_sheets.py", "sheet_revision_preview.py", "apply_sheet_revisions.py",
+                 "sheet_revision_input.py"):
+        text = SCRIPT.with_name(name).read_text(encoding="utf-8")
+        assert not re.search(r"\.RevisionNumber\b", text), name
+
+
+def test_sheet_limits_agree_and_are_above_the_field_run():
+    pattern = re.compile(r"^MAX_SHEETS = (\d+)", re.M)
+    limits = {name: int(pattern.search(SCRIPT.with_name(name).read_text(encoding="utf-8")).group(1))
+              for name in ("read_sheets.py", "sheet_revision_preview.py")}
+    assert len(set(limits.values())) == 1 and limits["read_sheets.py"] >= 200
+
+
+def test_read_by_trimmed_case_insensitive_number(inventory):
+    execute, ids, _, _ = inventory
+    result = execute(revision_sheet_numbers=["  a102", "A103 ", "a9007199254740993"], revision_ids=["8"])
+    assert result["status"] == "ok"
+    report = json.loads(result["snapshot_json"])
+    assert sorted(row["id"] for row in report["sheets"]) == sorted(ids)
+    assert report == json.loads(execute(revision_sheet_ids=ids, revision_ids=["8"])["snapshot_json"])
+
+
+def test_read_by_number_reports_missing_numbers_and_rejects_repeats(inventory):
+    execute, _, _, _ = inventory
+    result = execute(revision_sheet_numbers=["A102", "Z999", "z998"])
+    assert result["status"] == "stopped" and "Z999" in result["message"] and "z998" in result["message"]
+    assert execute(revision_sheet_numbers=["A102", " a102"])["status"] == "stopped"
+    assert execute(revision_sheet_numbers=["A102"], revision_sheet_ids=["102"])["status"] == "stopped"
+
+
+def test_lookup_numbers_returns_only_those_sheets(inventory):
+    execute, _, _, _ = inventory
+    result = execute(lookup_numbers=["a102", " A104 "])
+    assert [row["number"] for row in result["sheets"]] == ["A102", "A104"] and result["count"] == 2
+
+
+def test_out_path_writes_the_file_and_the_preview_reads_it(inventory, tmp_path):
+    execute, ids, _, _ = inventory
+    target = tmp_path / "read.json"
+    short = execute(revision_sheet_numbers=["A102", "A103", "A9007199254740993"], revision_ids=["8"],
+                    out_path=str(target))
+    assert short["status"] == "ok" and "snapshot_json" not in short and len(json.dumps(short)) < 500
+    assert target.read_text(encoding="utf-8").isascii()
+    result = revision_preview(short, {"operation": "add", "revision_id": "8"}, tmp_path)
+    assert result.returncode == 0, result.stderr
+    target.write_text(target.read_text(encoding="utf-8").replace("Fixture sheet", "Edited sheet"))
+    assert revision_preview(short, {"operation": "add", "revision_id": "8"}, tmp_path).returncode == 2
+    assert execute(revision_sheet_numbers=["A102"], out_path="relative.json")["status"] == "stopped"
+
+
+def test_apply_finds_sheets_again_by_number_and_stops_for_a_renumbered_sheet(inventory, tmp_path):
+    execute, ids, sheets, _ = inventory
+    read = execute(revision_sheet_numbers=["A102", "A103", "A9007199254740993"], revision_ids=["8"])
+    plan = json.loads(revision_preview(read, {"operation": "add", "revision_id": "8"}, tmp_path).stdout)
+    assert apply_revision(execute, plan)["status"] == "ok"  # numbers still match: ids are not needed
+    sheets[1].SheetNumber = "B102"  # another user renumbers a target sheet
+    with pytest.raises(ValueError, match="not in the model.*A102"):
+        apply_revision(execute, plan)
+
+
+def test_a_list_of_150_sheets_passes_the_old_cap(inventory, tmp_path):
+    execute, _, sheets, _ = inventory
+    many = [Sheet(1000 + n, [], [], []) for n in range(150)]
+    sheets.extend(many)
+    elements_source = execute.document.GetElement
+    index = {item.Id.Value: item for item in many}
+    execute.document.GetElement = lambda ident: index.get(ident.Value) or elements_source(ident)
+    numbers = [item.SheetNumber for item in many]
+    read = execute(revision_sheet_numbers=numbers, revision_ids=["6"])
+    assert read["status"] == "ok", read
+    plan = revision_preview(read, {"operation": "add", "revision_id": "6"}, tmp_path)
+    assert plan.returncode == 0, plan.stderr
+    assert len(json.loads(plan.stdout)["steps"]) == 150
+
+
+def test_apply_out_path_result_verifies_from_the_file(inventory, tmp_path):
+    execute, ids, _, _ = inventory
+    numbers = ["A102", "A103", "A9007199254740993"]
+    read = execute(revision_sheet_numbers=numbers, revision_ids=["8"])
+    plan = json.loads(revision_preview(read, {"operation": "add", "revision_id": "8"}, tmp_path).stdout)
+    target = tmp_path / "applied.json"
+    path = SCRIPT.with_name("apply_sheet_revisions.py")
+    result = runpy.run_path(str(path), init_globals={"doc": execute.document, "inputs": {
+        "preview": plan, "out_path": str(target)}})["result"]
+    assert result["status"] == "ok" and "snapshot_json" not in result and target.exists()
+    source, record = tmp_path / "kept.json", tmp_path / "preview.json"
+    source.write_text(json.dumps(result))
+    record.write_text(json.dumps(plan))
+    command = [sys.executable, str(SCRIPT.with_name("sheet_revision_preview.py")), str(source), str(record), "--verify"]
+    assert subprocess.run(command, text=True, capture_output=True).returncode == 0

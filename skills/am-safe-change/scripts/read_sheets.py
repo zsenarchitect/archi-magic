@@ -1,11 +1,22 @@
 # -*- coding: utf-8 -*-
-"""READ step for the sheet renumber recipe. Read-only (run_query / --mode=query).
+"""READ step for the sheet renumber and sheet revision recipes. Read-only (run_query).
 
-Returns every ViewSheet in the active document, placeholders included,
-because placeholders also hold a sheet number that must stay unique.
+No inputs: returns every ViewSheet in the active document, placeholders
+included, because placeholders also hold a sheet number that must stay unique.
+  result = {"document": <title>, "count": N,
+            "sheets": [{"id", "number", "name", "placeholder"}, ...]}
+Input "lookup_numbers" (list of sheet numbers): returns only the sheets with
+those numbers, matched on the trimmed, case-insensitive number.
+Input "revision_sheet_numbers" (or "revision_sheet_ids"): returns the revision
+snapshot of those sheets. Sheets are found again by number on every run,
+because element ids change between runs.
+Input "out_path" (absolute path): writes the full result to that file and
+returns only a short summary. Use it for more than about 100 sheets (the
+result-size rule in am-revit-api-docs, "Result size").
 
-result = {"document": <title>, "count": N,
-          "sheets": [{"id", "number", "name", "placeholder"}, ...]}
+This script never reads the revision's own number property. Revit throws
+InvalidOperationException for it when numbering is per sheet. It reads the
+sequence number and the number on each sheet (GetRevisionNumberOnSheet).
 Runs under IronPython 2.7 and CPython 3 (no f-strings).
 """
 from pyrevit.api import DB
@@ -42,9 +53,81 @@ def txt(s):
     return "".join(out)
 
 
-def sheet_inventory(document):
-    rows = []
+TEXT = (str, type(u""))
+MAX_SHEETS = 300
+LIMIT_MS = 60000
+
+
+def normalize_number(value):
+    """Trim and fold case. The same rule as sheet_revision_input.normalize_number."""
+    return value.strip().lower()
+
+
+def number_set(values, limit):
+    if not isinstance(values, list) or len(values) > limit:
+        raise ValueError("Supply a bounded list of sheet numbers.")
+    wanted = {}
+    order = []
+    for value in values:
+        if not isinstance(value, TEXT) or not normalize_number(value):
+            raise ValueError("Use non-empty sheet numbers as text.")
+        key = normalize_number(value)
+        if key in wanted:
+            raise ValueError("Use each sheet number once. Check the list for repeats.")
+        wanted[key] = value
+        order.append(key)
+    return wanted, order
+
+
+def sheet_ids_by_number(document, values):
+    """Find sheets by number now. Returns decimal-string ids in the order given."""
+    wanted, order = number_set(values, MAX_SHEETS)
+    found = {}
     for sheet in DB.FilteredElementCollector(document).OfClass(DB.ViewSheet):
+        key = normalize_number(sheet.SheetNumber)
+        if key in wanted:
+            if key in found:
+                raise ValueError("Two sheets have the number " + txt(wanted[key]) + " apart from case or spaces.")
+            found[key] = str(eid_int(sheet.Id))
+    missing = [txt(wanted[key]) for key in order if key not in found]
+    if missing:
+        raise ValueError("These sheet numbers are not in the model (%d): %s" % (
+            len(missing), ", ".join(missing[:25]) + (" ..." if len(missing) > 25 else "")))
+    return [found[key] for key in order]
+
+
+def check_out_path(out_path):
+    import os
+
+    if out_path is not None and (not isinstance(out_path, TEXT) or not os.path.isabs(out_path)):
+        raise ValueError("Pass out_path as an absolute path.")
+
+
+def deliver(encoded, out_path, summary):
+    """Put an ASCII JSON text in the result, or in a file when out_path is set."""
+    if out_path is None:
+        summary["snapshot_json"] = encoded
+        return summary
+    import hashlib
+    import io
+
+    check_out_path(out_path)
+    text = encoded if isinstance(encoded, type(u"")) else encoded.decode("ascii")
+    with io.open(out_path, "w", encoding="utf-8") as stream:
+        stream.write(text)
+    summary.update({"out_path": out_path, "chars": len(encoded),
+                    "sha256": hashlib.sha256(encoded.encode("ascii")).hexdigest()})
+    return summary
+
+
+def sheet_inventory(document, numbers=None):
+    rows = []
+    wanted = None
+    if numbers is not None:
+        wanted = number_set(numbers, 2000)[0]
+    for sheet in DB.FilteredElementCollector(document).OfClass(DB.ViewSheet):
+        if wanted is not None and normalize_number(sheet.SheetNumber) not in wanted:
+            continue
         rows.append({"id": eid_int(sheet.Id), "number": txt(sheet.SheetNumber),
                      "name": txt(sheet.Name), "placeholder": bool(sheet.IsPlaceholder)})
     rows.sort(key=lambda row: row["number"])
@@ -75,7 +158,12 @@ def revision_inventory(document, request):
     project_uid = document.ProjectInformation.UniqueId
     if not project_uid:
         raise ValueError("The saved project identity is unavailable.")
-    ids = revision_scope(request["revision_sheet_ids"], 30)
+    if "revision_sheet_numbers" in request:
+        if "revision_sheet_ids" in request:
+            raise ValueError("Give sheet numbers or sheet ids, not both.")
+        ids = revision_scope(sheet_ids_by_number(document, request["revision_sheet_numbers"]), MAX_SHEETS)
+    else:
+        ids = revision_scope(request["revision_sheet_ids"], MAX_SHEETS)
     if not ids:
         raise ValueError("Select at least one real sheet for revision review.")
     revisions = revision_scope(request.get("revision_ids", []), 50)
@@ -83,7 +171,7 @@ def revision_inventory(document, request):
     sheets, scheduled_clouds, revisions_by_sheet = {}, {}, {}
     clock = Stopwatch.StartNew()
     for key, identifier in sorted(ids.items(), key=lambda item: int(item[0])):
-        if clock.ElapsedMilliseconds >= 10000:
+        if clock.ElapsedMilliseconds >= LIMIT_MS:
             raise ValueError("The sheet revision inventory did not finish within its limits.")
         sheet = document.GetElement(identifier)
         if not isinstance(sheet, DB.ViewSheet) or sheet.IsPlaceholder or not sheet.UniqueId:
@@ -114,7 +202,7 @@ def revision_inventory(document, request):
     collector = DB.FilteredElementCollector(document)
     try:
         for index, cloud in enumerate(collector.OfClass(DB.RevisionCloud)):
-            if index >= 10000 or clock.ElapsedMilliseconds >= 10000:
+            if index >= 10000 or clock.ElapsedMilliseconds >= LIMIT_MS:
                 raise ValueError("The revision cloud inventory did not finish within its limits.")
             key = str(eid_int(cloud.Id))
             actual_sheets = scheduled_clouds.get(key, set())
@@ -144,13 +232,13 @@ def revision_inventory(document, request):
             seen_clouds.add(key)
     finally:
         collector.Dispose()
-    if clock.ElapsedMilliseconds >= 10000 or set(scheduled_clouds) - seen_clouds:
+    if clock.ElapsedMilliseconds >= LIMIT_MS or set(scheduled_clouds) - seen_clouds:
         raise ValueError("The sheet's scheduled cloud inventory could not be reconciled.")
     catalog = []
     if len(revisions) > 5000:
         raise ValueError("The referenced revision inventory exceeds its limit.")
     for key, identifier in sorted(revisions.items(), key=lambda item: int(item[0])):
-        if clock.ElapsedMilliseconds >= 10000:
+        if clock.ElapsedMilliseconds >= LIMIT_MS:
             raise ValueError("The referenced revision inventory did not finish within its limits.")
         revision = document.GetElement(identifier)
         if not isinstance(revision, DB.Revision) or not revision.UniqueId:
@@ -167,19 +255,28 @@ def revision_inventory(document, request):
             "sheets": [sheets[key] for key in sorted(sheets, key=int)], "revisions": catalog}
 
 
-if "doc" in globals() and "inputs" in globals() and "revision_sheet_ids" in inputs:
+if "doc" in globals():
     import json
 
-    try:
-        snapshot = revision_inventory(doc, inputs)
-        encoded = json.dumps(snapshot, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
-        if len(encoded) > 2 * 1024 * 1024:
-            raise ValueError("The sheet revision snapshot exceeds its size limit.")
-        result = {"status": "ok", "snapshot_json": encoded}
-    except ValueError as error:
-        result = {"status": "stopped", "message": str(error)}
-    except Exception as error:
-        result = {"status": "stopped", "message": "Revit could not read the reviewed revision scope.",
-                  "error_type": type(error).__name__}
-elif "doc" in globals():
-    result = sheet_inventory(doc)
+    request = globals().get("inputs") or {}
+    out_path = request.get("out_path")
+    if "revision_sheet_ids" in request or "revision_sheet_numbers" in request:
+        try:
+            snapshot = revision_inventory(doc, request)
+            encoded = json.dumps(snapshot, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+            if len(encoded) > 2 * 1024 * 1024:
+                raise ValueError("The sheet revision snapshot exceeds its size limit.")
+            result = deliver(encoded, out_path, {"status": "ok", "sheets": len(snapshot["sheets"])})
+        except ValueError as error:
+            result = {"status": "stopped", "message": str(error)}
+        except Exception as error:
+            result = {"status": "stopped", "message": "Revit could not read the reviewed revision scope.",
+                      "error_type": type(error).__name__}
+    else:
+        try:
+            result = sheet_inventory(doc, request.get("lookup_numbers"))
+            if out_path is not None:
+                encoded = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+                result = deliver(encoded, out_path, {"status": "ok", "count": result["count"]})
+        except ValueError as error:
+            result = {"status": "stopped", "message": str(error)}

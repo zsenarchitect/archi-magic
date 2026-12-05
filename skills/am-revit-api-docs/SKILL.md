@@ -60,6 +60,7 @@ Search these tables for the exact error text. A row that starts with "No error" 
 | `AttributeError: 'ElementId' object has no attribute 'IntegerValue'` (5 sessions) | `IntegerValue` is gone in Revit 2026. The runtime hint can say "a collector returned elements of an unexpected class". That hint is wrong here. | `.Value`, wrapped in `int()` (see "Revit 2026 differences") |
 | `AttributeError: ... has no attribute 'Int64'` or `NameError: name 'System' is not defined` | `System` is not imported by default | Add `import System` at the top of the script. `DB.Int64` does not exist. |
 | `TypeError: CreateInstance() takes no arguments (1 given)` | The script made an Int64 from the type of a value (`<id>.Value.GetType()(n)`) to avoid `import System` | `from System import Int64`, then `DB.ElementId(Int64(n))`. |
+| `InvalidOperationException: This operation is not valid for when the revision numbering is per sheet.` from `Revision.RevisionNumber` (issue #138) | The project numbers revisions per sheet, so a revision has no single number | Do not read `RevisionNumber`. Read `SequenceNumber`, `RevisionDate`, `Description`, `Issued` and `Visibility`. Read the number on one sheet with `ViewSheet.GetRevisionNumberOnSheet(revision_id)`. |
 | `GetModelUpdatesStatus() takes exactly 2 arguments` | It needs the document and an element id | There is no one-call "model has unsynced changes" check. Do not promise one. |
 
 ### Names, rooms, locations and categories

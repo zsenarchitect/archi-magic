@@ -15,6 +15,7 @@ import sys
 
 TEXT = (str, type(u""))
 LIMIT = 4 * 1024 * 1024
+MAX_SHEETS = 300  # keep equal to MAX_SHEETS in read_sheets.py
 
 
 def positive_id(value):
@@ -72,8 +73,8 @@ def compute(snapshot, intent):
     if any(type(sequence) is not int or sequence <= 0 for sequence in sequences) or len(set(sequences)) != len(sequences):
         raise ValueError("The project revision sequence is unavailable.")
     sheets = index_rows(snapshot["sheets"])
-    if not 1 <= len(sheets) <= 30:
-        raise ValueError("Review one to 30 sheets.")
+    if not 1 <= len(sheets) <= MAX_SHEETS:
+        raise ValueError("Review one to %d sheets." % MAX_SHEETS)
     before, after, steps, warnings = [], [], [], []
     for key in sorted(sheets, key=int):
         sheet = sheets[key]
@@ -110,7 +111,8 @@ def revision_references(sheets):
 
 
 def read_request(basis):
-    return {"revision_sheet_ids": [row["id"] for row in basis["sheets"]],
+    # Find the sheets again by number. Element ids can change between runs.
+    return {"revision_sheet_numbers": [row["number"] for row in basis["sheets"]],
             "revision_ids": basis["revision_ids_requested"]}
 
 
@@ -179,7 +181,21 @@ def read_snapshot(record):
         if response["status"] != "ok" or not isinstance(encoded, TEXT) or len(encoded) > LIMIT:
             raise ValueError("The Revit revision snapshot is unavailable.")
         return json.loads(encoded, object_pairs_hook=unique_object)
+    if "out_path" in response:
+        return load_snapshot_file(response)
     return response
+
+
+def load_snapshot_file(response):
+    """Read a snapshot that read_sheets.py wrote to a file (out_path). Check its hash."""
+    if response.get("status") != "ok" or not isinstance(response.get("sha256"), TEXT):
+        raise ValueError("The Revit revision snapshot is unavailable.")
+    with io.open(response["out_path"], "r", encoding="utf-8-sig") as stream:
+        encoded = stream.read(LIMIT + 1)
+    if (len(encoded) > LIMIT or len(encoded) != response.get("chars")
+            or hashlib.sha256(encoded.encode("utf-8")).hexdigest() != response["sha256"]):
+        raise ValueError("The saved snapshot file does not match its record. Read again.")
+    return json.loads(encoded, object_pairs_hook=unique_object)
 
 
 def report_dry_run(plan, record):
