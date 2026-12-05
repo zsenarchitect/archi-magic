@@ -168,14 +168,14 @@ def test_project_page_preserves_review_only_wording_preview_and_wrapper(tmp_path
         path.write_text(json.dumps(document))
         completed = subprocess.run(command, capture_output=True, text=True)
         assert completed.returncode == 0, completed.stderr
-        page = out.read_text()
+        page = out.read_text(encoding="utf-8")
         assert "<del>Dorr &lt;tag&gt;</del>" in page and "<ins>Door &lt;tag&gt;</ins>" in page
         assert "Review only" in page and "Approve or discard" not in page
         assert "plan-sentinel" not in page
     path.write_text(json.dumps({"status": "ok", "result_truncated": True, "result": payload}))
     completed = subprocess.run(command, capture_output=True, text=True)
     assert completed.returncode == 1 and "complete change-preview" in completed.stderr
-    assert out.read_text() == page
+    assert out.read_text(encoding="utf-8") == page
 
 
 def test_project_page_renders_parsed_issue_board(tmp_path):
@@ -200,7 +200,7 @@ def test_project_page_renders_parsed_issue_board(tmp_path):
         sys.executable, os.path.join(SCRIPTS, "project_page.py"), "--board", board, "--out", out,
     ], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    page = out.read_text()
+    page = out.read_text(encoding="utf-8")
     assert "<h2>Issue board</h2>" in page and "Coordination board" in page
     assert "<summary>#1 [OPEN] Check &lt;img src=x&gt;</summary>" in page
     assert "<img" not in page
@@ -253,7 +253,7 @@ def test_invalid_board_export_does_not_replace_project_page(tmp_path):
         sys.executable, os.path.join(SCRIPTS, "project_page.py"), "--board", board, "--out", out,
     ], capture_output=True, text=True)
     assert result.returncode == 1 and "board_cli.py parse" in result.stderr
-    assert out.read_text() == "Existing project page"
+    assert out.read_text(encoding="utf-8") == "Existing project page"
 
 
 def test_model_health_snapshot_flags_its_bad_and_warn_metrics(tmp_path):
@@ -280,7 +280,7 @@ def test_model_health_snapshot_flags_its_bad_and_warn_metrics(tmp_path):
         sys.executable, os.path.join(SCRIPTS, "project_page.py"), "--audit", audit, "--out", out,
     ], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    page = out.read_text()
+    page = out.read_text(encoding="utf-8")
     assert "<td>error</td><td>file_size</td>" in page and "File size (712 MB)" in page
     assert "<td>warning</td><td>links_unpinned</td>" in page and "Unpinned links (1)" in page
     assert "2026-11-11T12:00:00" in page and "Coordination &lt;img src=x&gt;" in page
@@ -298,7 +298,7 @@ def test_failed_health_audit_cannot_be_rendered_as_clean(tmp_path):
     ], capture_output=True, text=True)
     assert result.returncode == 1
     assert "audit" in result.stderr.lower()
-    assert out.read_text() == "Existing project page"
+    assert out.read_text(encoding="utf-8") == "Existing project page"
 
 
 def test_project_page_reads_completed_audit_envelopes_and_reassembled_preview(tmp_path):
@@ -324,7 +324,7 @@ def test_project_page_reads_completed_audit_envelopes_and_reassembled_preview(tm
     command = [sys.executable, os.path.join(SCRIPTS, "project_page.py"), "--audit", audit, "--preview", preview, "--out", out]
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    generated = out.read_text()
+    generated = out.read_text(encoding="utf-8")
     assert "<td>R2</td>" in generated and "Preview \U0001f4d0" in generated
     assert "<del>A1</del>" in generated and "plan-sentinel" not in generated
 
@@ -333,14 +333,14 @@ def test_project_page_reads_completed_audit_envelopes_and_reassembled_preview(tm
         preview.write_text(json.dumps(bad))
         result = subprocess.run(command, capture_output=True, text=True)
         assert result.returncode == 1 and "complete change-preview" in result.stderr
-        assert out.read_text() == generated
+        assert out.read_text(encoding="utf-8") == generated
     preview.write_text(json.dumps(pages))
     for bad in (dict(complete_audit, status="failed"), dict(complete_audit, decision="committed"),
                 dict(complete_audit, changes={"modified_count": 1})):
         audit.write_text(json.dumps(bad))
         result = subprocess.run(command, capture_output=True, text=True)
         assert result.returncode == 1 and "complete read-only audit" in result.stderr
-        assert out.read_text() == generated
+        assert out.read_text(encoding="utf-8") == generated
 
 
 def test_project_page_lists_clean_model_health_runs_newest_first(tmp_path):
@@ -357,7 +357,7 @@ def test_project_page_lists_clean_model_health_runs_newest_first(tmp_path):
         "--audit", newer, "--out", out,
     ], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    page = out.read_text()
+    page = out.read_text(encoding="utf-8")
     assert "<h2>Model health audits</h2>" in page
     assert "<p>No findings.</p>" in page
     assert page.index("2026-11-11T15:00:00") < page.index("2026-11-11T12:00:00")
@@ -383,9 +383,9 @@ def test_project_page_builds_and_links_local_model(tmp_path, monkeypatch):
     assert pp.main() == 0
     sibling = f"model-{hashlib.sha256(viewer).hexdigest()}.viewer.html"
     assert (tmp_path / sibling).read_bytes() == viewer
-    assert f"href='{sibling}'" in out.read_text()
-    assert str(model) not in out.read_text()
-    assert model.read_text() == '{"elements": []}'
+    assert f"href='{sibling}'" in out.read_text(encoding="utf-8")
+    assert str(model) not in out.read_text(encoding="utf-8")
+    assert model.read_text(encoding="utf-8") == '{"elements": []}'
 
 
 @pytest.mark.parametrize("include_board", [False, True])
@@ -402,7 +402,7 @@ def test_project_model_preserves_numeric_revit_ids_beyond_javascript_precision(t
     def build_model(command, **kwargs):
         source = Path(command[3])
         assert source != model
-        assert json.loads(source.read_text())["elements"] == [
+        assert json.loads(source.read_text(encoding="utf-8"))["elements"] == [
             {"id": str(identifier), "category": "Walls"}, {"id": str(identifier - 1)}, {"id": 1},
         ]
         Path(command[4]).write_text("<!doctype html><title>Viewer</title>")
@@ -410,8 +410,8 @@ def test_project_model_preserves_numeric_revit_ids_beyond_javascript_precision(t
 
     monkeypatch.setattr(subprocess, "run", build_model)
     pp.write_project_with_model(out, model, "Project", [], {}, board if include_board else None, [])
-    assert (f"#elements={identifier}" in out.read_text()) is include_board
-    assert json.loads(model.read_text()) == original
+    assert (f"#elements={identifier}" in out.read_text(encoding="utf-8")) is include_board
+    assert json.loads(model.read_text(encoding="utf-8")) == original
 
 
 def test_project_page_preserves_old_report_if_model_build_fails(tmp_path, monkeypatch):
@@ -427,5 +427,5 @@ def test_project_page_preserves_old_report_if_model_build_fails(tmp_path, monkey
     monkeypatch.setattr(subprocess, "run", fail_model)
     monkeypatch.setattr(sys, "argv", ["project_page.py", "--model", str(model), "--out", str(out)])
     assert pp.main() == 1
-    assert out.read_text() == "Existing project page"
+    assert out.read_text(encoding="utf-8") == "Existing project page"
     assert list(tmp_path.glob("*.viewer.html")) == []

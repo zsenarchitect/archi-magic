@@ -67,7 +67,10 @@ def test_path_checks_do_not_follow_intermediate_symlinks(tmp_path):
     nested = tmp_path / "real"
     nested.mkdir()
     (nested / "local.dwg").touch()
-    (tmp_path / "alias").symlink_to(nested, target_is_directory=True)
+    try:
+        (tmp_path / "alias").symlink_to(nested, target_is_directory=True)
+    except OSError as error:
+        pytest.skip("This account cannot create symlinks: %s" % error)
     assert read_xref_path("real\\local.dwg", source) == ("present", False)
     assert read_xref_path("real/missing.dwg", source) == ("missing", False)
     assert read_xref_path("./root.dwg", source) == ("present", True)

@@ -44,10 +44,10 @@ $MaxLine = 5000
 # Not plain text: same rule as not_plain_text() in scan_private.py. The scan refuses such a file and never
 # removes the characters. Refused: NUL and the other C0 controls (not tab, LF, CR), DEL, C1 controls,
 # categories Cf Co Cn Zl Zp, a lone surrogate, and the invisible characters outside those categories
-# (grapheme joiner, Hangul fillers, Khmer inherent vowels, variation selectors). The class is built from
+# (soft hyphen, which .NET files under Pd, grapheme joiner, Hangul fillers, Khmer inherent vowels, variation selectors). The class is built from
 # code points, so this file stays ASCII (Windows PowerShell 5.1 reads a file without a BOM as ANSI).
 function Get-CodeEscape([int]$Cp) { return ('\u{0:X4}' -f $Cp) }
-$InvisibleBmp = @(@(0x034F, 0x034F), @(0x115F, 0x1160), @(0x17B4, 0x17B5), @(0x3164, 0x3164), @(0xFFA0, 0xFFA0), @(0xFE00, 0xFE0F))
+$InvisibleBmp = @(@(0x00AD, 0x00AD), @(0x034F, 0x034F), @(0x115F, 0x1160), @(0x17B4, 0x17B5), @(0x3164, 0x3164), @(0xFFA0, 0xFFA0), @(0xFE00, 0xFE0F))
 $InvisibleClass = ($InvisibleBmp | ForEach-Object { (Get-CodeEscape $_[0]) + '-' + (Get-CodeEscape $_[1]) }) -join ''
 $NotPlainText = '[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]|[' + (Get-CodeEscape 0x80) + '-' + (Get-CodeEscape 0x9F) + ']' +
     '|[' + $InvisibleClass + ']|[\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]' +

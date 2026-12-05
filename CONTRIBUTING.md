@@ -56,7 +56,7 @@ If you cannot run one of them, do not skip it silently. Write it under "Not veri
   ```
   It runs every folder and prints one pass or FAIL line for each. Exit 0 means all passed. Exit 3 means pytest is not installed: run the install line above. `-Python <python.exe>` picks a Python.
 - **Run one skill's tests** by hand from the skill folder: `cd skills/<skill>`, then `py -3 -m pytest -q tests`.
-- **CI runs the Python tests on Linux and on Windows.** The Linux run (`check` job) must pass. The Windows run (`windows-pytest` job) uses the runner above. It only warns for now, because some tests fail on Windows on a clean `main` (symlinks, line endings, default text encoding). Before you report a Windows failure as yours, run the same test on a clean branch from `upstream/main`, or read the `windows-pytest` log of a recent `main` run.
+- **CI runs the Python tests on Linux and on Windows.** The Linux run (`check` job) must pass. The Windows run (`windows-pytest` job) uses the runner above, and it must pass too. Common Windows traps: read and write text with `encoding="utf-8"`, do not let text mode add `\r` to bytes a test compares, and skip symlink cases when the account cannot create symlinks. Before you report a Windows failure as yours, run the same test on a clean branch from `upstream/main`, or read the `windows-pytest` log of a recent `main` run.
 
 ## Pull requests
 

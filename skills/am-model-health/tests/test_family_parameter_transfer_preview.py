@@ -5,6 +5,11 @@ import sys
 
 import pytest
 
+needs_private_windows_export = pytest.mark.skipif(
+    sys.platform == "win32" and sys.version_info < (3, 13),
+    reason="A private Windows export needs Python 3.13 or newer.",
+)
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from family_library_discovery import manifest_digest
@@ -423,6 +428,7 @@ def test_replay_must_match_values_and_logical_effects_before_handoff(decision_re
     assert actions == ["ask checked", "ask checked"]
 
 
+@needs_private_windows_export
 def test_reserve_requires_keep_and_uses_a_separate_private_destination(decision_records, tmp_path):
     from family_parameter_transfer_export import reserve
 
@@ -438,6 +444,7 @@ def test_reserve_requires_keep_and_uses_a_separate_private_destination(decision_
     assert not destination.exists()
 
 
+@needs_private_windows_export
 @pytest.mark.parametrize("changed_state", [False, True])
 def test_seal_requires_independent_exact_reopen(decision_records, tmp_path, monkeypatch, changed_state):
     from types import SimpleNamespace

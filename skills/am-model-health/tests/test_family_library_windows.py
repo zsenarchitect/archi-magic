@@ -28,7 +28,7 @@ def test_reparse_and_offline_metadata_stop_before_create_file(attribute, monkeyp
 
 
 @pytest.mark.parametrize(("directory", "read_bytes", "access", "share", "extra_flags"), [
-    (True, False, windows.READ_ATTRIBUTES, windows.SHARE_READ | windows.SHARE_WRITE, windows.BACKUP_SEMANTICS),
+    (True, False, windows.READ_ATTRIBUTES | windows.LIST_DIRECTORY, windows.SHARE_READ | windows.SHARE_WRITE, windows.BACKUP_SEMANTICS),
     (False, False, windows.READ_ATTRIBUTES, windows.SHARE_READ, 0),
     (False, True, windows.GENERIC_READ, windows.SHARE_READ, 0),
 ])

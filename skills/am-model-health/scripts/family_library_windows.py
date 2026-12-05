@@ -8,6 +8,7 @@ import stat
 from types import SimpleNamespace
 
 READ_ATTRIBUTES = 0x80
+LIST_DIRECTORY = 0x1
 GENERIC_READ = 0x80000000
 SHARE_READ = 1
 SHARE_WRITE = 2
@@ -103,6 +104,10 @@ def open_handle(path, *, directory=None, read_bytes=False):
     name = os.fspath(path)
     is_directory = check_attributes(dll.GetFileAttributesW(name), directory)
     access = GENERIC_READ if read_bytes else READ_ATTRIBUTES
+    if is_directory:
+        # Windows ignores the sharing mode of a handle that has attribute access only, so a plain
+        # attribute handle does not stop a rename of the folder. Ask for the list right as well.
+        access |= LIST_DIRECTORY
     # Deny delete sharing on every ancestor, and deny write sharing on leaves.
     sharing = SHARE_READ | SHARE_WRITE if is_directory else SHARE_READ
     flags = OPEN_REPARSE_POINT | OPEN_NO_RECALL

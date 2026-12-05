@@ -58,7 +58,7 @@ def test_picks_first_approved_rule_with_enough_capacity_for_all_services(tmp_pat
     page = subprocess.run([sys.executable, str(project_page), "--title", "Sizing fixture",
                            "--preview", str(saved), "--out", str(rendered)], capture_output=True, text=True)
     assert page.returncode == 0, page.stderr
-    assert "450 × 250 mm" in rendered.read_text()
+    assert "450 × 250 mm" in rendered.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("difference", ["unit", "profile", "system", "demand_type", "capacity"])

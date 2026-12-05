@@ -101,7 +101,7 @@ def test_bounded_tool_pipe_and_deadline(tmp_path):
     def run(code, seconds):
         return media.run_tool([sys.executable, "-c", code], time.monotonic() + seconds, cwd=tmp_path)
 
-    assert run("print('probe')", 4) == ("probe\n", "")
+    assert run("import sys; sys.stdout.buffer.write(b'probe\\n')", 4) == ("probe\n", "")
     with pytest.raises(ValueError, match="output limit"):
         run("print('x' * 1500000)", 4)
     with pytest.raises(ValueError, match="timed out"):

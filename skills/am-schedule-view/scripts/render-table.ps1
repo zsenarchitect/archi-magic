@@ -51,10 +51,13 @@ if (-not (Test-Path -LiteralPath $template)) { Write-Host "FAIL: template not fo
 # JavaScriptSerializer with no length cap where it exists (5.1), else ConvertFrom-Json (PS 7).
 $script:ser = $null
 try {
+    if ($PSVersionTable.PSEdition -eq 'Core') { throw 'PowerShell 7 has no JSON length cap.' }
     Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
     $script:ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
     $script:ser.MaxJsonLength = [int]::MaxValue
     $script:ser.RecursionLimit = 256
+    # A broken serializer fails on the first call (seen on some PS 7 hosts); probe it.
+    [void]$script:ser.DeserializeObject('{}')
 } catch { $script:ser = $null }
 
 function ConvertFrom-JsonText([string]$text) {

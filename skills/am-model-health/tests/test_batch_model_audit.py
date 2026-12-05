@@ -370,7 +370,10 @@ def test_host_refuses_staged_alias_before_opening(batch, monkeypatch, alias):
     staged = work / "model-001.rvt"
     staged.unlink()
     if alias == "symlink":
-        staged.symlink_to(source)
+        try:
+            staged.symlink_to(source)
+        except OSError as error:
+            pytest.skip("This account cannot create symlinks: %s" % error)
     else:
         os.link(source, staged)
     ui, db, events = fake_host(monkeypatch)
