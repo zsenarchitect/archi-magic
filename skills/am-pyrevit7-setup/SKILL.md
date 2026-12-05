@@ -46,6 +46,8 @@ This was seen on one Revit 2026.4 computer. It is not tested on Revit 2024 or 20
    - For a quick re-fix after a pyRevit update, use `-Repoint -Verify` instead.
 2. When it prints `Done`, ask the user to open Revit and **open a model**. The connection check can't finish from the Home screen. An Autodesk sample such as *Snowdon Towers Sample Architectural* is fine. If Revit was already open, ask them to restart it. Tell them about the "Duplicated AddInId" dialog first (see "How Repoint names the manifest").
 3. Run it again with `-Verify`. Success looks like `agent: Revit 2026 (build ...) pid ...: responding`.
+   - `-Verify` alone only checks. It changes no setting. To check only, add no other switch.
+   - Pass each switch bare, for example `-Verify`. Do not pass a value such as `-EnableAgent:$false`: with `powershell -File`, the value arrives as text and the run stops with a parameter conversion error.
    - If it says "No running Revit with the agent host", ask for pyRevit tab → Reload, then verify again. This can take a second reload.
    - If no pyRevit tab shows, or pyRevit > About shows 6.x, run `am-doctor` before you ask more questions.
 4. Tell the user to restart the Claude desktop app and open a new Code session; the `pyrevit` MCP tools load only in new sessions. After the restart, tell the user to paste exactly this line:
