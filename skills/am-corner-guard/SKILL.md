@@ -18,8 +18,9 @@ Use the scripts in `scripts/`. They run in Revit through the pyRevit MCP tools.
 3. **Find the target view.** The floor finish plan for the level, for example "3RD FLOOR FINISH PLAN". Skip views that end with "Furniture".
 4. **Dry run.** Run `scripts/place-corner-guards.py` with `run_modify` and `dry_run: true`. Pass `inputs`: `view_id`, `src_view_id`, `tpl_tag_id`, `family_name`. Show the user the counts and the room list. Ask about every room in `ASK_USER_by_room` (see "Open questions"), then pass the approved names in `approve_rooms`.
 5. **Confirm and apply.** This skill changes the model, so it follows the gate in `am-safe-change`: preview, user confirmation, dry run, then apply. Ask with AskUserQuestion: Apply (Recommended) or Change scope or Cancel. Then run the same script without `dry_run`. Revit asks the user for Keep or Discard. Never set the agent policy to `auto`.
-6. **Verify.** Run `scripts/check-tags.py` with `run_query`. Pass `inputs`: `view_id`, `family_name`. Expect 0 untagged guards, 0 empty tag texts, 0 tags without leader, 0 tags with a leader that is not Free, 0 far leader ends. Then take a picture with `capture_view` and look at it.
-7. **Learn.** After the user edits the floor, read it again. Compare what was kept with what you placed. Update the rules in this file.
+6. **Verify.** Run `scripts/check-tags.py` with `run_query`. Pass `inputs`: `view_id`, `family_name`. Expect 0 untagged guards, 0 empty tag texts, 0 tags without leader, 0 tags with a leader that is not Free, 0 far leader ends.
+7. **Capture the view (last step).** Call `capture_view` on the plan view that you changed. Check the placed guards and tags against the rules in this file: overlaps with other text or tags, a guard without a tag, a tag on the wrong side. Match the checks in `am-safe-change` `recipes/plan-graphics.md`. This step only reads. Tell the user what the picture shows. If you did not capture the view, say "not checked in the view".
+8. **Learn.** After the user edits the floor, read it again. Compare what was kept with what you placed. Update the rules in this file.
 
 ## Placement rules (confirmed by the user)
 

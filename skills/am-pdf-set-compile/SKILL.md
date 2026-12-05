@@ -56,7 +56,7 @@ Record these for each package. Use them on every rebuild of that package.
 
 1. **Get the package settings.** Ask for each item the user did not give. Use AskUserQuestion where you can offer choices; take paths and names as typed text.
    - The source folder with the single-sheet PDFs.
-   - The drawing list file (`.xlsx`). The synced copy can be old: compare its modified time with the copy the user has open, and tell the user if it is older than the newest PDF.
+   - The drawing list file (`.xlsx`). The synced copy can be old: compare its modified time with the copy the user has open, and tell the user if it is older than the newest PDF. If the user gives a cloud link, ask for a downloaded copy, or for the path of the synced copy and its modified time, before you read it. The browser pane cannot read a cloud link because it needs a sign-in. Do not try to sign in.
    - **The output folder and the output file name. Always ask for both before the first build of a package.** Never choose a folder or a name yourself, even when the user is in a hurry. A file in a place the user did not choose is a file the user cannot find.
    - Whether a later rebuild may replace the output file. Ask once for each package.
 2. **Check Python.** Run `python "<skill dir>\scripts\compile_set.py" --check` and `python "<skill dir>\scripts\read_sheet_list.py" --check`. Exit 3 means a library is missing. Ask before you install it with `python -m pip install --user <name>`.

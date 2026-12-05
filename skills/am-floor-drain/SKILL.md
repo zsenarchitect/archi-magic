@@ -29,7 +29,8 @@ Measured tile grids, drain points and user decisions are project data. Keep them
 5. **Apply.** Run the same script without `dry_run`. Revit asks the user for Keep or Discard. Never set the agent policy to `auto`. Check `z_above_level_should_be_0`: every value must be 0.
 6. **Measure the tile grid (front mode only).** For each floor in `NEEDS_GRID_MEASURE`, measure the grid (see "How to measure a tile grid"). Preview the move with `grid_offsets`, `resnap: true` and `resnap_drain_ids`. Use only the IDs returned in `created` for the approved placement. Use a dry run for the preview. Confirm it, then run with Keep or Discard.
 7. **Verify.** Call `show_elements` with `zoom: true` on the new drains. Take a picture with `capture_view` (mode `screen`). Check that each drain is visible. In corner mode, check that it sits between the WC and the side wall. In front mode, check that it sits on a tile intersection. Tell the user about drains that sit under a tag.
-8. **Learn.** Write the new grid offsets, drain points and user decisions to the project notes.
+8. **Capture the view (last step).** Call `capture_view` on the plan view that you changed. Check the placed drains and tags against the rules in this file: overlaps with other text or tags, a drain without its tag, a tag on the wrong side. Match the checks in `am-safe-change` `recipes/plan-graphics.md`. This step only reads. Tell the user what the picture shows. If you did not capture the view, say "not checked in the view".
+9. **Learn.** Write the new grid offsets, drain points and user decisions to the project notes.
 
 ## Placement rules (confirmed by a user)
 
