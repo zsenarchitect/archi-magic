@@ -1,6 +1,6 @@
 ---
 name: am-rhino-setup
-description: Connect Claude Code to Rhino 8 on Windows WITHOUT admin rights, with McNeel's official rhino-mcp plugin. Checks Rhino 8 and Node.js, installs the Rhino-MCP-Platform Rhino package per-user with Yak, guides the `/plugin install rhino-mcp@archi-magic` step, and adds permission rules so Claude must ask before every Rhino tool that can change a file or the model (run_python, run_csharp, run_command, open/save/close document, layer materials, plugin commands and every Grasshopper canvas change). Use when the user asks to "set up Rhino", "connect Claude to Rhino", "install the Rhino MCP", "rhino mcp", "Rhino-MCP-Platform", "let Claude model in Rhino", or when the Rhino tools do not appear in Claude Code. Also holds the Rhino working notes for after setup: slot and timeout errors, open_doc unit checks, viewport capture limits, RhinoCommon scripting gotchas, the RhinoCode fallback, a do-not-ask mode, and recipes for "next massing option in Rhino" and "repath Rhino textures". NOT for Revit or pyRevit setup (use am-pyrevit7-setup), and NOT for model checks (use am-rhino-model-health).
+description: Connect Claude Code to Rhino 8 or 9 on Windows WITHOUT admin rights, with McNeel's official rhino-mcp plugin. Checks Rhino and Node.js, installs the Rhino-MCP-Platform Rhino package per-user with Yak, guides the `/plugin install rhino-mcp@archi-magic` step, and adds permission rules so Claude must ask before every Rhino tool that can change a file or the model (run_python, run_csharp, run_command, open/save/close document, layer materials, plugin commands, router tools that start or close Rhino, the install fallback, and every Grasshopper canvas change). Use when the user asks to "set up Rhino", "connect Claude to Rhino", "install the Rhino MCP", "rhino mcp", "Rhino-MCP-Platform", "let Claude model in Rhino", or when the Rhino tools do not appear in Claude Code. Also holds the Rhino working notes for after setup: slot and timeout errors, open_doc unit checks, viewport capture limits, RhinoCommon scripting gotchas, the RhinoCode fallback, a do-not-ask mode, and a Grasshopper reference page, and recipes for "next massing option in Rhino" and "repath Rhino textures". NOT for Revit or pyRevit setup (use am-pyrevit7-setup), and NOT for model checks (use am-rhino-model-health).
 ---
 
 # am-rhino-setup
@@ -14,8 +14,11 @@ An MCP server is a small program that gives Claude tools for another app. Here t
 - The user has **no admin rights**. Never use elevation, UAC, `-Verb RunAs` or `yak install --all-users`. Never install Node.js with admin rights.
 - **Never start, close or kill Rhino yourself.** Ask the user to do it.
 - Rhino has **no Keep/Discard approval** like the pyRevit agent. The only safety gate is the Claude Code permission prompt. Never remove or weaken the `permissions.ask` rules this script adds on your own, and never suggest "don't ask again" as a fix. The only exception is the do-not-ask mode below, when the user asks for it in their own words.
-- Rhino 8 is required. If the script reports Rhino 9 (WIP or BETA), ask with AskUserQuestion: "Rhino 8 (Recommended)" or "Rhino 9". Use `-RhinoVersion 9` only when the user picks it.
+- Rhino 8 and Rhino 9 work. The default is Rhino 8. If the script reports Rhino 9 (WIP or BETA), ask with AskUserQuestion: "Rhino 8 (Recommended)" or "Rhino 9". Use `-RhinoVersion 9` only when the user picks it.
+- For Rhino 9, set the environment variable `RHINO_MCP_DEFAULT_VERSION=9`. McNeel's `-v 9` args advice does not apply to the plugin.
 - Show the script's output, and explain every WARNING and every non-zero exit code.
+- Do the Rhino work in the main session. Do not hand it to McNeel's `rhino-*` agents: they get no Rhino tools (mcneel/RhinoAI#227).
+- Rhino 8 builds older than 8.19 cannot install the package. See "Install problems" in `references/rhino-gotchas.md`.
 
 ## Steps
 
@@ -27,17 +30,18 @@ An MCP server is a small program that gives Claude tools for another app. Here t
 2. Run the setup (prerequisites, Rhino package, ask rules, verify):
    `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\scripts\rhino-setup.ps1"`
    - Exit code 7: Node.js is missing. Give the user the download link that the script prints. Node.js is a program that the rhino-mcp plugin needs to start. If its installer asks for admin rights, the user must ask IT. Wait, then run the script again.
-   - Exit code 3: Yak could not install the Rhino package. Give the user the PackageManager steps that the script prints, and wait. Then run the script again.
+   - Exit code 3: Yak could not install the Rhino package. A Rhino build older than 8.19 is a likely cause ("No compatible distribution"). Give the user the PackageManager steps that the script prints, and wait. Then run the script again.
    - Exit code 5: the settings file was not changed. Show the reason. Do not edit the file by hand unless the user asks.
    - Exit code 2: Rhino 8 (or the selected version) is not installed. Exit code 6: see step 1.
    - The full exit-code table is in `kit-README.md`.
-3. When the script prints `NEXT: ... /plugin install rhino-mcp@archi-magic`, ask the user to type that command in Claude Code. Then ask them to restart the Claude desktop app and open a new Code session. The Rhino tools load only in new sessions.
-4. Ask the user to type `SetDotNetRuntime` in Rhino 8. It must say **NETCore**. The plugin does not load on .NET Framework.
+3. When the script prints `NEXT: ... /plugin install rhino-mcp@archi-magic`, ask the user to type that command in Claude Code. Then ask them to restart the Claude desktop app and open a new Code session. The Rhino tools load only in new sessions. The `install_rhino_mcp_platform` tool appears only when the package is missing. It also asks first.
+4. Ask the user to type `SetDotNetRuntime` in Rhino 8. It must say **NETCore**. The plugin does not load on .NET Framework. If Rhino says "ID already in use", see "Install problems" in `references/rhino-gotchas.md`.
 5. Run `-Verify` again. All checks must pass.
 6. Suggest this first test in the new session: "use the rhino tools to list the objects in my open Rhino document".
 7. Close with these points:
    - Claude asks before it runs Python, C# or a Rhino command, and before it opens, saves or closes a file, changes a layer material, or changes Grasshopper. Read each request before you approve it. Rhino has no Keep/Discard step, so use Undo in Rhino if a change is wrong.
    - Anything Claude reads from the model, and every viewport screenshot, goes to the AI provider. Use it only on projects where that is allowed.
+   - Tools that run code (`run_python`, `run_command`) can read or change any file that the user's account can reach. This is why each call asks first. Read the code before you approve it.
    - If more than one Rhino window is open, Claude can edit a different document than the one you look at. Keep one Rhino open. If no Rhino is open, a Rhino tool call can start a new Rhino.
    - Save your file before you ask Claude to change it.
 
@@ -47,20 +51,23 @@ Use this only when the user says in their own words that Claude must not ask bef
 
 1. Confirm once with AskUserQuestion. Options: "Keep asking (Recommended)" and "Turn off prompts".
 2. On "Turn off prompts", run `rhino-setup.ps1 -NoAsk`. It removes this skill's Rhino ask rules and adds one allow rule for each Rhino server name (`mcp__plugin_rhino-mcp_rhino`, `mcp__rhino`). Later default runs keep this choice.
-3. For the RhinoCode fallback in this mode, skip the AskUserQuestion step before each call.
-4. Keep these safety steps in this mode:
+3. Four tools still ask in this mode: `install_rhino_mcp_platform` (it installs software), `_router_quit_app` (it quits Rhino, and unsaved work is lost), `_router_close_listener` (it closes a document without saving) and `_router_spawn_listener` (it starts a new Rhino). `-NoAsk` keeps their ask rules.
+4. For the RhinoCode fallback in this mode, skip the AskUserQuestion step before each call.
+5. Keep these safety steps in this mode:
    - Ask the user to save the file before the first change.
    - Put one Rhino change in each call, so one Undo in Rhino removes it.
    - After each call, tell the user in one line what ran and what changed.
-5. To turn the prompts back on, run `rhino-setup.ps1 -AskRules`.
+6. To turn the prompts back on, run `rhino-setup.ps1 -AskRules`.
 
 `-Verify` prints `Do-not-ask mode: on` when the mode is on. Check it at the start of a Rhino session.
 
 ## Working in Rhino after setup
 
 Read these pages before you script or model in Rhino:
-- `references/rhino-gotchas.md`: slot ids and renamed slots, what to do after a timeout or a dropped call, unit and tolerance loss on `open_doc`, viewport capture size and mirror problems, and a RhinoCommon symptom-cause-fix table.
+- `references/grasshopper.md`: the `g1_*` and `g2_*` Grasshopper tools (which ones only read, which ones change the canvas), the safe order, how to save a definition, and Grasshopper gotchas. From the RhinoAI source; not tested live.
+- `references/rhino-gotchas.md`: slot ids and renamed slots, the default slot rule, how to check the document, one slot for each agent session (never use the default auto-started slot), what to do after a timeout or a dropped call, commands that wait at a dialog, router error codes, unit and tolerance loss on `open_doc`, viewport capture size and mirror problems, the Raytraced hang (use Rendered for images, Shaded before every save, recovery with `-_Import`), and a RhinoCommon symptom-cause-fix table.
 - `references/massing-iteration.md`: make the next massing option in a new file (naming, hidden layers, Booleans, checks, units and tolerance).
+- `references/design-iteration-method.md`: change a block-based model one design comment at a time (read first, select by geometry, plan check, block-only edits, verify, new version). Also see `massing-iteration.md` (#290).
 - `references/texture-repath.md`: move texture images to a project folder and repath them without embedding them again.
 - `references/floor-layout-study.md`: typical floor layout study on a tower outline (zones, rooms, cores, support, smoke compartments), with the division rules and the programme check.
 - `references/write-back-working-file.md`: write results back into the working `.3dm` (lock check, backup, `OpenHeadless`, save with render meshes, read back and count).

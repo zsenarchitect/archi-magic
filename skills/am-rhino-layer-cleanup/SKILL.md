@@ -1,6 +1,6 @@
 ---
 name: am-rhino-layer-cleanup
-description: Preview-then-confirm layer tidy for the open Rhino 8 document through McNeel's rhino-mcp tools. A read-only plan finds empty layers, layer names that differ only by spaces, "_" or "-" (or by case under different parents), and objects on the Default layer; after the user picks "Apply", a second script deletes exactly the approved empty layers and moves the Default-layer objects to a layer the user chose, in one undo step. Use when the user asks "clean up my Rhino layers", "delete empty layers", "tidy Rhino layers", "objects on the Default layer", "duplicate layer names in Rhino". NOT for a full model check (use am-rhino-model-health), NOT for areas (use am-rhino-area-report), and NOT for Revit (use am-safe-change).
+description: Preview-then-confirm layer tidy for the open Rhino 8 or 9 document through McNeel's rhino-mcp tools. A read-only plan finds empty layers, layer names that differ only by spaces, "_" or "-" (or by case under different parents), and objects on the Default layer; after the user picks "Apply", a second script deletes exactly the approved empty layers and moves the Default-layer objects to a layer the user chose, in one undo step. Use when the user asks "clean up my Rhino layers", "delete empty layers", "tidy Rhino layers", "objects on the Default layer", "duplicate layer names in Rhino". NOT for a full model check (use am-rhino-model-health), NOT for areas (use am-rhino-area-report), and NOT for Revit (use am-safe-change).
 ---
 
 # am-rhino-layer-cleanup
@@ -18,7 +18,7 @@ Scripts (in this skill's `scripts/` folder). Read the file and pass its full tex
 
 ## Steps
 
-1. If the Rhino tools are missing, use am-rhino-setup first. Call `get_context` to confirm the document. If more than one Rhino is open, ask which one, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist.
+1. If the Rhino tools are missing, use am-rhino-setup first. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). If more than one Rhino is open, ask which one, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist.
 2. Ask the user to **save the file** first.
 3. Run `rhino_layer_plan.py`. Show:
    - `empty_layers`: the paths that would be deleted.

@@ -10,6 +10,7 @@ This mod is a game, not a work tool. It is one Python 3 script that you run in R
 - It draws through Rhino display events (a "display conduit": code that draws extra things in a view without making objects).
 - While it runs, it hides your objects in the game view only.
 - When it ends, it restores the view camera, projection, display mode, grid and axes.
+- Python 3 and Grasshopper: after you start this script with `_-RunPythonScript`, Grasshopper Python 3 components without an `out` output can print to the Rhino command line until Rhino restarts (mcneel/RhinoAI#142). Keep the `out` output on those components. See "Python 3 output in Grasshopper" in `skills/am-rhino-setup/references/rhino-gotchas.md`.
 - It works in any model unit. It scales the atrium to your unit.
 
 ## Install

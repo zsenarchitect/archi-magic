@@ -1,6 +1,6 @@
 ---
 name: am-rhino2revit
-description: Send Rhino 8 geometry to the open Revit model as DirectShape elements, with explicit units and with the Rhino object id stored on each element for a later round trip. It reads the selected Rhino objects (or one layer) as triangle meshes (read-only), scales them once to Revit feet, shows a preview, and makes the elements only through a dry run and Revit's Keep/Discard approval. Optionally it writes the new Revit ids back to the Rhino objects as user text. Use when the user asks to "send this to Revit", "Rhino to Revit", "bring my Rhino massing into Revit", "put the Rhino geometry in the Revit model", "DirectShape from Rhino". NOT for Revit to Rhino (use am-revit2rhino), NOT for native walls, floors or families (this makes DirectShapes only), and NOT for other Revit changes (use am-safe-change).
+description: Send Rhino 8 or 9 geometry to the open Revit model as DirectShape elements, with explicit units and with the Rhino object id stored on each element for a later round trip. It reads the selected Rhino objects (or one layer) as triangle meshes (read-only), scales them once to Revit feet, shows a preview, and makes the elements only through a dry run and Revit's Keep/Discard approval. Optionally it writes the new Revit ids back to the Rhino objects as user text. Use when the user asks to "send this to Revit", "Rhino to Revit", "bring my Rhino massing into Revit", "put the Rhino geometry in the Revit model", "DirectShape from Rhino". NOT for Revit to Rhino (use am-revit2rhino), NOT for native walls, floors or families (this makes DirectShapes only), and NOT for other Revit changes (use am-safe-change).
 ---
 
 # am-rhino2revit
@@ -28,7 +28,7 @@ Not supported:
 ## Before you start
 
 1. Revit: call `get_context` first (house rules), then `get_skill("revit-scripting")`. Write down the document title and the agent policy. Read `am-safe-change`: this skill follows its 8 steps.
-2. Rhino: if the Rhino tools are missing, use am-rhino-setup first. Run `list_slots`, then `get_context`, and use the slot id that `list_slots` shows. Find a slot by its pid, not by its name. Read `references/rhino-gotchas.md` in am-rhino-setup, mainly "Slots" and "Units between Revit and Rhino".
+2. Rhino: if the Rhino tools are missing, use am-rhino-setup first. Run `list_slots`, then confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name), and use the slot id that `list_slots` shows. Find a slot by its pid, not by its name. Read `references/rhino-gotchas.md` in am-rhino-setup, mainly "Slots" and "Units between Revit and Rhino".
 3. Tell the user that geometry and names go to the AI provider. Use this skill only on projects where that is allowed.
 4. Make a work folder with an absolute path, for example `C:/Users/<user>/am-rhino2revit/<yyyyMMdd-HHmmss>/`. Use forward slashes. Never pass `%TEMP%` or a relative path to a Revit script.
 5. Tell the user to save or sync the Revit model, and to save the Rhino file.

@@ -30,7 +30,7 @@ Use this recipe when the user asks to write results (a study, a simulation resul
 ## 5. Save with render meshes
 
 - A headless document never draws a shaded view. So new breps and extrusions get no render mesh unless you make one, and a mesh-only export drops them. Make render meshes for the new objects (`RhinoObject.CreateMeshes(MeshType.Render, doc.GetMeshingParameters(doc.MeshingParameterStyle), False)`).
-- Write with `FileWriteOptions` and `IncludeRenderMeshes = True`:
+- `save_doc` cannot write render meshes. It also saves a copy and overwrites with no warning (see "File tools" in `rhino-gotchas.md`). Write with `FileWriteOptions` and `IncludeRenderMeshes = True`:
 
 ```python
 import Rhino

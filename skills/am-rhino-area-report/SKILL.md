@@ -1,6 +1,6 @@
 ---
 name: am-rhino-area-report
-description: Read-only area report of the open Rhino 8 document through McNeel's rhino-mcp tools. It totals the areas of closed planar curves, single planar surfaces and hatches by layer (and optionally by a user text key such as "Room"), in document units with m2 and ft2, lists what it skipped and why, and can save the table as a CSV file. Use when the user asks "Rhino areas", "area by layer in Rhino", "area takeoff from Rhino", "sum the closed curves", "Rhino area schedule to CSV". NOT for Revit rooms (use am-area-report), NOT for model problems (use am-rhino-model-health), and NOT for connecting Claude to Rhino (use am-rhino-setup).
+description: Read-only area report of the open Rhino 8 or 9 document through McNeel's rhino-mcp tools. It totals the areas of closed planar curves, single planar surfaces and hatches by layer (and optionally by a user text key such as "Room"), in document units with m2 and ft2, lists what it skipped and why, and can save the table as a CSV file. Use when the user asks "Rhino areas", "area by layer in Rhino", "area takeoff from Rhino", "sum the closed curves", "Rhino area schedule to CSV". NOT for Revit rooms (use am-area-report), NOT for model problems (use am-rhino-model-health), and NOT for connecting Claude to Rhino (use am-rhino-setup).
 ---
 
 # am-rhino-area-report
@@ -17,8 +17,8 @@ What counts as an area:
 ## Before you start
 
 1. If the Rhino tools are missing, use am-rhino-setup first.
-2. Call `get_context` to confirm the document. If more than one Rhino is open, ask which one, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist.
-3. Claude Code asks before every `run_python` call. Tell the user this script only reads the model.
+2. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). If more than one Rhino is open, ask which one, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist.
+3. Claude Code asks before every `run_python` call. Tell the user this script only reads the model. Empty stdout with no `AM_RESULT` line means that the script did not run (see "Commands that wait" in that page).
 
 ## Steps
 
