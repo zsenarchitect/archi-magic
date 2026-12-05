@@ -8,6 +8,7 @@ of the Revit API. They check the Python logic only, not the Revit behavior.
 import io
 import os
 import re
+import sys
 import types
 
 import pytest
@@ -268,3 +269,67 @@ def test_query_budget_has_the_result_size_rule():
     budget = text[text.index("## Query budget"):text.index("## Rules")]
     assert "20,000 characters" in budget
     assert "absolute path" in budget and "%TEMP%" in budget
+
+
+# --- ElementId helper: the same text in the session rules and in SKILL.md ---------
+
+RULES_MD = os.path.join(HERE, "..", "..", "..", "hooks", "session-rules.md")
+HELPER_START = "import System"
+
+
+def _dedent(lines):
+    lines = [l.rstrip() for l in lines]
+    indent = min(len(l) - len(l.lstrip()) for l in lines if l.strip())
+    return "\n".join(l[indent:] for l in lines)
+
+
+def _helper_in_rules():
+    with io.open(RULES_MD, encoding="ascii", newline=None) as f:
+        lines = f.read().split("\n")
+    start = [i for i, l in enumerate(lines) if l.strip() == HELPER_START]
+    assert len(start) == 1, "expected one helper in hooks/session-rules.md"
+    block = []
+    for l in lines[start[0]:]:
+        if not l.startswith("  "):
+            break
+        block.append(l)
+    return _dedent(block)
+
+
+def _helper_in_skill():
+    return _dedent(_block_with("def E(n):").rstrip("\n").split("\n"))
+
+
+def test_elementid_helper_is_identical_in_rules_and_skill():
+    assert _helper_in_rules() == _helper_in_skill()
+
+
+def test_elementid_helper_works_with_both_constructors():
+    class Int64(int):
+        pass
+
+    def run(accepts_int64):
+        class ElementId(object):
+            def __init__(self, v):
+                if isinstance(v, Int64) and not accepts_int64:
+                    raise TypeError("no overload for Int64")
+                self.v = v
+
+        fake_system = types.ModuleType("System")
+        fake_system.Int64 = Int64
+        ns = {"DB": types.SimpleNamespace(ElementId=ElementId)}
+        saved = sys.modules.get("System")
+        sys.modules["System"] = fake_system
+        try:
+            exec(compile(_helper_in_skill(), "<helper>", "exec"), ns)
+        finally:
+            if saved is None:
+                del sys.modules["System"]
+            else:
+                sys.modules["System"] = saved
+        return ns["E"]("42")
+
+    new = run(True)
+    assert isinstance(new.v, Int64) and new.v == 42
+    old = run(False)
+    assert not isinstance(old.v, Int64) and old.v == 42

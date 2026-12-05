@@ -30,6 +30,19 @@ The pyrevit MCP tools can be deferred. Load them with ToolSearch (for example `s
 3. **Online:** `https://www.revitapidocs.com/<year>/`, for browsing namespaces or when Revit isn't installed (the script exits 2). Fetch the specific page; don't guess its URL contents.
 4. **The Revit SDK samples and The Building Coder** (jeremytammik.github.io/tbc) cover how-to patterns the XML doesn't explain.
 
+## Paste-ready helper (put it in the first script of every session)
+
+Paste this at the top of every `run_query` and `run_modify` script. Use `E(n)` for every element id literal. Do not write `DB.ElementId(n)` with a plain integer: IronPython cannot choose between the overloads (`Multiple targets could match`).
+
+```python
+import System
+def E(n):
+    try: return DB.ElementId(System.Int64(int(n)))
+    except TypeError: return DB.ElementId(int(n))  # Revit before 2024
+```
+
+`RevitAPI.xml` of Revit 2024 and 2025 lists `ElementId(Int32)` and `ElementId(Int64)`. Revit 2026 lists only `ElementId(Int64)`. `System.Int64` works in all three. The `except` line is for Revit 2023 and older. Not verified: a run of this helper in Revit, and the 2023 and older XML (not installed here). The same text is in `hooks/session-rules.md`. A test keeps both copies equal.
+
 ## Most frequent script failures (read before the first run_query or run_modify)
 
 Counted in local session transcripts (49 sessions that used the pyRevit MCP tools, 2026-11-03). The counts include sessions that only discussed an error, so read them as a ranking, not as exact numbers. Rows without a count were seen in later field sessions (issues #251 and #255). They are not counted. In those later sessions, the `IntegerValue` and `Multiple targets` rows still came up in most sessions.
