@@ -124,3 +124,91 @@ def test_summarize():
     s = pi.summarize(rows)
     assert s == {"parameters": 4, "bound": 2, "unbound_shared": 2,
                  "duplicate_names": 1, "group_other": 1, "name_rule_violations": 1}
+
+
+# --- parameter group and data type across Revit years ------------------------
+
+
+class _Obj(object):
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class _OnlyNewDef(object):
+    """Revit 2025+: GetGroupTypeId and GetDataType only, no ParameterGroup."""
+
+    def __init__(self, group_type_id, data_type=None):
+        self._gid = group_type_id
+        self._dt = data_type
+
+    def GetGroupTypeId(self):
+        return self._gid
+
+    def GetDataType(self):
+        return self._dt
+
+
+class _OnlyOldDef(object):
+    """Revit 2024 and older style: ParameterGroup, ParameterType, no new getters."""
+
+    def __init__(self, group, ptype=None):
+        self.ParameterGroup = group
+        self.ParameterType = ptype
+
+
+class _Unreadable(object):
+    pass
+
+
+def test_group_label_new_api_without_parameter_group_falls_back_to_type_id_text():
+    d = _OnlyNewDef(_Obj(TypeId="autodesk.parameter.group:identityData-1.0.0"))
+    assert pi.group_label(d) == "autodesk.parameter.group:identityData-1.0.0"
+    assert pi.group_is_other(d) is False
+
+
+def test_group_label_new_api_uses_label_utils_when_available():
+    class FakeLabelUtils(object):
+        @staticmethod
+        def GetLabelForGroup(gid):
+            return "Identity Data"
+
+    old_db = pi.DB
+    pi.DB = _Obj(LabelUtils=FakeLabelUtils)
+    try:
+        assert pi.group_label(_OnlyNewDef(_Obj(TypeId="x"))) == "Identity Data"
+    finally:
+        pi.DB = old_db
+
+
+def test_group_is_other_new_api_empty_id():
+    d = _OnlyNewDef(_Obj(TypeId=""))
+    assert pi.group_is_other(d) is True
+    assert pi.group_label(d) == "Other"
+
+
+def test_group_old_api_reads_parameter_group():
+    d = _OnlyOldDef("PG_IDENTITY_DATA")
+    assert pi.group_label(d) == "PG_IDENTITY_DATA"
+    assert pi.group_is_other(d) is False
+    assert pi.group_is_other(_OnlyOldDef("INVALID")) is True
+
+
+def test_group_prefers_new_getter_when_both_exist():
+    class Both(_OnlyNewDef):
+        ParameterGroup = "PG_OLD"
+
+    d = Both(_Obj(TypeId="new.id"))
+    assert pi.group_label(d) == "new.id"
+
+
+def test_group_unreadable_is_said_not_empty():
+    d = _Unreadable()
+    assert pi.group_label(d) == pi.GROUP_UNREADABLE
+    assert pi.group_is_other(d) is False
+
+
+def test_data_type_label_both_paths():
+    assert pi.data_type_label(_OnlyNewDef(None, _Obj(TypeId="autodesk.spec:spec.string-2.0.0"))) \
+        == "autodesk.spec:spec.string-2.0.0"
+    assert pi.data_type_label(_OnlyOldDef("g", "Text")) == "Text"
+    assert pi.data_type_label(_Unreadable()) == ""

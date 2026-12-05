@@ -90,24 +90,69 @@ def id_int(element_id):
     return int(element_id.IntegerValue)
 
 
+GROUP_UNREADABLE = "(group not readable)"
+
+
+def read_group(definition):
+    """Read the parameter group of a definition in any Revit year.
+
+    Returns (kind, value). kind is "id" for a ForgeTypeId from GetGroupTypeId
+    (Revit 2024 and newer), "enum" for a BuiltInParameterGroup from
+    ParameterGroup (Revit 2024 and older; the property is gone in 2025), or
+    None when neither can be read."""
+    getter = getattr(definition, "GetGroupTypeId", None)
+    if getter is not None:
+        value = safe(getter)
+        if value is not None:
+            return "id", value
+    value = safe(lambda: definition.ParameterGroup)
+    if value is not None:
+        return "enum", value
+    return None, None
+
+
 def group_label(definition):
-    """Display name for the 'Group parameter under' value, else the enum name."""
-    group = safe(lambda: definition.ParameterGroup)
-    if group is None:
-        return ""
+    """Display name for the 'Group parameter under' value, else the id or enum name.
+
+    Returns GROUP_UNREADABLE when Revit gives no group at all."""
+    kind, group = read_group(definition)
+    if kind is None:
+        return GROUP_UNREADABLE
     if DB is not None:
-        label = safe(lambda: DB.LabelUtils.GetLabelFor(group))
+        if kind == "id":
+            label = safe(lambda: DB.LabelUtils.GetLabelForGroup(group))
+        else:
+            label = safe(lambda: DB.LabelUtils.GetLabelFor(group))
         if label:
             return label
+    if kind == "id":
+        return str(safe(lambda: group.TypeId, "")) or "Other"
     return str(group)
 
 
 def group_is_other(definition):
-    if DB is None:
-        return False
-    group = safe(lambda: definition.ParameterGroup)
-    other = safe(lambda: DB.BuiltInParameterGroup.PG_OTHER)
-    return group is not None and other is not None and group == other
+    """True when the parameter is in the group "Other".
+
+    New API: the group id is an empty ForgeTypeId (RevitAPI.xml, GetLabelForGroup).
+    Old API: the enum value is BuiltInParameterGroup.INVALID. Not verified in Revit:
+    that INVALID is the enum value for "Other"; the old PG_OTHER name is not in
+    RevitAPI.xml 2024."""
+    kind, group = read_group(definition)
+    if kind == "id":
+        return not safe(lambda: group.TypeId, "")
+    if kind == "enum":
+        return str(group) == "INVALID"
+    return False
+
+
+def data_type_label(definition):
+    """Data type text. GetDataType() (ForgeTypeId) first, ParameterType on old years."""
+    getter = getattr(definition, "GetDataType", None)
+    if getter is not None:
+        value = safe(getter)
+        if value is not None:
+            return str(safe(lambda: value.TypeId, "") or value)
+    return str(safe(lambda: definition.ParameterType, ""))
 
 
 def name_rule_violations(name, rule):
@@ -347,7 +392,7 @@ def family_scan():
             info = found.get(guid)
             if info is None:
                 info = {"name": safe(lambda: definition.Name, ""),
-                        "data_type": str(safe(lambda: definition.ParameterType, "")),
+                        "data_type": data_type_label(definition),
                         "group": group_label(definition),
                         "group_other": group_is_other(definition),
                         "families": set()}
@@ -416,7 +461,7 @@ else:
                 cat_ids.append(cat)
             bound[(name, guid)] = {
                 "name": name, "kind": kind, "guid": guid,
-                "data_type": str(safe(lambda: definition.ParameterType, "")),
+                "data_type": data_type_label(definition),
                 "group": group_label(definition),
                 "group_other": group_is_other(definition),
                 "binding": binding_kind, "categories": cats,

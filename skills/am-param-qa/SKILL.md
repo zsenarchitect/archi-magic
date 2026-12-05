@@ -80,7 +80,7 @@ The name rule is the rule the user gives for parameter names. `forbid_chars` lis
 - One row per parameter. A row has: name, shared or project, GUID (empty for project parameters), data type, group ("Group parameter under"), instance or type, bound categories, fill rate, usage counts, families, flags.
 - A shared parameter with no binding is `unbound`. The row lists the families that bring it. An unbound parameter is not "unused": a family that carries it can still fill it. Never call an unbound parameter a purge candidate on that fact alone.
 - The same name under two GUIDs gets the flag `duplicate-name`. A tag or schedule that uses the wrong GUID shows blanks. Say so.
-- Group `Other` gets the flag `group-other`.
+- Group `Other` gets the flag `group-other`. Revit 2025 and newer have no `ParameterGroup`. The script reads `GetGroupTypeId()` first. If Revit gives no group, the group column says "(group not readable)". Say so in the answer.
 - Usage counts cover schedule fields, schedule filters, view filters, and families. Wider scans can include color schemes and browser organization (views and sheets). A count matches by GUID when Revit resolves the parameter, else by name. A name-matched count on a duplicate name gets the flag `usage-ambiguous`.
 - In table output, never show a bare `-` for unchecked or non-matching sources. Display `not found in <checked sources>` so cells are not mistaken for proof of non-use.
 - For family sources, check both `FamilyManager.Parameters` and `SharedParameterElement` (labels and formulas reference `SharedParameterElement` directly). Scan nested families recursively up to depth 10 with cycle guard.
