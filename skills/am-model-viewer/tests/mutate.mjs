@@ -89,8 +89,13 @@ const MUTANTS = [
     'cam.near = Math.max(0.01, back * 1e-4);', 'cam.near = 0.01;'],
   ['clip: parallel far plane cuts the back of the model',
     'cam.far = back * 2 + state.sceneRadius * 2;', 'cam.far = back;'],
+  ['flat: down-facing flat meshes are not flipped', 'if (!(nz < 0)) return indices;', 'return indices;'],
+  ['flat: a flat mesh is flipped even when it already faces up', 'if (!(nz < 0)) return indices;', 'if (false) return indices;'],
+  ['flat: sloped meshes count as flat (tolerance far too large)', '<= xy * 1e-4;', '<= xy * 10;'],
+  ['offset: one shared rank for every category', 'return { factor: 1 - rank, units: 1 - rank };', 'return { factor: 1, units: 1 };'],
+  ['offset: thin finishes behind thick ones (rank sign flipped)', 'return { factor: 1 - rank, units: 1 - rank };', 'return { factor: 1 + rank, units: 1 + rank };'],
 ];
-const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs'].map(f => join(here, f));
+const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs'].map(f => join(here, f));
 let survivors = 0;
 for (const [name, from, to] of MUTANTS) {
   let text = source;

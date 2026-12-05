@@ -178,7 +178,7 @@ The exporter writes `am-model-viewer/1`. Files with the old name `am-bim-viewer/
 
 ## Tests
 
-From this skill's folder: `npm install`, then `npm test` (orientation, camera mapping, click and double-click, ground grid, inline SVG; on the real three.js 0.160.0 cameras), then `npm run mutate` (breaks the code in 36 known ways; every break must make a test fail). `npm test` also covers the design system (token and theme blocks, gray-only colors, the clean viewport) the gumball (axis mapping, snap, Esc, undo, the JSON contract), typed values (the unit parser), the view cube and the walk. In the browser, run `tests/browser-check.js` in the built demo page. It also checks the theme switch, the cursors, the grid at a low angle, the help panel, a gumball drag, typed values, the view cube and the walk. The mod has its own tests: `claude plugin test mods/am-model-viewer`.
+From this skill's folder: `npm install`, then `npm test` (orientation, camera mapping, click and double-click, ground grid, inline SVG; on the real three.js 0.160.0 cameras), then `npm run mutate` (breaks the code in 41 known ways; every break must make a test fail). `npm test` also covers the design system (token and theme blocks, gray-only colors, the clean viewport) the gumball (axis mapping, snap, Esc, undo, the JSON contract), typed values (the unit parser), the view cube, the walk and flat-mesh orientation with the per-category offset rank. In the browser, run `tests/browser-check.js` in the built demo page. It also checks the theme switch, the cursors, the grid at a low angle, the help panel, a gumball drag, typed values, the view cube and the walk. The mod has its own tests: `claude plugin test mods/am-model-viewer`.
 
 ## Recipes
 

@@ -76,6 +76,16 @@ Each check must be able to fail. Show it failing once on a known-bad input befor
 - **`node --check` is not an ES module check.** `node --check file.js` does not parse a browser ES module as a module. Use `node --input-type=module --check < file.js`. For a script inside an HTML page, copy the script body to a `.mjs` file and check that.
 - **Merged is not deployed.** Hash the files at the public URL and compare them with the merged commit (ladder step 7). Better: let the hosting deploy `main`, or let the merge step start the deploy and the hash check.
 
+### Performance (issue #319)
+
+Note: the viewer in this skill has no AO. This is guidance for project pages that add it. The viewer measures GPU time with a timer query already (see "Adaptive resolution" in `SKILL.md`).
+
+- **Measure with timer queries, not the frame rate.** A throttled browser pane drew about one frame every 2 s, so frame counts and `requestAnimationFrame` gaps measured the throttle. `gl.finish()` timing was also wrong. Wrap one frame in an `EXT_disjoint_timer_query_webgl2` query. It gives GPU milliseconds that throttling does not change. Ignore a result when `gl.getParameter(ext.GPU_DISJOINT_EXT)` is true. Repeat each setup twice: single runs varied by 2 times. Safari has no timer query: use frame gaps there.
+- **Example result** (integrated laptop GPU, 1,309 x 1,244 CSS px, pixel ratio 1.5, soft shadows, AO, anti-aliasing, a few hundred animated vehicles): 28.5 ms before. 20.6 ms with half-resolution AO. 12.0 ms at pixel ratio 1. 9.6 ms at pixel ratio 1 with half-resolution AO. 5.4 ms with no anti-aliasing (jagged). The vehicles and their shadows cost about 1 ms. AO and the pixel count were the cost. Measure your own page: these numbers are one machine.
+- **Render AO at half resolution.** Call `ao.setSize(w * pr / 2, h * pr / 2)` after each composer resize, with `w` and `h` in CSS pixels and `pr` the pixel ratio. AO is soft, so the loss is small.
+- **Do not allocate in the animation loop.** One new `Vector3` for each object on each frame caused garbage-collection stutter. Make the temporary vectors, matrices and colours once, outside the loop. Reuse them. Check: record a performance profile for 10 s and look for a saw-tooth in the memory line.
+- **Time-ease the camera.** See "Ease by elapsed time" under "Motion and camera". It applies to the orbit damping and to any follow camera.
+
 ## 5. Rigged walking figures (pattern for #323)
 
 Use this when the page shows people as static figures with no skeleton. `SkinnedMesh` does not instance, so do the rig in the vertex shader.

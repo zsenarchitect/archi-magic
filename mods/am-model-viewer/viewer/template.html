@@ -547,7 +547,7 @@ for (const el of elements) {
   const cat = el.category || 'Generic';
   const geo = buildElementGeometry(THREE, el);
   const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: catColor[cat].clone(), side: THREE.DoubleSide,
-    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    polygonOffset: true, polygonOffsetFactor: polygonOffsetFor(cat).factor, polygonOffsetUnits: polygonOffsetFor(cat).units }));
   mesh.userData.el = el;
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: EDGE, transparent: true, opacity: pal.edgeOpacity }));
   // Selection outline: the same edges as a hairline, drawn on top of everything.

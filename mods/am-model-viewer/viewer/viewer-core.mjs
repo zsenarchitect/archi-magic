@@ -289,11 +289,56 @@ export function elementBounds(el) {
   return meshBounds([el]);
 }
 
+// A flat mesh lies in one horizontal plane (z extent near 0 next to its xy extent). A flat mesh
+// whose area-weighted normal points down lights like a hole in the ground (issue #288), so the
+// triangle order is flipped to face up. The input is never changed, and a mesh that already
+// faces up (or is not flat) comes back as the same array, so a second call changes nothing.
+export function isFlatMesh(vertices) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < vertices.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      if (vertices[i + k] < min[k]) min[k] = vertices[i + k];
+      if (vertices[i + k] > max[k]) max[k] = vertices[i + k];
+    }
+  }
+  if (min[0] === Infinity) return false;
+  const xy = Math.max(max[0] - min[0], max[1] - min[1]);
+  return xy > 0 && (max[2] - min[2]) <= xy * 1e-4;
+}
+
+export function orientFlatMeshUp(vertices, indices) {
+  if (!isFlatMesh(vertices)) return indices;
+  let nz = 0; // sum of the z part of each triangle normal (twice the signed area)
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const a = indices[t] * 3, b = indices[t + 1] * 3, c = indices[t + 2] * 3;
+    nz += (vertices[b] - vertices[a]) * (vertices[c + 1] - vertices[a + 1])
+        - (vertices[b + 1] - vertices[a + 1]) * (vertices[c] - vertices[a]);
+  }
+  if (!(nz < 0)) return indices;
+  const out = Array.from(indices);
+  for (let t = 0; t + 2 < out.length; t += 3) { const tmp = out[t + 1]; out[t + 1] = out[t + 2]; out[t + 2] = tmp; }
+  return out;
+}
+
+// Polygon offset rank for each category. A lower factor draws nearer the camera, so thin
+// finishes (planting, floors, ceilings) sit in front of the thick things they lie on, and
+// coplanar overlays sort in the same order every time. One factor for all (the old 1) gave
+// them no order. Rank 1 is the default for any category that is not listed.
+export const OFFSET_RANK = {
+  'Topography': 0, 'Toposolid': 0, 'Structural Foundations': 0, 'Site': 0,
+  'Floors': 2, 'Roofs': 2, 'Stairs': 2, 'Ramps': 2,
+  'Ceilings': 3, 'Planting': 3, 'Parking': 3, 'Entourage': 3,
+};
+export function polygonOffsetFor(category) {
+  const rank = Object.prototype.hasOwnProperty.call(OFFSET_RANK, category) ? OFFSET_RANK[category] : 1;
+  return { factor: 1 - rank, units: 1 - rank };
+}
+
 // One flat-shaded three.js geometry per element (Revit coordinates as is).
 export function buildElementGeometry(THREE, el) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(el.mesh.vertices, 3));
-  g.setIndex(el.mesh.indices);
+  g.setIndex(orientFlatMeshUp(el.mesh.vertices, el.mesh.indices));
   const flat = g.toNonIndexed();
   flat.computeVertexNormals();
   flat.computeBoundingSphere();

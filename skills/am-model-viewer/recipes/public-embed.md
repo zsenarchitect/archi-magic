@@ -42,6 +42,29 @@ Each whiteboard frame keeps only its link. So the page reads its state from the 
 - A white `MeshBasicMaterial` turns gray under ACES tone mapping. Use `toneMapped: false` in the line-drawing modes.
 - In a hidden Browser pane, animation frames stop and screenshots lag one step. Drive frames by hand in tests. Read the active camera again on each frame, because a stored reference goes stale when the camera type changes.
 
+## 4b. More pitfalls from live projects (issue #288, follow-ups)
+
+### Ambient occlusion and surfaces
+
+- **Set the AO thickness about equal to the radius.** With three.js `GTAOPass` at building and site scale (model diagonal about 3,000 ft), a radius of 0.012 x diagonal and a thickness of 0.4 x radius darkened about 2% of the massing area. A thickness equal to the radius (0.025 x diagonal, `distanceExponent` 1, `scale` 1.5) darkened about 10%. Now the corners where the massing meets the ground read clearly. Start from these values. Tune them on your own model: not verified on models much smaller than a site.
+- **Measure AO by pixel readback.** Render one frame with the pass off. Call `gl.readPixels` in the same task. Render one frame with the pass on. Read the pixels again. Count the pixels that changed. Do not compare screenshots: a screenshot from a Browser pane lags one frame or more, and it gave false "no change" results.
+- **A flat surface that faces down reads as a pit.** Lawn and walk meshes with normals that point down (-z) look like holes with dark rims. Raising the lawn or turning AO off changes nothing. A raycast through the pixel shows the cause. Print layer, z and normal for each hit. Fix: when you load a flat mesh (z extent near 0) with mostly downward normals, swap the triangle order so it faces up. Make the fix idempotent, because display modes can share one geometry. The viewer in this skill does this at load (`orientFlatMeshUp` in `viewer-core.mjs`).
+- **Give coplanar layers different offsets.** One `polygonOffset` value on every mesh does not separate them. Rank each category (thin finishes in front), or lift near-flat meshes by a small step that scales with the model. The viewer in this skill ranks the categories (`polygonOffsetFor`).
+
+### Picking, scale and timing
+
+- **Call `computeBoundingSphere()` before you pick moving instances.** three.js caches the bounding sphere of an `InstancedMesh` at the first raycast. The instances move on every frame, so later rays fail the sphere test, and a click on a moving car does nothing. Call `computeBoundingSphere()` on each instanced mesh before you pick. Take the nearest hit over all the meshes. Check: aim rays at moving instances. In one test 38 of 40 rays returned the aimed-at car. The other 2 hit a nearer car in front, which is correct.
+- **Scale toy-proportioned vehicle kits on each axis.** A low-poly CC0 car kit gave a sedan that was 8 ft tall at its true length. Scale length, width and height separately to real sizes. Keep a fallback (plain boxes and a console warning) if the models fail to load.
+- **Clamp the animation clock.** Use `dt = Math.max(0, now - last)`. A clock that jumps back ran the simulation backwards in a test that fed future time stamps and then real ones.
+
+### Layout
+
+- **Measure the top bars. Do not use a width breakpoint.** With 4 option buttons, the centred option switch ran under the view buttons in a frame about 1,000 px wide. A 760 px breakpoint did not catch it, and it breaks again each time you add a button. After each bar update and on each resize, compare the `getBoundingClientRect()` of the switch with the view buttons and the title. If they overlap, move the switch to a second row. Check: no overlap at 1,000 px (switch on row 2) and at 1,700 px (one row), also with extra buttons shown.
+
+### Republish
+
+- **Keep the page config across a republish.** A page can hold its own config (a stats card, a simulation plan, option names). A publish script that writes only the options drops the rest without a message. Merge the existing config into the new one, or warn and stop. Check: publish twice and compare the config keys before and after.
+
 ## 5. Acceptance checks
 
 - The link opens in a private window and inside the whiteboard with no sign-in.

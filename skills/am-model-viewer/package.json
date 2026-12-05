@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Headless tests for the am-model-viewer camera core. three is pinned to the same version the viewer page loads from the CDN.",
   "scripts": {
-    "test": "node --test tests/orientation.test.mjs tests/camera-input.test.mjs tests/interaction.test.mjs tests/design.test.mjs tests/gumball.test.mjs tests/typed.test.mjs tests/viewcube.test.mjs tests/walk.test.mjs tests/adaptive.test.mjs tests/pet.test.mjs tests/scope.test.mjs",
+    "test": "node --test tests/orientation.test.mjs tests/camera-input.test.mjs tests/interaction.test.mjs tests/design.test.mjs tests/gumball.test.mjs tests/typed.test.mjs tests/viewcube.test.mjs tests/walk.test.mjs tests/adaptive.test.mjs tests/pet.test.mjs tests/scope.test.mjs tests/flat.test.mjs",
     "mutate": "node tests/mutate.mjs",
     "demo": "node scripts/make-demo.mjs && node scripts/build-viewer.mjs"
   },
