@@ -13,7 +13,7 @@ Recipes (the task-specific parts):
 - Element transforms: [recipes/element-transforms.md](recipes/element-transforms.md). Use it to move or rotate elements, including changes copied from the 3D viewer (JSON with `"kind": "element-transforms"`), or "move this column 2 ft east and turn it 15 degrees".
 - Material colors: [recipes/material-colors.md](recipes/material-colors.md). Use it to let the user tune Shading and Surface Pattern colors by eye in a panel, then write them to Revit ("pick the colors for the floor materials by eye").
 - Texture image repathing: [recipes/repath-texture-images.md](recipes/repath-texture-images.md). Use it to find materials with missing texture images and repath what the project folder covers ("repath the missing textures from the ACC folder").
-- Detail views: [recipes/detail-views.md](recipes/detail-views.md). Use it to add section detail views to a sheet and match the existing viewports: copy the reference viewport's label settings and type, center each box with `SetBoxCenter`, propose detail numbers in the sheet's pattern, and verify with a fresh read ("add two section details to A401 and match the existing viewports"). Its other paths: "Same condition check" (a placed detail already shows the condition, so point the marker to it first), "Point a marker to another detail" (retarget a plan marker or add a reference section), "Remove a detail view" (retarget the markers first, also after a viewport was deleted by hand), and the marker audit in step 8 (markers whose target view is on no sheet).
+- Detail views: [recipes/detail-views.md](recipes/detail-views.md). Use it to add section detail views to a sheet and match the existing viewports: copy the reference viewport's label settings and type, center each box with `SetBoxCenter`, propose detail numbers in the sheet's pattern, and verify with a fresh read ("add two section details to A401 and match the existing viewports"). Its other paths: "Same condition check" (a placed detail already shows the condition, so point the marker to it first), "Point a marker to another detail" (retarget a plan marker or add a reference section), "Remove a detail view" (retarget the markers first, also after a viewport was deleted by hand), the marker audit in step 8 (markers whose target view is on no sheet), and "Delete a detail view and keep its marker use" (point the markers to an equal detail that is on a sheet, then delete the view in one change).
 
 - [Create named levels and grids](recipes/create-datums.md). Review project elevations, grid spacings and existing names before creating new datums.
 
@@ -37,7 +37,9 @@ Recipes (the task-specific parts):
 
 - Color views by parameter: [review matching filters and a legend](../../docs/plans/2026-11-12-color-by-parameter.md#native-rule-qualification-query). Check exact rule reuse and preview distinct colors and legend entries before running the rollback probe in a disposable Revit project.
 
-- [Copy or combine instance parameter values](recipes/parameter-copy.md). Copy compatible typed values or join selected parameter values into text.
+- [Copy, combine or set instance parameter values](recipes/parameter-copy.md). Copy compatible typed values, join selected parameter values into text, or set one numeric value such as `0' 1/4"` or `6 mm` on chosen elements (`mode: "set"`).
+
+- Rename many sheets or views from a table: [recipes/names-bulk.md](recipes/names-bulk.md). Use it to translate sheet names or to rename views to a pattern such as `<fixed text> @ <place>`. The preview blocks empty names, forbidden characters and duplicate view names, and swaps two names through a temporary name. Sheet numbers stay with the sheet-renumber recipe.
 
 - Door sill values: [recipes/door-sill.md](recipes/door-sill.md). Use it to write the transition detail reference to empty door sills after the am-modeling-helpers door threshold plan ("fill the door sill from the transition details").
 

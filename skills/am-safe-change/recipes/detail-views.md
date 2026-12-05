@@ -210,6 +210,31 @@ Steps:
    Both must pass. After the retargets, the apply script reads the view's dependents again. If they differ from the Delete list, it stops, and Revit rolls everything back. Then run the real change. The user clicks Keep or Discard.
 7. **Verify.** Read `detail_read_references.py` again. Run `compare` with the fresh read and the marker audit (step 8). The view must be gone, and each retargeted marker must point to its new view.
 
+## Delete a detail view and keep its marker use
+
+Use this path when an equal detail already exists and the user wants to delete a detail view. Other views hold markers that point to the view, in plans and in sections. Deleting the view deletes those markers too. This path points them to the equal detail first, then deletes the view, in one change. It adds a planning step to "Remove a detail view" above, with a stricter rule for the target.
+
+| Step | File | Where it runs |
+|---|---|---|
+| Read | `scripts/detail_read_references.py` with `{"dependents_of": [<view id>]}` | Revit, `run_query` |
+| List and plan | `scripts/view_dependents_plan.py` (uses `scripts/lib/view_dependents.py`) | Terminal, CPython 3 |
+| Execute, compare | `scripts/detail_apply_markers.py`, `scripts/detail_marker_plan.py compare` | Revit, `run_modify`, then terminal |
+
+There is no separate read script. `detail_read_references.py` already reads the markers, callouts and viewports of a view, and everything that Revit deletes with it.
+
+1. **Read.** Run `detail_read_references.py` with `run_query` and `inputs: {"dependents_of": [<view id>]}`. Save the result as `refs.json`.
+2. **List.** `python "<skill dir>\scripts\view_dependents_plan.py" list --read refs.json --view <view id>`. It lists each marker and callout that points to the view, with the view it sits in. It also lists the viewport, the hidden helper viewports, and the views that a marker can point to. A view is such a target only when it has a viewport on a sheet.
+3. **Ask** (AskUserQuestion, one question for each marker): point it to the equal detail (Recommended), or delete the marker with the view. Offer the equal detail that the "Same condition check" found. Never delete a marker that the user did not choose.
+4. **Plan.** `python "<skill dir>\scripts\view_dependents_plan.py" plan --read refs.json --view <view id> --target <equal view id> --out remove.preview.json`. Add `--delete-marker <marker id>` for each marker that the user chose to delete. The steps are in this order: the retargets, then the delete. The preview is BLOCKED (exit code 1) when:
+   - the target view has no viewport on a sheet. A marker that points to it shows `-/---`. Place the target on a sheet first, or choose another target;
+   - a marker has no decision and no target;
+   - the target is the view itself, or is not in the read;
+   - the read has no dependents for the view.
+5. **Approve and apply.** Follow steps 5 to 7 of "Remove a detail view": `delete_approval.py`, the ownership check, the dry run with `detail_apply_markers.py`, `detail_marker_plan.py compare`, then the real run with Keep or Discard. Deletion follows the delete-approval rules of the skill. The Delete list names the view, its hidden viewport and its other dependents. It does not name the markers that were pointed to the new view.
+6. **Verify.** Read `detail_read_references.py` again. Run `detail_marker_plan.py compare` with the fresh read and the marker audit. The view must be gone. Each marker must point to the equal detail, and the equal detail must show a sheet number.
+
+Tests: `python -m pytest "<skill dir>\tests\test_view_dependents.py" -q`.
+
 ## Copy an existing cut
 
 `apply_detail_views.py` copies a source section in one of two ways. Each step of the preview has a `method`.

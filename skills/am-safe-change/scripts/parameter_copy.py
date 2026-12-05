@@ -79,12 +79,63 @@ def read_field(parameter, for_combination):
     return state
 
 
+def try_parse(units, spec, text):
+    """UnitFormatUtils.TryParse with its two out values: (ok, value, message)."""
+    try:  # IronPython passes out values as references
+        import clr
+        from System import String
+        value = clr.Reference[Double]()
+        message = clr.Reference[String]()
+        ok = DB.UnitFormatUtils.TryParse(units, spec, text, value, message)
+        return bool(ok), float(value.Value), message.Value
+    except (AttributeError, TypeError):  # pythonnet returns the out values in a tuple
+        ok, value, message = DB.UnitFormatUtils.TryParse(units, spec, text, 0.0, "")
+        return bool(ok), float(value), message
+
+
+def units_check(request, rows):
+    """Set mode: the project's length display style and Revit's own reading of the value text.
+
+    The preview compares Revit's reading with the recipe's parser. A failure of this
+    call does not stop the read: the check then holds a message and the preview blocks.
+    """
+    spec_id = None
+    for row in rows:
+        field = row["fields"].get(request["destination"], {})
+        if field.get("spec"):
+            spec_id = field["spec"]
+            break
+    check = {"spec": spec_id, "text": request["value"], "style": None, "revit_value": None,
+             "revit_display": None, "message": None}
+    if spec_id is None:
+        check["message"] = "The parameter has no data type."
+        return check
+    try:
+        units = doc.GetUnits()  # noqa: F821
+        spec = DB.ForgeTypeId(spec_id)
+        unit_id = units.GetFormatOptions(spec).GetUnitTypeId().TypeId
+        names = {"autodesk.unit.unit:millimeters": "mm", "autodesk.unit.unit:centimeters": "cm",
+                 "autodesk.unit.unit:meters": "m"}
+        check["style"] = names.get(unit_id.split("-")[0], "feet-inches")
+        ok, parsed, message = try_parse(units, spec, request["value"])
+        if ok:
+            check["revit_value"] = parsed
+            check["revit_display"] = DB.UnitFormatUtils.Format(units, spec, parsed, False)
+        else:
+            check["message"] = message or "Revit could not read the text."
+    except Exception as error:
+        check["message"] = "Revit unit check failed: %s" % type(error).__name__
+    return check
+
+
 def read_snapshot(request):
     request = preview.normalize_request(request)
     identity = project_identity()
     category_id = request["category_id"]
     names = preview.field_names(request)
     combined = set(part["parameter"] for part in request.get("parts", []) if "parameter" in part)
+    if "value" in request:
+        combined.add(request["destination"])  # set mode shows the current value as Revit displays it
     start = time.time()
     if "element_ids" in request:
         elements = (doc.GetElement(identifier(eid)) for eid in request["element_ids"])  # noqa: F821
@@ -116,6 +167,8 @@ def read_snapshot(request):
         rows.append(row)
     rows.sort(key=lambda row: int(row["id"]))
     snapshot = {"request": request, "project": identity, "rows": rows}
+    if "value" in request:
+        snapshot["units_check"] = units_check(request, rows)
     if not rows or len(preview.canonical(snapshot)) > preview.MAX_SNAPSHOT:
         raise ValueError("The category is empty or exceeds the snapshot budget.")
     return snapshot
@@ -175,7 +228,11 @@ def apply(args):
         doc.Regenerate()  # noqa: F821
         for step, parameter in targets:
             after = read_field(parameter, False)
-            if after["value"] != step["value"]:
+            if step["storage"] == "Double" and "value" in approved["request"]:
+                same = after["value"] is not None and abs(after["value"] - step["value"]) <= 1e-9
+            else:
+                same = after["value"] == step["value"]
+            if not same:
                 raise ValueError("A parameter readback differs from the approved value.")
         status = txn.Commit()
         if status == DB.TransactionStatus.Committed:
