@@ -2,6 +2,8 @@
 
 Read this page before you model or script in Rhino 8 through the rhino-mcp tools or the RhinoCode fallback. Each item cost a real session time. Issues: #289, #290, #292, #293, #306.
 
+Items marked "from the RhinoAI source; not tested live" come from reading McNeel's source code (`mcneel/RhinoAI`, router 0.4.0), not from a run in Rhino. Every `mcneel/RhinoAI#n` number is a McNeel issue or pull request. A bare `#n` is an archi-magic issue.
+
 A **slot** is one Rhino window that the rhino-mcp router controls. `spawn_slot` starts one. `list_slots` lists them.
 
 ## Slots (#293)
@@ -9,11 +11,51 @@ A **slot** is one Rhino window that the rhino-mcp router controls. `spawn_slot` 
 - Run `list_slots` before the first Rhino call in a session. Run it again after every `spawn_slot`.
 - Use the slot id that `list_slots` shows. Do not keep the name that `spawn_slot` returned. The router can rename a slot later (same pid, same port, new name).
 - The error `rhino_not_installed: the default Rhino couldn't be auto-spawned` after the slot worked before usually means a stale slot name. Run `list_slots` and use the current id. Do not reinstall anything.
-- With more than one slot, pass `slot` on every call. Check the document name with `get_context` before a change.
+- Always pass `slot` on every call, from the first call. See "Default slot rule" below.
+- Check the document before a change (see "Which document and slot" below). `get_context` does not give the document name, path, units or window title.
 - The same stale name can also give `slot_not_found`. Do the same: run `list_slots`, find the slot by its process id (pid), and use its current id.
 - Write down the pid of each slot that you start with `spawn_slot`. The pid is the stable key. The name is not.
 - Right after `spawn_slot`, run `list_slots` and find the new slot. Record its pid and id in a file, not only in the conversation: in the job's progress file (see "After a timeout or a dropped call") or in a `slots.txt` file in the work folder. A long session can be summarized, and the pid is then lost.
 - When a call fails with a stale name, never call `spawn_slot` again for the same work. First run `list_slots` and look for your pid. A second spawn starts a second Rhino.
+- An empty `list_slots` in a second session is not an error. Each Claude Code session has its own router. The router of a later session can show no slots for a Rhino that another router adopted (mcneel/RhinoAI#201). The Rhino is still open. Do not call `spawn_slot` only because of an empty list. Ask the user.
+
+### Which document and slot
+
+`get_context` returns the selection, the viewport, and the object and layer counts. It returns no document name, path, units or window title. To identify a document, run this small read-only `run_python` with the `slot` that you use. Read the `pid` of that slot in `list_slots`.
+
+```python
+doc = __rhino_doc__
+print("AM_RESULT " + repr({"path": doc.Path, "name": doc.Name,
+    "units": str(doc.ModelUnitSystem), "objects": doc.Objects.Count}))
+```
+
+An empty `path` means that the document was never saved. Use `get_context` only for the counts and the selection.
+
+### Default slot rule (from the RhinoAI source; not tested live)
+
+A call without `slot` goes to the first of these:
+
+1. the slot that this session used last,
+2. the oldest adopted Rhino of any session (this can be the user's Rhino),
+3. the oldest Rhino that this session started,
+4. a new Rhino that the router starts.
+
+`spawn_slot` does not set "the slot that this session used last". So the first call without `slot` after `spawn_slot` can reach the user's Rhino. Always pass `slot` explicitly.
+
+### One Rhino slot, one agent session (#293)
+
+When more than one agent session can use Rhino at the same time, follow these rules. They are the Rhino version of "one Revit, one agent session".
+
+1. Each session runs `spawn_slot` and uses only the slot that it started.
+2. Pass that slot on every call, including `get_context`. A call without a slot goes to the default slot (see "Default slot rule").
+3. Never use the default auto-started slot. Two sessions that use it drive one Rhino. In a field session the shared document changed from empty to many objects in feet, and neither session had added them. The cause could not be found.
+4. Never drive a slot that another session started.
+5. Write the slot id and the pid in your report, so the user can see which Rhino each session used.
+6. If `spawn_slot` times out, run `list_slots` and look for a new pid before you try again. Do not fall back to the default slot. Tell the user that the test did not run in Rhino.
+
+This rule overrides the house-rules line "do independent parts in parallel with subagents" for Rhino calls. Use subagents for the reading and writing of files. Do not let two subagents call the same slot.
+
+The "Default slot rule" explains the field session: the default can be an adopted Rhino that all sessions share (from the RhinoAI source; not tested live).
 
 ### A slot that you started shows `adopted: true` (#293)
 
@@ -22,15 +64,17 @@ After a rename, `list_slots` can show the slot that you started with `adopted: t
 1. Compare the pid in `list_slots` with the pid that you wrote down after `spawn_slot`.
 2. Same pid: the slot is yours. Calls with the new id work. Continue the work with the new id, and write the new id next to the pid in your record. Only `close_slot` is blocked.
 3. Different pid: the slot is a Rhino that the user started. Leave it open.
-4. When the work is done, do not tell the user that they opened the window. Tell the user: "The Rhino window that I started is still open. The connection now calls it '<new id>' and does not let me close it. Please save if needed, then close that window." Give the window title from `get_context`.
+4. When the work is done, do not tell the user that they opened the window. Tell the user: "The Rhino window that I started is still open. The connection now calls it '<new id>' and does not let me close it. Please save if needed, then close that window." Give the pid and the document name from the check in "Which document and slot".
 5. Never close the window yourself in another way (for example `Stop-Process`, `taskkill`, or `run_command` with `_Exit`). The house rule is: never close or kill Rhino. Only the user closes it.
 6. Run `list_slots` again after the user closes the window. Check that the pid is gone.
 
-Probable cause (not verified): the router tool text (rhino-mcp router 0.4.0) says that `list_slots` removes slots "whose Rhino has crashed", and adopts user-started Rhinos that "advertised themselves" since the last call. If the router takes a busy slot for a crashed one (for example during a long call), it removes it. The same Rhino then advertises itself again and comes back under a new animal name, marked as adopted. This agrees with the seen order: a stale name first, then the same pid as adopted.
+Cause (mcneel/RhinoAI#226; from the RhinoAI source; not tested live): the Rhino that `spawn_slot` starts opens a listener by itself (auto-start). Then the `MCPSpawn` command opens a second one. The restart makes the router remove the slot. The next heartbeat of Rhino announces the same pid again, and `SlotStore.AdoptIfNew` stores it as an adopted slot with a new name. This agrees with the order seen in #293. The first call after `spawn_slot` is dropped. Make that call a read-only check, and expect it to fail once. A second call right after it can fail too. The spawned Rhino can then stay open, and `close_slot` cannot close it. The fix pull requests mcneel/RhinoAI#234 and mcneel/RhinoAI#235 are open. They are not in a release. Keep the pid rule above.
+
+A change of the document in the slot has the same effect (see "open_doc: units, tolerance and leftovers").
 
 ### The user's own Rhino is not in `list_slots` (#293)
 
-A Rhino that the user started can be missing from `list_slots`. Then you cannot edit the user's open file live. Possible causes (not verified): the rhino-mcp plugin is not loaded in that Rhino, or that Rhino started before the router.
+A Rhino that the user started can be missing from `list_slots`. Then you cannot edit the user's open file live. Cause (mcneel/RhinoAI#213; from the RhinoAI source; not tested live): the plugin starts its MCP server by itself only when `AutoLoadMCP` is on and Rhino detects an enabled AI client. Rhino logs nothing when it does not start. The report is from macOS. Windows is not confirmed.
 
 - Do not guess which window is the user's. Ask the user.
 - Ask the user to check that the rhino-mcp plugin is loaded in that Rhino (see `am-rhino-setup`). Then run `list_slots` again.
@@ -38,11 +82,11 @@ A Rhino that the user started can be missing from `list_slots`. Then you cannot 
 
 ## After a timeout or a dropped call (#293, #292)
 
-The tool timeout is 300 seconds. A `TaskCanceledException ... 300 seconds` error does not stop Rhino. The script can still run, finish, or fail later.
+The tool timeout is 300 seconds in router 0.4.0. It is the router's own HttpClient timeout. A `TaskCanceledException ... 300 seconds` error does not stop Rhino. The script can still run, finish, or fail later. The unreleased `rhino-9.x` branch makes it 600 seconds. You set it with `RHINO_MCP_TOOL_TIMEOUT` (mcneel/RhinoAI PR 233, merged 2026-11-05, not in a release).
 
 1. Do not send a second `run_python` to the same slot at once. A second call on a busy slot can crash it (`rhino_crashed`).
 2. Read the job's own progress file from Claude's side (Read tool or PowerShell). Do not use a Rhino call for this check.
-3. If the script wrote no progress file, wait. Then call `get_context` (read-only) to see if the slot answers.
+3. If the script wrote no progress file, wait. Then run the read-only check in "Which document and slot" to see if the slot answers.
 4. Count the result with a read-only script before you run the change again.
 
 The same applies to "permission stream closed": the call may or may not have run. Never run a change again before a read-only check shows that it did not run.
@@ -53,9 +97,20 @@ To prevent this:
 - Make batch scripts resumable: skip the items that the progress file lists as done.
 - Copy large sets of files outside Rhino (PowerShell), not inside `run_python`.
 
+## Commands that wait (mcneel/RhinoAI#91, mcneel/RhinoAI#72)
+
+- A `run_python` call while a command waits at a dialog or a prompt does not run. It returns a false success with empty `stdout`. This is still true in router 0.4.0 (mcneel/RhinoAI#91). A text editor can also open for the temporary script file. Tell the user. Never close it for them.
+- Rule: empty `stdout` with no `AM_RESULT` line means "did not run". Do not report success. Do not repeat a change.
+- After a `run_command` that can open a dialog (`-_Open`, Import, `-_SaveAs`), ask the user to finish or cancel the dialog before the next `run_python`.
+- A `run_command` stuck at a prompt: answer with `_Enter` or `_Cancel` in a new `run_command`. Router 0.3.0 and later accept it (mcneel/RhinoAI#72, fixed by mcneel/RhinoAI PR 115). If the call still hangs, ask the user to press Esc in Rhino.
+
+## Python 3 output in Grasshopper (mcneel/RhinoAI#142)
+
+After a `#! python3` script starts with `_-RunPythonScript`, the `print` output of Grasshopper Python 3 components without an `out` output can go to the Rhino command line for the rest of the session. Python 2 components are not affected. McNeel did not reproduce it. The reporter posted a repro in stock Rhino. A component that keeps its `out` output is not affected. Keep Python 3: the archi-magic scripts need it.
+
 ## open_doc: units, tolerance and leftovers (#289, #290, #292)
 
-- `open_doc` into a new slot can keep the new document's default unit (millimeters). A file in feet then comes in scaled by 304.8. The absolute tolerance can also differ from the source file.
+- `open_doc` into a new slot keeps the units of the new document. A spawned Rhino starts from the user's template (mcneel/RhinoAI#231). A spawned Rhino 9 was in millimeters and a spawned Rhino 8 was in feet. Never assume a unit. Check it first. A file in feet in a document in millimeters comes in scaled by 304.8. The absolute tolerance can also differ from the source file.
 - Before you trust any size, compare the document with the source file:
 
 ```python
@@ -73,8 +128,9 @@ src.Dispose()
 - If the document held other geometry before the import, do not scale. Ask the user.
 - Not verified: setting the empty document to the source units first (`doc.AdjustModelUnitSystem(<unit>, False)`) and then importing avoids the scale step.
 - To work on one existing file, you can open it instead of importing it. An open keeps the file's own units and tolerance, so there is no scale step. Run `run_command` with `-_Open "<full path of the .3dm>"` in a new slot, then do the unit check above. Not verified live with rhino-mcp: the command can show a dialog (for example "save changes?"), and the call then waits.
+- Warning (mcneel/RhinoAI#228): a script that replaces the document of the slot (`RhinoDoc.Open`, `_-New`) makes the router lose the slot. The call fails with `rhino_closed`, the slot is removed, and the same Rhino comes back as an adopted slot with a new name. `close_slot` then refuses it. The default stays: import and check the units. Use `-_Open` only in a slot that you started with `spawn_slot`, with its pid written down.
 - `Rhino.RhinoDoc.OpenHeadless(<path>)` also keeps the file's units, but the headless document is not the document in the window. Commands such as `-_SaveAs` act on the window document only, so the save rule in `texture-repath.md` (`-_SaveAs SaveTextures=No`) cannot save it. To save a headless document, call `doc.Write3dmFile(<path>, options)` with a `Rhino.FileIO.FileWriteOptions` (set `IncludeRenderMeshes = True` when a later export needs the meshes). Then open the file again and count what you wrote. Call `Dispose()` on it when you are done. Verified live (Rhino 8): a file in feet opened headless, 66 objects added, written with `Write3dmFile`, and read back with its units and every object. The full write-back steps are in the floor layout recipes (#320).
-- `clearFirst` deletes objects only. Materials (and their textures) from the previous file stay in the document. Before an import, check `doc.Objects.Count` and `doc.Materials.Count`. Both must be 0 for a clean start.
+- `clearFirst` deletes objects only. Materials (and their textures) from the previous file stay in the document. It also (mcneel/RhinoAI#169): gives every object a new id, renames groups ("Group 01" becomes "Group01"), reports an `imported` count that is double the real count, and keeps locked and hidden objects. Do not use it when something tracks object ids. Count with a read-only script. Do not trust `imported`. Before an import, check `doc.Objects.Count` and `doc.Materials.Count`. Both must be 0 for a clean start.
 - A new Rhino can open an old crash-recovery file ("Recovered model"). Then it is not empty. Ask the user to close that model and start a new empty one.
 - After each save of a new file, read the saved file with `File3dm.Read` and check its units and absolute tolerance again. Report both files' values.
 
@@ -97,6 +153,7 @@ am-revit2rhino and am-rhino2revit follow these rules.
 - A capture right after a layer visibility change can come back almost blank. Call `doc.Views.Redraw()` before the capture. If the image is still almost empty, capture again once.
 - `ViewCapture` after `SetCameraLocations(target, camera)` gave mirrored pictures (text read backwards) with "up" in the wrong direction. Set the camera in steps instead, and set `CameraUp` yourself.
 - Every picture goes to the AI provider. Use it only where the project allows it.
+- `get_viewport_image` has its own options (from the RhinoAI source; not tested live): `width` (up to 1280) and `height` (up to 720), `view` (top, bottom, left, right, front, back, perspective), `displayMode`, `cameraLocation`, `target`, `boxMin` and `boxMax` (frame a box), and `zoom`. It returns a JPG and a JSON block with the camera, the display mode and the count of objects on screen. A count of 0 means that the view is not on the model. It changes the user's camera and display mode and does not restore them. Use the PNG recipe below for a larger picture or to keep the view.
 
 Check by picture: save the view, set a fixed camera for each option, capture, then restore the view, the display mode and the layer visibility. The user's view does not change.
 
@@ -141,6 +198,20 @@ print("AM_RESULT " + out_path)
 
 Not verified: `DisplayModeDescription.FindByName("Shaded")` did not seem to change the mode. The picture used the viewport's own mode.
 
+## File tools and router errors (from the RhinoAI source; not tested live)
+
+- `save_doc` is "save a copy". The Rhino window keeps its old file path. It overwrites an existing file with no warning. It cannot write render meshes. Use `Write3dmFile` (see `write-back-working-file.md`) when you need them.
+- `open_doc` zooms every view to the extents of the model.
+- `close_doc` without a path writes a temporary file and drops the unsaved changes of the document.
+- Router error codes: `startup_timeout` (after 120 seconds: a license, EULA or update dialog waits in the new Rhino; ask the user), `rhino_crashed` (the error carries the path of the crash report), `wrong_rhino_version`.
+- McNeel's `rhino-*` agents in the pinned plugin get no Rhino tools (mcneel/RhinoAI#227). Do the Rhino work in the main session.
+
+## Install problems
+
+- `yak install` says "No compatible distribution": the Rhino build is older than 8.19 (mcneel/RhinoAI#76, mcneel/RhinoAI#102). Ask the user to update Rhino 8.
+- "ID already in use" when the plugin loads (mcneel/RhinoAI#247): McNeel has no answer yet. Ask the user to look in Rhino's `PluginManager` command for a duplicate. Never edit the registry for the user.
+- The Yak package is not code-signed (mcneel/RhinoAI#244). A firm that allows only signed software cannot approve it.
+
 ## RhinoCommon gotchas
 
 | Symptom | Cause | Fix |
@@ -152,7 +223,7 @@ Not verified: `DisplayModeDescription.FindByName("Shaded")` did not seem to chan
 | A ruled surface between a loop and its offset is twisted | The curve seams do not match. | Do not use `NurbsSurface.CreateRuledSurface` for facets. Use the tapered extrude above. Check by picture. |
 | `ViewCapture` picture is mirrored, "up" points the wrong way | `SetCameraLocations(target, camera)` leaves `CameraUp` wrong. | Set location, direction, `CameraUp` = (direction x Z) x direction, target, then `ZoomBoundingBox` (code above). |
 | `print()` output never arrives (RhinoCode fallback) | RhinoCode does not return script output. | Write the result and the traceback to files, then poll (`scripts/rhinocode_job.py`). |
-| `open_doc` geometry is 304.8 times too large | The document kept millimeters. | See "open_doc: units, tolerance and leftovers". |
+| `open_doc` geometry is 304.8 times too large | The document kept its own units (the template's). | See "open_doc: units, tolerance and leftovers". |
 
 Candidate pattern, seen to work once (#306): `Material.ToPhysicallyBased()`, then set `PhysicallyBased.Opacity`, `OpacityIOR`, `Metallic` and `Roughness`, then `RenderMaterial.CreateBasicMaterial(m, doc)`. Assign it through `ObjectAttributes.RenderMaterial` with `MaterialSource = MaterialFromObject`.
 

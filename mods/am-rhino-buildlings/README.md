@@ -11,6 +11,7 @@ This mod is a game, not a work tool. It is one Python 3 script that you run in R
 - It adds no objects, deletes nothing and never saves.
 - It draws one panel through Rhino display events (a "display conduit": code that draws extra things in a view without making objects). The panel sits in the middle of the active view.
 - It does not move the camera or change the display mode.
+- Python 3 and Grasshopper: after you start this script with `_-RunPythonScript`, Grasshopper Python 3 components without an `out` output can print to the Rhino command line until Rhino restarts (mcneel/RhinoAI#142). Keep the `out` output on those components. See "Python 3 output in Grasshopper" in `skills/am-rhino-setup/references/rhino-gotchas.md`.
 - When it ends, it switches the drawing off. A new run first removes a panel that a crash left behind.
 
 ## Install

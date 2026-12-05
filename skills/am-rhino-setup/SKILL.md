@@ -16,6 +16,8 @@ An MCP server is a small program that gives Claude tools for another app. Here t
 - Rhino has **no Keep/Discard approval** like the pyRevit agent. The only safety gate is the Claude Code permission prompt. Never remove or weaken the `permissions.ask` rules this script adds on your own, and never suggest "don't ask again" as a fix. The only exception is the do-not-ask mode below, when the user asks for it in their own words.
 - Rhino 8 is required. If the script reports Rhino 9 (WIP or BETA), ask with AskUserQuestion: "Rhino 8 (Recommended)" or "Rhino 9". Use `-RhinoVersion 9` only when the user picks it.
 - Show the script's output, and explain every WARNING and every non-zero exit code.
+- Do the Rhino work in the main session. Do not hand it to McNeel's `rhino-*` agents: they get no Rhino tools (mcneel/RhinoAI#227).
+- Rhino 8 builds older than 8.19 cannot install the package. See "Install problems" in `references/rhino-gotchas.md`.
 
 ## Steps
 
@@ -27,12 +29,12 @@ An MCP server is a small program that gives Claude tools for another app. Here t
 2. Run the setup (prerequisites, Rhino package, ask rules, verify):
    `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\scripts\rhino-setup.ps1"`
    - Exit code 7: Node.js is missing. Give the user the download link that the script prints. Node.js is a program that the rhino-mcp plugin needs to start. If its installer asks for admin rights, the user must ask IT. Wait, then run the script again.
-   - Exit code 3: Yak could not install the Rhino package. Give the user the PackageManager steps that the script prints, and wait. Then run the script again.
+   - Exit code 3: Yak could not install the Rhino package. A Rhino build older than 8.19 is a likely cause ("No compatible distribution"). Give the user the PackageManager steps that the script prints, and wait. Then run the script again.
    - Exit code 5: the settings file was not changed. Show the reason. Do not edit the file by hand unless the user asks.
    - Exit code 2: Rhino 8 (or the selected version) is not installed. Exit code 6: see step 1.
    - The full exit-code table is in `kit-README.md`.
 3. When the script prints `NEXT: ... /plugin install rhino-mcp@archi-magic`, ask the user to type that command in Claude Code. Then ask them to restart the Claude desktop app and open a new Code session. The Rhino tools load only in new sessions.
-4. Ask the user to type `SetDotNetRuntime` in Rhino 8. It must say **NETCore**. The plugin does not load on .NET Framework.
+4. Ask the user to type `SetDotNetRuntime` in Rhino 8. It must say **NETCore**. The plugin does not load on .NET Framework. If Rhino says "ID already in use", see "Install problems" in `references/rhino-gotchas.md`.
 5. Run `-Verify` again. All checks must pass.
 6. Suggest this first test in the new session: "use the rhino tools to list the objects in my open Rhino document".
 7. Close with these points:
@@ -59,7 +61,7 @@ Use this only when the user says in their own words that Claude must not ask bef
 ## Working in Rhino after setup
 
 Read these pages before you script or model in Rhino:
-- `references/rhino-gotchas.md`: slot ids and renamed slots, what to do after a timeout or a dropped call, unit and tolerance loss on `open_doc`, viewport capture size and mirror problems, and a RhinoCommon symptom-cause-fix table.
+- `references/rhino-gotchas.md`: slot ids and renamed slots, the default slot rule, how to check the document, one slot for each agent session (never use the default auto-started slot), what to do after a timeout or a dropped call, commands that wait at a dialog, router error codes, unit and tolerance loss on `open_doc`, viewport capture size and mirror problems, and a RhinoCommon symptom-cause-fix table.
 - `references/massing-iteration.md`: make the next massing option in a new file (naming, hidden layers, Booleans, checks, units and tolerance).
 - `references/texture-repath.md`: move texture images to a project folder and repath them without embedding them again.
 - `references/floor-layout-study.md`: typical floor layout study on a tower outline (zones, rooms, cores, support, smoke compartments), with the division rules and the programme check.

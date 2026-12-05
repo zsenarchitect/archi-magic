@@ -14,7 +14,7 @@ Two terms:
 ## Before you start
 
 1. Revit: call `get_context` first (house rules). Note the document title and the active view. The active view must be a 3D view. If it is not, ask the user to open the 3D view to send. Do not change the view yourself.
-2. Rhino: if the Rhino tools are missing, use am-rhino-setup first. Run `list_slots`, then `get_context`, and use the slot id that `list_slots` shows. Find a slot by its pid, not by its name. Read `references/rhino-gotchas.md` in am-rhino-setup, mainly "Slots", "Units between Revit and Rhino" and "After a timeout or a dropped call".
+2. Rhino: if the Rhino tools are missing, use am-rhino-setup first. Run `list_slots`, then confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name), and use the slot id that `list_slots` shows. Find a slot by its pid, not by its name. Read `references/rhino-gotchas.md` in am-rhino-setup, mainly "Slots", "Units between Revit and Rhino" and "After a timeout or a dropped call".
 3. Tell the user that geometry and names from the model go to the AI provider. Use this skill only on projects where that is allowed.
 4. Make a work folder with an absolute path, for example `C:/Users/<user>/am-revit2rhino/<yyyyMMdd-HHmmss>/`. Use forward slashes. Never pass `%TEMP%` or a relative path to a Revit script: it resolves inside the Revit process.
 
@@ -34,7 +34,7 @@ Never guess a unit. If a unit is `None` or a custom unit, ask the user.
 
 ## Check the target
 
-- Open document: call `get_context`, or run a one-line read with `run_python` that returns `str(__rhino_doc__.ModelUnitSystem)`. That is the target unit.
+- Open document: run a one-line read with `run_python` that returns `str(__rhino_doc__.ModelUnitSystem)`. That is the target unit.
 - A .3dm file:
   1. Run `python "<this skill dir>\scripts\transfer_units.py" target --path "<full path>.3dm"`.
   2. `locked`: Rhino has the file open (`<file>.3dm.rhl` exists). Stop. Tell the user to close the file, or to pick the open document as the target. Do not delete the lock file.

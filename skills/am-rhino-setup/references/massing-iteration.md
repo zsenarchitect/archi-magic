@@ -18,8 +18,8 @@ Do not ask for facts you can read from the model (layer names, units, current he
 1. Ask the user to save the base file.
 2. Read the source file settings with `File3dm.Read`: units, absolute tolerance, angle tolerance (code in `rhino-gotchas.md`).
 3. Copy the base file to the new name with PowerShell `Copy-Item`. Never overwrite a file. If the name exists, stop and ask.
-4. Open the copy with `open_doc`. Run `list_slots` first, and use the slot id it shows. If you start a new slot with `spawn_slot`, record its pid in a file (see "Slots" in `rhino-gotchas.md`). Find the slot by its pid later, not by its name.
-5. Compare the document units and tolerances with the source values. Fix them if they differ. Compare one bounding box with the source.
+4. Open the copy with `open_doc`. Run `list_slots` first, and use the slot id it shows. If you start a new slot with `spawn_slot`, record its pid in a file (see "Slots" in `rhino-gotchas.md`). Find the slot by its pid later, not by its name. With parallel agent sessions, use only your own slot, never the default auto-started slot, and write its id in your report (see "One Rhino slot, one agent session").
+5. Do not use `clearFirst` here: it gives every object a new id (see "open_doc" in `rhino-gotchas.md`). Compare the document units and tolerances with the source values. Fix them if they differ. Compare one bounding box with the source.
 
 ## 3. Name the new option
 
@@ -43,6 +43,6 @@ Do not ask for facts you can read from the model (layer names, units, current he
 
 ## 6. Save and verify
 
-1. Save the new file with `save_doc`.
+1. Save the new file with `save_doc`. It saves a copy: the Rhino window keeps its old file path. It overwrites an existing file with no warning, so use a new name.
 2. Read the saved file with `File3dm.Read`. Its units and absolute tolerance must equal the source file's values.
 3. Report both files' units and tolerances, the new layer names, and the check results.

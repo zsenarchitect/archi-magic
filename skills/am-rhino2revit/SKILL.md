@@ -28,7 +28,7 @@ Not supported:
 ## Before you start
 
 1. Revit: call `get_context` first (house rules), then `get_skill("revit-scripting")`. Write down the document title and the agent policy. Read `am-safe-change`: this skill follows its 8 steps.
-2. Rhino: if the Rhino tools are missing, use am-rhino-setup first. Run `list_slots`, then `get_context`, and use the slot id that `list_slots` shows. Find a slot by its pid, not by its name. Read `references/rhino-gotchas.md` in am-rhino-setup, mainly "Slots" and "Units between Revit and Rhino".
+2. Rhino: if the Rhino tools are missing, use am-rhino-setup first. Run `list_slots`, then confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name), and use the slot id that `list_slots` shows. Find a slot by its pid, not by its name. Read `references/rhino-gotchas.md` in am-rhino-setup, mainly "Slots" and "Units between Revit and Rhino".
 3. Tell the user that geometry and names go to the AI provider. Use this skill only on projects where that is allowed.
 4. Make a work folder with an absolute path, for example `C:/Users/<user>/am-rhino2revit/<yyyyMMdd-HHmmss>/`. Use forward slashes. Never pass `%TEMP%` or a relative path to a Revit script.
 5. Tell the user to save or sync the Revit model, and to save the Rhino file.
