@@ -204,7 +204,7 @@ Steps:
 
    Use `--delete-marker <marker id>` only for a marker that the user chose to delete. A marker with no decision blocks the preview, and the output prints the question to ask. The steps are in this order: the retargets, then the delete. The `deletions` list has the view, its hidden viewport, its other dependents and the markers that the user chose to delete. It does not have the retargeted markers.
 5. **Delete approval.** Run `python "<skill dir>\scripts\delete_approval.py" remove.preview.json`. Show the full Delete list and record the SHA-256, as step 6 of the skill says. Do step 4 of the skill (ownership) too.
-6. **Execute.** Dry run with `scripts/detail_apply_markers.py` and `inputs: {"preview_path": "<full path to remove.preview.json>"}`. Save the whole run record as `dryrun.json`. Then:
+6. **Execute.** Dry run with `scripts/detail_apply_markers.py` and `inputs: {"preview_path": "<full path to remove.preview.json>"}`. Call `get_run` with the dry run's `run_id` and save that record, unchanged, as `dryrun.json`. The `run_modify` response is not enough. Then:
    - `python "<skill dir>\scripts\detail_marker_plan.py" compare --preview remove.preview.json --actual dryrun.json`
    - `python "<skill dir>\scripts\delete_approval.py" remove.preview.json --dry-run dryrun.json --approved-preview-sha256 <digest>`
    Both must pass. After the retargets, the apply script reads the view's dependents again. If they differ from the Delete list, it stops, and Revit rolls everything back. Then run the real change. The user clicks Keep or Discard.

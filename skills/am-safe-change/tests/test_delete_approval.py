@@ -66,7 +66,112 @@ def test_dry_run_requires_complete_host_diagnostics(tmp_path, preview, field):
 
     assert completed.returncode == 2
     assert completed.stdout == ""
-    assert "complete successful rolled-back Revit dry run" in completed.stderr
+    assert f"Missing '{field}': save the get_run record" in completed.stderr
+
+
+RUN_MODIFY_ONLY = ("mode", "exit_code", "error", "result_truncated", "closed_documents", "unclosed_documents")
+
+
+def test_run_modify_response_names_each_missing_field(tmp_path, preview):
+    run = complete_dry_run()
+    for field in RUN_MODIFY_ONLY[:2]:
+        del run[field]
+    completed = run_cli(tmp_path, preview, run)
+    assert completed.returncode == 2
+    assert completed.stdout == ""
+    assert ("Missing 'mode' and 'exit_code': save the get_run record for this run_id, "
+            "not the run_modify response.") in completed.stderr
+
+
+def test_many_missing_fields_are_all_named(tmp_path, preview):
+    run = complete_dry_run()
+    for field in RUN_MODIFY_ONLY:
+        del run[field]
+    stderr = run_cli(tmp_path, preview, run).stderr
+    for field in RUN_MODIFY_ONLY:
+        assert f"'{field}'" in stderr
+    assert "get_run" in stderr
+
+
+def test_full_get_run_record_passes(tmp_path, preview):
+    completed = run_cli(tmp_path, preview, complete_dry_run())
+    assert completed.returncode == 0
+    assert completed.stdout.startswith("Delete: 2 elements")
+
+
+def test_record_that_was_not_rolled_back_still_blocks(tmp_path, preview):
+    run = complete_dry_run()
+    run["decision"] = "committed"
+    run["mode"] = "modify"
+    completed = run_cli(tmp_path, preview, run)
+    assert completed.returncode == 2
+    assert completed.stdout == ""
+    assert "not a successful rolled-back dry run" in completed.stderr
+    assert "'decision' is \"committed\"" in completed.stderr
+    assert "'mode' is \"modify\"" in completed.stderr
+
+
+def run_cli_by_id(tmp_path, preview, run_id, run_dir, *, record=None, extra=()):
+    preview_file = tmp_path / "preview.json"
+    preview_file.write_text(json.dumps(preview), encoding="utf-8")
+    digest = hashlib.sha256(preview_file.read_bytes()).hexdigest()
+    command = [sys.executable, str(SCRIPT), str(preview_file), "--approved-preview-sha256", digest,
+               "--run-id", run_id, "--run-dir", str(run_dir), *extra]
+    return subprocess.run(command, capture_output=True, text=True)
+
+
+def write_record(run_dir, folder, record):
+    target = run_dir / folder
+    target.mkdir(parents=True)
+    # The runtime writes the bare record, with no "response" wrapper.
+    (target / "response.json").write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_run_id_reads_the_runtime_record_from_the_run_folder(tmp_path, preview):
+    runs = tmp_path / "runs"
+    write_record(runs, "20260101-120000-abc123def456", complete_dry_run())
+    write_record(runs, "20260101-120100-other0000000", {"mode": "modify"})
+    completed = run_cli_by_id(tmp_path, preview, "abc123def456", runs)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.startswith("Delete: 2 elements")
+
+
+def test_run_id_record_is_checked_like_a_saved_file(tmp_path, preview):
+    runs = tmp_path / "runs"
+    record = complete_dry_run()
+    record["decision"] = "committed"
+    write_record(runs, "20260101-120000-abc123def456", record)
+    completed = run_cli_by_id(tmp_path, preview, "abc123def456", runs)
+    assert completed.returncode == 2
+    assert "not a successful rolled-back dry run" in completed.stderr
+
+
+@pytest.mark.parametrize("run_id", ["missing000000", "../escape", ""])
+def test_run_id_that_is_unknown_or_unsafe_blocks(tmp_path, preview, run_id):
+    runs = tmp_path / "runs"
+    write_record(runs, "20260101-120000-abc123def456", complete_dry_run())
+    completed = run_cli_by_id(tmp_path, preview, run_id, runs)
+    assert completed.returncode == 2
+    assert completed.stdout == ""
+
+
+def test_run_id_and_dry_run_together_block(tmp_path, preview):
+    runs = tmp_path / "runs"
+    write_record(runs, "20260101-120000-abc123def456", complete_dry_run())
+    completed = run_cli_by_id(tmp_path, preview, "abc123def456", runs, extra=("--dry-run", "x.json"))
+    assert completed.returncode == 2
+    assert "not both" in completed.stderr
+
+
+def test_run_id_still_needs_the_approved_preview_digest(tmp_path, preview):
+    runs = tmp_path / "runs"
+    write_record(runs, "20260101-120000-abc123def456", complete_dry_run())
+    preview_file = tmp_path / "preview.json"
+    preview_file.write_text(json.dumps(preview), encoding="utf-8")
+    completed = subprocess.run([sys.executable, str(SCRIPT), str(preview_file), "--run-id", "abc123def456",
+                                "--run-dir", str(runs)], capture_output=True, text=True)
+    assert completed.returncode == 2
+    assert "recorded when the user approved" in completed.stderr
 
 
 def test_preview_lists_both_deletes_separately_from_twenty_one_edits(tmp_path, preview):

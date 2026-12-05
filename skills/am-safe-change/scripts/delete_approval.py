@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -46,8 +47,54 @@ def delete_list(by_id):
     )])
 
 
+# Fields that only the get_run record holds. The run_modify response lacks some of them.
+REQUIRED_FIELDS = (
+    "mode", "status", "decision", "run_id", "exit_code", "error", "result_truncated",
+    "blocked", "failures", "dialogs", "warnings", "closed_documents", "unclosed_documents",
+)
+GET_RUN_HINT = "save the get_run record for this run_id, not the run_modify response."
+
+
+def quoted_list(names):
+    quoted = ["'" + name + "'" for name in names]
+    if len(quoted) <= 2:
+        return " and ".join(quoted)
+    return ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+
+def dry_run_problem(run):
+    """Name each field that fails the dry-run check. Return None when none fails."""
+    missing = [name for name in REQUIRED_FIELDS if name not in run]
+    if missing:
+        return f"Missing {quoted_list(missing)}: {GET_RUN_HINT}"
+    wrong = []
+    for name, expected in (("mode", "dry_run"), ("status", "ok"), ("decision", "rolled_back")):
+        if run[name] != expected:
+            wrong.append(f"'{name}' is {json.dumps(run[name])}, not {json.dumps(expected)}")
+    exit_code = run["exit_code"]
+    if type(exit_code) is not int or exit_code != 0:
+        wrong.append(f"'exit_code' is {json.dumps(exit_code)}, not 0")
+    if run["result_truncated"] is not False:
+        wrong.append(f"'result_truncated' is {json.dumps(run['result_truncated'])}, not false")
+    if run["error"] is not None:
+        wrong.append("'error' is not null")
+    for name in ("blocked", "failures", "dialogs", "warnings", "closed_documents", "unclosed_documents"):
+        if run[name] != []:
+            wrong.append(f"'{name}' is not an empty list")
+    if run.get("approval") is not None:
+        wrong.append("'approval' is set, so this is not a dry run that Revit rolled back")
+    if not isinstance(run["run_id"], str) or not run["run_id"].strip():
+        wrong.append("'run_id' is empty")
+    if wrong:
+        return "This is not a successful rolled-back dry run. " + "; ".join(wrong) + ". Run the dry run again."
+    return None
+
+
 def verify_dry_run(by_id, saved):
     run = saved.get("response", saved)
+    problem = dry_run_problem(run)
+    if problem:
+        raise ValueError(problem)
     run_id = run.get("run_id")
     exit_code = run.get("exit_code")
     if (run.get("mode") != "dry_run" or run.get("status") != "ok" or run.get("decision") != "rolled_back"
@@ -78,22 +125,55 @@ def load(path):
         return json.load(stream)
 
 
+def default_run_dir():
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        raise ValueError("APPDATA is not set. Give --run-dir.")
+    return Path(appdata) / "pyRevit" / "agent" / "runs"
+
+
+def find_run_record(run_dir, run_id):
+    """Find <run_dir>/<date>-<time>-<run_id>/response.json, the runtime's own record."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", run_id):
+        raise ValueError("The run id has characters that are not allowed.")
+    run_dir = Path(run_dir)
+    if not run_dir.is_dir():
+        raise ValueError(f"Run folder not found: {run_dir}")
+    hits = [folder / "response.json" for folder in run_dir.iterdir()
+            if folder.is_dir() and (folder.name == run_id or folder.name.endswith("-" + run_id))
+            and (folder / "response.json").is_file()]
+    if not hits:
+        raise ValueError(f"No run folder with response.json for run id {run_id} in {run_dir}.")
+    if len(hits) > 1:
+        raise ValueError(f"{len(hits)} run folders match run id {run_id}. Use a longer run id or --dry-run.")
+    return hits[0]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preview")
     parser.add_argument("--dry-run")
+    parser.add_argument("--run-id", help="Read the dry-run record from the runtime's run folder")
+    parser.add_argument("--run-dir", help="Run folder for --run-id (default: %%APPDATA%%\pyRevit\agent\runs)")
     parser.add_argument("--approved-preview-sha256", help="SHA-256 printed when the user reviewed the preview")
     args = parser.parse_args()
     try:
         preview = Path(args.preview).read_bytes()
         digest = hashlib.sha256(preview).hexdigest()
-        if args.dry_run and not args.approved_preview_sha256:
+        if args.run_id and args.dry_run:
+            raise ValueError("Give --dry-run or --run-id, not both.")
+        if args.run_dir and not args.run_id:
+            raise ValueError("--run-dir needs --run-id.")
+        dry_run_file = args.dry_run
+        if args.run_id:
+            dry_run_file = find_run_record(args.run_dir or default_run_dir(), args.run_id)
+        if dry_run_file and not args.approved_preview_sha256:
             raise ValueError("Provide the preview SHA-256 recorded when the user approved the deletion list.")
         if args.approved_preview_sha256 is not None and args.approved_preview_sha256 != digest:
             raise ValueError("The preview differs from the approved file. Show the new preview and ask again.")
         rows = planned_deletions(json.loads(preview.decode("utf-8-sig")))
-        if args.dry_run:
-            verify_dry_run(rows, load(args.dry_run))
+        if dry_run_file:
+            verify_dry_run(rows, load(dry_run_file))
         print(delete_list(rows))
         print(f"Preview SHA-256: {digest}")
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as error:
