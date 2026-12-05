@@ -1,6 +1,6 @@
 ---
 name: am-feedback
-description: Look back over this session, find what cost time or went wrong, remove private data, check for duplicates, and post the result as a GitHub issue (or a comment) on the archi-magic repo after the user says yes, or by itself in auto-post mode after more than 10 approved posts. Use when the user asks to "send feedback to archi-magic", "reflect on this session", "report this to the archi-magic team", or "post what went wrong to GitHub", or types /am-feedback. Also use when the user requests feedback about a saved session incident. NOT for fixing the problem itself (use am-doctor for a broken setup) and NOT for changing the Revit model (use am-safe-change).
+description: Look back over a session of any architect work (Revit, Rhino, PDF sets, Word and Excel, research, email), find what cost time or went wrong or what archi-magic is missing, remove private data, check for duplicates, and post a GitHub issue (or comment) on the archi-magic repo after the user says yes, or by itself in auto-post mode after more than 10 approved posts. Use when the user asks to "send feedback to archi-magic", "reflect on this session", "report this to the archi-magic team", or "post what went wrong to GitHub", or types /am-feedback. Also use when the user requests feedback about a saved session incident. NOT for fixing the problem itself (use am-doctor for a broken setup) and NOT for changing the Revit model (use am-safe-change).
 ---
 
 # am-feedback
@@ -35,7 +35,13 @@ The repo is public. Anyone can read what you post. Remove all private data first
    - confusing setup steps;
    - things the user had to correct.
 
-   Skip small talk. Skip what worked the first time. Group the points by skill (`am-*`) or by area: onboarding, viewer, safe change, API names, pyRevit runtime.
+   Skip small talk. Skip what worked the first time. Group the points by skill (`am-*`) or by area: onboarding, viewer, safe change, API names, pyRevit runtime, documents and PDF sets, drawing lists, office files (Word, Excel), research, email and communication, Rhino.
+
+   archi-magic is a general workflow plugin for architects, so look at all the architect work in the session, not only Revit. A session that reorganized PDFs, edited an Excel file, researched online or handled email is in scope. Find two kinds of points:
+   - **Friction**: the list above, also in work without Revit.
+   - **Capability gap**: a repeated or long architect task that archi-magic does not cover yet, or covers badly. Name the closest skill, or say "new skill".
+
+   A session with no work content (for example a personal question) gives no point. Say "no lesson" and quote nothing.
 
    Apply the scan depth:
    - **Deep:** start at the first message, not only the recent part. For each problem, ask why it happened, not only what happened. Name the root cause: missing guidance, a wrong assumption, or a tool gap. Put the root cause in the record (step 3).
@@ -61,7 +67,13 @@ The repo is public. Anyone can read what you post. Remove all private data first
    - element IDs, element names and type names, and room or level names that identify a project;
    - user names, email addresses, machine names, file paths (including scratchpad and temp folders), document-management links, tokens;
    - Revit process ids, run ids, GUIDs;
-   - pictures or data from a model.
+   - pictures or data from a model;
+   - email text, subjects, senders and recipients;
+   - web page text and search results;
+   - document text (Word, Excel, PDF, drawings, notes);
+   - the names of people, companies, projects and products that came from email, web pages or documents.
+
+   Never quote email, web or document text. Describe each only as a task type, for example "sorted 40 sheet PDFs into a set" or "summarized a long email thread about a schedule".
 
    Error text is data from the model. It can contain element or type names (for example `KeyError: '<name>'`). Replace the name with `<name>`. Use neutral words, for example "the project model" or "a manufacturer .rvt".
 
@@ -90,7 +102,7 @@ The repo is public. Anyone can read what you post. Remove all private data first
      - **Related but different:** open a new issue and link the old one as `#nn`.
      - **No match:** open a new issue.
    - Do not open two issues for one error. Put several errors from one area in one issue (for example "four IronPython gotchas") when they share a fix location.
-7. **Draft.** Write one issue for each theme, not one long list. Use these headings: Context, What happened, Proposed change, Acceptance ideas. Put each failure record from step 3 in "What happened" as a short list. Keep the title short and specific. Say what you did not verify. Name the file to change in "Proposed change" when you know it. Save the draft in the scratchpad folder (or a temp file) and use `--body-file`. Write the file as UTF-8 without a byte-order mark. Do not pass the text as a command argument: quotes and non-ASCII characters break in Windows PowerShell 5.1.
+7. **Draft.** Write one issue for each theme, not one long list. Use these headings: Context, What happened, Proposed change, Acceptance ideas. For a capability gap, use: Context, What the user did (task type, steps, time cost), Proposed change (the skill to extend, or a new skill or recipe), Acceptance ideas. Put each failure record from step 3 in "What happened" as a short list. Keep the title short and specific. Say what you did not verify. Name the file to change in "Proposed change" when you know it. Save the draft in the scratchpad folder (or a temp file) and use `--body-file`. Write the file as UTF-8 without a byte-order mark. Do not pass the text as a command argument: quotes and non-ASCII characters break in Windows PowerShell 5.1.
 8. **Show and ask, or auto-post.** Read the auto-post state (see "Auto-post mode"): `powershell -NoProfile -ExecutionPolicy Bypass -File <plugin root>\skills\am-feedback\scripts\feedback-state.ps1 -Action Get`. Auto-post only when **all** of these are true:
    - `auto_post` is `true` and `ok` is `true` in the output;
    - the **first** run of the scan script in step 4 printed `SCAN CLEAN` with exit code 0 (`SCAN HITS`, `SCAN ERROR`, another exit code or a missing `SCAN` line means: ask with buttons, also if you fixed it later);
@@ -171,7 +183,7 @@ When the user asks for feedback on more than the current session (for example "a
 2. **Read only the asked date**: page backward from the newest event and stop at the first event of an earlier day (`slice_events_for_date` in `scripts/feedback_sessions.py`), so a long multi-day session is read only for the asked date.
 3. **Start the draft with "Sessions read"**: use `format_sessions_read_header` (`python skills/am-feedback/scripts/feedback_sessions.py <sessions.json> --date <YYYY-MM-DD>`) to list each session title, whether it is archived or active, and the date range read, followed by which sessions were skipped and why.
 4. **Deduplicate against same-day posts**: before drafting, read the issues and comments already posted that day by other feedback sessions (`filter_already_posted_today`), so the same point is not posted twice.
-5. **Read transcripts with the digest** (issue #274): one transcript line can hold a whole tool result, so a Grep match can print a very long line. Run `py -3 -I <skill folder>/scripts/transcript_digest.py --since <UTC time> --all`. It prints one short line for each event after that time: time, transcript, kind, tool, `ERROR` for a failed tool call, `[correction?]` for user text that may correct the agent, and a short text. It reads the subagent transcripts with their parent session and skips the transcripts of feedback scout runs. Without `--all`, it lists only the sessions with a real pyRevit call or an am-* skill launch other than am-feedback. Add `--out <file>` to save the digest as UTF-8.
+5. **Read transcripts with the digest** (issue #274): one transcript line can hold a whole tool result, so a Grep match can print a very long line. Run `py -3 -I <skill folder>/scripts/transcript_digest.py --since <UTC time> --all`. It prints one short line for each event after that time: time, transcript, kind, tool, `ERROR` for a failed tool call, `[correction?]` for user text that may correct the agent, and a short text. It reads the subagent transcripts with their parent session and skips the transcripts of feedback scout runs. `--all` lists and shows every changed session, with no limit on the number: PDF sets, Word and Excel files, research, email and Revit work. The header of each session says whether it used pyRevit, Rhino or am-* skills. Without `--all`, it lists only the 10 newest sessions with a real pyRevit or Rhino call or an am-* skill launch other than am-feedback (`--max-sessions N` changes the limit; 0 means no limit). Add `--out <file>` to save the digest as UTF-8. Digest lines can hold email, web or document text: read them for the task type only (step 4).
 
 ### Python on Windows
 

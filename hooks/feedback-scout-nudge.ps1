@@ -154,7 +154,7 @@ try {
     Save-State $path $now $lastPost
     $since = $anchor.ToString('o')
     $user = "archi-magic: $interval minutes since the last feedback scout. " +
-            'A read-only scout now runs in the background over recent archi-magic sessions. You will see what is worth reporting when it is done. Nothing is posted without your "Post".'
+            'A read-only scout now runs in the background over your recent architect work (Revit, PDF sets, office files, research, email). You will see what is worth reporting when it is done. Nothing is posted without your "Post".'
     $ctx = "archi-magic feedback scout is due (interval $interval minutes; $anchorName $since UTC). " +
            "Dispatch the agent archi-magic:am-feedback-scout in the background now, with the input since=$since. " +
            'Do not wait for a pause and do not ask the user first: the scout is read-only and runs in parallel with the current work. ' +
