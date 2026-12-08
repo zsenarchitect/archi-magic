@@ -42,6 +42,18 @@ function Set-Text([string]$path, [string]$text) {
     $d = Split-Path -Parent $path; if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force $d | Out-Null }
     [IO.File]::WriteAllText($path, $text, $utf8)
 }
+# Expected counts, derived from a copied tree the way each check counts them (issue #360): a new
+# mod or plugin must not need an edit here. check-skills counts mods/<x>/ folders that have
+# .claude-plugin/plugin.json, and the game mods among them (a game/ folder). check-version-bump
+# counts the root plugin.json plus mods/*/ and plugins/*/.claude-plugin/plugin.json.
+function Get-Counts([string]$root) {
+    $mods = @(Get-ChildItem -LiteralPath (Join-Path $root 'mods') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName '.claude-plugin\plugin.json') })
+    $games = @($mods | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'game') })
+    $plugins = @(Get-ChildItem (Join-Path $root 'plugins\*\.claude-plugin\plugin.json') -ErrorAction SilentlyContinue)
+    $c = @{ Mods = $mods.Count; Games = $games.Count; Manifests = 1 + $mods.Count + $plugins.Count }
+    return $c
+}
 function Add-MarketEntry([string]$root, [string]$name, [string]$source) {
     $p = Join-Path $root '.claude-plugin\marketplace.json'
     $m = [IO.File]::ReadAllText($p) | ConvertFrom-Json
@@ -54,7 +66,9 @@ try {
 
     # 0. Control: the unchanged tree is green for every check.
     $t = New-Tree 'control'
-    Expect 'control: check-skills green' (Invoke-Check 'check-skills.ps1' $t) $false '(?s)Checked mod manifests: 5 .*game mods with nothing that runs on its own: 3.*PASS'
+    $n = Get-Counts $t
+    if ($n.Mods -lt 1) { throw "no mods/*/.claude-plugin/plugin.json found in $t; the derived counts would prove nothing" }
+    Expect 'control: check-skills green' (Invoke-Check 'check-skills.ps1' $t) $false ('(?s)Checked mod manifests: {0} .*game mods with nothing that runs on its own: {1}\s.*PASS' -f $n.Mods, $n.Games)
     Expect 'control: check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false 'PASS'
     Expect 'control: sync-house-rules green' (Invoke-Check 'sync-house-rules.ps1' $t) $false 'unchanged'
 
@@ -195,8 +209,9 @@ try {
     Set-Text $sf (([IO.File]::ReadAllText($sf)) -replace "Copy = 'skills/am-model-viewer/", "Copy = 'plugins/revit/skills/am-model-viewer/")
     $dt = Join-Path $t 'scripts\lib\design-templates.ps1'
     Set-Text $dt (([IO.File]::ReadAllText($dt)) -replace "'skills/am-schedule-view/", "'plugins/revit/skills/am-schedule-view/" -replace "'skills/am-model-health/", "'plugins/revit/skills/am-model-health/" -replace "'skills/am-safe-change/", "'plugins/revit/skills/am-safe-change/")
-    Expect 'legitimate: simulated split -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'Checked split plugin manifests: 3; rules hook in 1 hooks.json\s+Checked mod manifests: 5 '
-    Expect 'legitimate: simulated split -> check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false '9 plugin manifest'
+    $n = Get-Counts $t
+    Expect 'legitimate: simulated split -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false ('Checked split plugin manifests: 3; rules hook in 1 hooks.json\s+Checked mod manifests: {0} ' -f $n.Mods)
+    Expect 'legitimate: simulated split -> check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false ('\({0} plugin manifest' -f $n.Manifests)
     Expect 'legitimate: simulated split -> sync-house-rules green' (Invoke-Check 'sync-house-rules.ps1' $t) $false 'unchanged'
 } finally {
     $env:ARCHI_MAGIC_PRIVATE_TERMS = $savedTermsEnv
