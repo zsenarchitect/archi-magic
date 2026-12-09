@@ -86,6 +86,15 @@ Budget comes from city taxes and from scrapped monsters.
   - Street scale (driving and chase) is new: a chase camera behind a simple car on the city's street grid, with arcade physics and collisions against the building boxes.
 - **Switch keys**: `1` plan, `2` street, `3` ground, plus the "Respond" action in plan scale. Switching keeps the simulation clock running.
 
+## More of my calls (from the builder check)
+
+- **City health and growth.** The city grows four kinds of plots by itself: housing, shops, civic and park. Plot Twist has no industry, so growth bias offers housing, shops and civic/park. Health = intact-building share x happiness, and happiness keeps Plot Twist's civic and park reach rules.
+- **Material types.** Keep Buildlings' material chart, but lightly: each monster and each recruited party member has a material. A party member does extra damage to a weak material. The player's gun and car are neutral. The player picks which one party member follows them (one key cycles the party). No separate party screen.
+- **Ground-scale feel.** Like Atrium Sweep today: move, look, fire, reload, limited ammo. No cover system and no party commands; the party member follows and fights on its own.
+- **Plan-scale picking.** One modal Eto control bar for all three scales. In plan scale, picking uses the mouse: the cursor position is projected into the viewport, and the buttons are read with `GetAsyncKeyState`. No Rhino `GetPoint` (it cannot run while the modal bar is open).
+- **Performance.** At least 30 fps in the demo on a typical office laptop, measured by `measured_fps`. The city starts at Plot Twist's 16 x 16 plots and may grow to at most 32 x 32 plots. Meshes are cached per block or chunk and rebuilt only where something changed, never all at once.
+- **Check tests.** `scripts/tests/test-checks.ps1` break cases 5d and 5e name `mods\am-rhino-city` and `mods\am-rhino-fps` (lines 124-133). When those mods are deleted, point both cases at `mods\am-rhino-setback`.
+
 ## Left to the builder
 
 - File split: one file or a small package under `game/`.
