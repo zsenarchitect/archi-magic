@@ -1,12 +1,22 @@
 """SKILL.md loaders (issue #297): each loader runs the file with `inputs` and `result`, names a file
-that exists, and the versioned scripts keep ASCII text, a SCRIPT_VERSION and the scriptVersion stamp."""
+that exists, and the versioned scripts keep ASCII text, a SCRIPT_VERSION and the scriptVersion stamp.
+VERSIONED lists the scripts that carry SCRIPT_VERSION. It comes from a scan of scripts/, not from a hand list."""
 import re
 import textwrap
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
 DOCS = [SKILL / "SKILL.md"] + sorted((SKILL / "recipes").glob("*.md"))
-VERSIONED = ["read_ownership.py"]
+def _versioned_scripts():
+    found = []
+    for p in sorted((SKILL / "scripts").glob("*.py")):
+        src = p.read_text(encoding="ascii", errors="replace")
+        if re.search(r'^SCRIPT_VERSION = "[0-9-]+"\r?$', src, re.M):
+            found.append(p.name)
+    return found
+
+
+VERSIONED = _versioned_scripts()
 LOADER_MARK = 'exec(compile(src, p, "exec"), globals())'
 
 

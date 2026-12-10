@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Run the Python skill tests on this computer, as CI does: pytest in each skills/*/tests
-  folder that has test_*.py files.
+  and plugins/*/skills/*/tests folder that has test_*.py files.
 
 .DESCRIPTION
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-python-tests.ps1 [-Skill am-doctor,am-markup-intake] [-Python <python.exe>]
@@ -80,7 +80,11 @@ if (-not $hasPytest) {
     exit 3
 }
 
-$dirs = @(Get-ChildItem -LiteralPath (Join-Path $Root 'skills') -Directory | Sort-Object Name | Where-Object {
+$skillRoots = @((Join-Path $Root 'skills')) +
+    @(Get-ChildItem -LiteralPath (Join-Path $Root 'plugins') -Directory -ErrorAction SilentlyContinue |
+      ForEach-Object { Join-Path $_.FullName 'skills' })
+$dirs = @($skillRoots | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object {
+    Get-ChildItem -LiteralPath $_ -Directory } | Sort-Object Name | Where-Object {
     $t = Join-Path $_.FullName 'tests'
     (Test-Path -LiteralPath $t) -and @(Get-ChildItem -LiteralPath $t -File -Filter 'test_*.py').Count -gt 0
 })
@@ -99,7 +103,8 @@ if ($dirs.Count -eq 0) { Write-Host 'FAIL: no Python test folders found'; exit 2
 
 $results = @()
 foreach ($d in $dirs) {
-    Write-Host "== skills/$($d.Name)/tests"
+    $rel = $d.FullName.Substring($Root.Length).TrimStart('\', '/') -replace '\\', '/'
+    Write-Host "== $rel/tests"
     Push-Location -LiteralPath $d.FullName
     try {
         $ErrorActionPreference = 'Continue'

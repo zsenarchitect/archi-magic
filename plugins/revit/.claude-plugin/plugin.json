@@ -1,0 +1,10 @@
+{
+  "name": "archi-magic-revit",
+  "description": "Revit skills for Claude Code. Look up the Revit API in the version-exact docs shipped with each installed Revit year. Needs archi-magic-core.",
+  "author": {
+    "name": "zsenarchitect"
+  },
+  "dependencies": [
+    "archi-magic-core"
+  ]
+}

@@ -16,6 +16,11 @@
       "description": "AEC skills for Claude Code. All skills are prefixed am-*. Also installs superpowers and frontend-design."
     },
     {
+      "name": "archi-magic-rhino",
+      "source": "./plugins/rhino",
+      "description": "Rhino skills for Claude Code. Layer cleanup for Rhino 8 and 9 documents through rhino-mcp. Needs archi-magic-core."
+    },
+    {
       "name": "superpowers",
       "source": {
         "source": "url",
@@ -68,6 +73,11 @@
         "sha": "8c9693f7b85f7fecc52f0d6c93620bcfa400909a"
       },
       "description": "McNeel's official Rhino MCP plugin (MIT): lets Claude read and edit the open Rhino 8 document. On demand: needs Rhino 8, Node.js and the Rhino-MCP-Platform Rhino package. Run am-rhino-setup first."
+    },
+    {
+      "name": "archi-magic-revit",
+      "source": "./plugins/revit",
+      "description": "Revit skills for Claude Code. Look up the Revit API in the version-exact docs shipped with each installed Revit year. Needs archi-magic-core."
     }
   ]
 }

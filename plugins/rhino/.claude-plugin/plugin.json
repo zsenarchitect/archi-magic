@@ -1,0 +1,10 @@
+{
+  "name": "archi-magic-rhino",
+  "description": "Rhino skills for Claude Code. Layer cleanup for Rhino 8 and 9 documents through rhino-mcp. Needs archi-magic-core.",
+  "author": {
+    "name": "zsenarchitect"
+  },
+  "dependencies": [
+    "archi-magic-core"
+  ]
+}

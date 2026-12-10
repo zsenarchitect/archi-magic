@@ -28,5 +28,5 @@ Not verified: whether the color shift comes from the dark theme alone, or also f
 
 ## What archi-magic changed instead (docs only)
 
-- `skills/am-revit-api-docs/SKILL.md`: a new "MCP output traps" section. It says a capture follows the UI theme (read RGB from the model, not from a capture) and a script sees the Revit process `%TEMP%` (return file paths in the result).
+- `plugins/revit/skills/am-revit-api-docs/references/mcp-output-traps.md`: a new "MCP output traps" section. It says a capture follows the UI theme (read RGB from the model, not from a capture) and a script sees the Revit process `%TEMP%` (return file paths in the result).
 - `skills/am-safe-change/recipes/material-colors.md`: the same capture warning in Step 8 (verify), so color checks compare model RGB values, not capture pixels.
