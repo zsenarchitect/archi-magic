@@ -15,7 +15,8 @@
     - more than one hooks.json (root or plugins/*) runs the rules hook (it must appear once per session)
     - a skill file names a skill with the old namespace "archi-magic:am-" (it breaks when a skill moves plugin)
     - a plugins/*/.claude-plugin/plugin.json "name" differs from its marketplace.json entry name
-    - plugins/*/skills exists and a root skills/ folder still exists (the meta plugin must ship no skills)
+    - a skill folder exists in both skills/ and plugins/*/skills/ (a skill must live in one place only)
+    - a moved skill (plugins/*/skills/) has a SKILL.md longer than 300 lines without the house rules
     - a shared-file copy (scripts/lib/shared-files.ps1) differs from its source
     - a Rhino skill script does not print its result as one RESULT_PREFIX ("AM_RESULT ") line
     - a skill script calls open() outside a "with" statement
@@ -72,8 +73,17 @@ $splitSkillRoots = @(Get-ChildItem (Join-Path $Root 'plugins\*\skills') -Directo
 $dirs = @(@(Get-ChildItem $rootSkills -Directory -ErrorAction SilentlyContinue) +
           @($splitSkillRoots | ForEach-Object { Get-ChildItem $_.FullName -Directory }) | Sort-Object Name)
 if ($dirs.Count -eq 0) { Write-Host 'FAIL: no skill folders found under skills/ or plugins/*/skills/'; exit 1 }
-if ($splitSkillRoots.Count -gt 0 -and (Test-Path -LiteralPath $rootSkills)) {
-    $problems.Add('plugins/*/skills exists, so the root skills/ folder must be gone (the meta plugin at ./ must ship no skills)')
+# Transition layout: a skill may live in skills/ or in plugins/*/skills/, but in only
+# one place. The full split (PR 2) removes the root skills/ folder. Until then, a skill
+# in both places is a duplicate and fails. A pilot (one skill moved, the rest flat)
+# stays green.
+$seenSkills = @{}
+foreach ($d in $dirs) {
+    if ($seenSkills.ContainsKey($d.Name)) {
+        $problems.Add("$($d.Name) : skill exists in two places (skills/ and plugins/*/skills/); keep it in one place only")
+    } else {
+        $seenSkills[$d.Name] = $true
+    }
 }
 $triggerOwners = @{}
 
@@ -101,6 +111,21 @@ foreach ($d in $dirs) {
     if (-not $readme.Contains("``$n``")) { $problems.Add("$n : README.md skills table does not mention ``$n``") }
     if (-not ($text -replace "`r`n", "`n").TrimEnd().EndsWith($houseRules)) {
         $problems.Add("$n : house rules differ from HOUSE-RULES.md (run scripts/sync-house-rules.ps1)")
+    }
+    # Size cap: a moved skill (plugins/*/skills/) must fit in 300 lines without the
+    # house rules. The count excludes the 45-line house-rules tail, which no skill can
+    # split. Flat skills (skills/) have no cap yet: 5 of them are over the cap today,
+    # and they get their split pass when they move. The cap bites at move time, one
+    # skill at a time.
+    $isSplitSkill = $false
+    foreach ($sr in $splitSkillRoots) {
+        if ($d.FullName.StartsWith($sr.FullName, [StringComparison]::OrdinalIgnoreCase)) { $isSplitSkill = $true }
+    }
+    if ($isSplitSkill) {
+        $bodyLines = @(($text -replace "`r`n", "`n").TrimEnd() -split "`n").Count - 45
+        if ($bodyLines -gt 300) {
+            $problems.Add("$n : SKILL.md has $bodyLines lines without house rules; max is 300 (move detail to references/)")
+        }
     }
     # The old namespaced form breaks when a skill moves to another plugin; use the bare skill name.
     # Sensitivity check: archi-magic is public; never commit client or office identifiers.

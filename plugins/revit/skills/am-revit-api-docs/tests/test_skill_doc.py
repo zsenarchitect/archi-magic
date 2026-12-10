@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Checks for the code snippets and error rows in SKILL.md (issues #251, #255, #259).
+"""Checks for the code snippets and error rows in SKILL.md and references/*.md (issues #251, #255, #259).
 
-The snippets run inside Revit, so these tests use small fake objects in place
-of the Revit API. They check the Python logic only, not the Revit behavior.
+The skill doc spans the main file and the references/ files it points at, so
+these tests read all of them as one text. The snippets run inside Revit, so
+these tests use small fake objects in place of the Revit API. They check the
+Python logic only, not the Revit behavior.
 """
 
+import glob
 import io
 import os
 import re
@@ -15,11 +18,16 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL_MD = os.path.join(HERE, "..", "SKILL.md")
+REFERENCES_MD = sorted(glob.glob(os.path.join(HERE, "..", "references", "*.md")))
 
 
 def _skill_text():
-    with io.open(SKILL_MD, encoding="utf-8") as f:
-        return f.read()
+    parts = [SKILL_MD] + REFERENCES_MD
+    text = ""
+    for path in parts:
+        with io.open(path, encoding="utf-8") as f:
+            text += f.read() + "\n"
+    return text
 
 
 def _python_blocks():
@@ -273,7 +281,7 @@ def test_query_budget_has_the_result_size_rule():
 
 # --- ElementId helper: the same text in the session rules and in SKILL.md ---------
 
-RULES_MD = os.path.join(HERE, "..", "..", "..", "hooks", "session-rules.md")
+RULES_MD = os.path.join(HERE, "..", "..", "..", "..", "..", "hooks", "session-rules.md")
 HELPER_START = "import System"
 
 

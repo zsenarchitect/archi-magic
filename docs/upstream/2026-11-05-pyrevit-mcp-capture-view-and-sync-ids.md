@@ -16,6 +16,6 @@ Two pyRevit MCP behaviors gave misleading signals during a workshared Revit 2026
 
 ## What archi-magic changed
 
-- `skills/am-revit-api-docs/scripts/mcp_guards.py`: `validate_capture_view()` and `reconcile_post_sync_elements()`.
+- `plugins/revit/skills/am-revit-api-docs/scripts/mcp_guards.py`: `validate_capture_view()` and `reconcile_post_sync_elements()`.
 - `skills/am-safe-change/scripts/read_ownership.py` and `lib/ownership.py`: `unique_ids` and `guids` fallback lookup and `id_changed` reporting.
-- `skills/am-revit-api-docs/SKILL.md`: documented both traps under "MCP output traps".
+- `plugins/revit/skills/am-revit-api-docs/references/mcp-output-traps.md`: documented both traps under "MCP output traps".

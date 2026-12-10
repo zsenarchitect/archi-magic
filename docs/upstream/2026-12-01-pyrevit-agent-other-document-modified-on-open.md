@@ -60,4 +60,4 @@ finally:
 
 ## What archi-magic changed instead (docs only)
 
-- `skills/am-revit-api-docs/SKILL.md`, section "Read another model: add-ins change it on open": the three checks that make such a read valid, what to tell the user, and the detached open with `Close(False)` (PR #283).
+- `plugins/revit/skills/am-revit-api-docs/references/read-another-model.md`, section "Read another model: add-ins change it on open": the three checks that make such a read valid, what to tell the user, and the detached open with `Close(False)` (PR #283).

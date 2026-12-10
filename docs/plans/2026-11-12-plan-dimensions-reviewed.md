@@ -1,6 +1,6 @@
 # Reviewed plan dimensions for grids, walls, and openings (#146)
 
-[Issue #146](https://github.com/zsenarchitect/archi-magic/issues/146) requests overall and grid dimension strings in plan views, opening dimensions on chosen walls, and a report of unresolved references. The pinned baseline is `0c523067c4313bd9e8c3898be4ffd32d874463d7`. Use the [safe-change workflow](../../skills/am-safe-change/SKILL.md) for context, ownership, approval, and readback. The [Revit API notes](../../skills/am-revit-api-docs/SKILL.md) identify the native dimension type overload.
+[Issue #146](https://github.com/zsenarchitect/archi-magic/issues/146) requests overall and grid dimension strings in plan views, opening dimensions on chosen walls, and a report of unresolved references. The pinned baseline is `0c523067c4313bd9e8c3898be4ffd32d874463d7`. Use the [safe-change workflow](../../skills/am-safe-change/SKILL.md) for context, ownership, approval, and readback. The [Revit API notes](../../plugins/revit/skills/am-revit-api-docs/SKILL.md) identify the native dimension type overload.
 
 ## Read and compute the preview
 

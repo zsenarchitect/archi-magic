@@ -58,6 +58,14 @@ function Add-MarketEntry([string]$root, [string]$name, [string]$source) {
     $m.plugins = @($m.plugins) + @([pscustomobject]@{ name = $name; source = $source; description = 'test' })
     Set-Text $p ($m | ConvertTo-Json -Depth 10)
 }
+function Add-LinesBeforeHouseRules([string]$path, [int]$count) {
+    $lines = [IO.File]::ReadAllLines($path)
+    $idx = 0
+    foreach ($l in $lines) { if ($l.StartsWith('## House rules')) { break }; $idx++ }
+    if ($idx -ge $lines.Count) { throw "no house rules marker in $path" }
+    $pad = @('Filler line for the size cap test.') * $count
+    Set-Text $path ((@($lines[0..($idx - 1)]) + $pad + @($lines[$idx..($lines.Count - 1)])) -join "`r`n")
+}
 
 try {
     New-Item -ItemType Directory -Force $Base | Out-Null
@@ -89,6 +97,23 @@ try {
     $t = New-Tree 'm2'
     Remove-Item -LiteralPath (Join-Path $t 'skills\am-model-viewer\viewer\demo.json')
     Expect 'break: shared copy missing -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'demo\.json : shared-file copy is missing'
+
+    # c1. Break: a loader copy drifts from its source.
+    $t = New-Tree 'mc1'
+    Add-Content -LiteralPath (Join-Path $t 'skills\am-area-report\tests\test_script_loader.py') -Value '# drift'
+    Expect 'break: loader copy drifted -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'test_script_loader\.py : differs'
+
+    # c2. Break: the transfer_units copy is missing.
+    $t = New-Tree 'mc2'
+    Remove-Item -LiteralPath (Join-Path $t 'skills\am-rhino2revit\scripts\transfer_units.py')
+    Expect 'break: transfer_units copy missing -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'transfer_units\.py : shared-file copy is missing'
+
+    # c3. Legitimate: sync-shared-files fixes a drifted copy, then the check is green.
+    $t = New-Tree 'mc3'
+    Add-Content -LiteralPath (Join-Path $t 'skills\am-area-report\tests\test_script_loader.py') -Value '# drift'
+    $r = Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)
+    Expect 'legitimate: sync-shared-files runs green' $r $false 'updated'
+    Expect 'legitimate: check-skills green after sync' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
 
     # 3. Break: a skill names another with the old namespace.
     $t = New-Tree 'm3'
@@ -132,10 +157,55 @@ try {
     Set-Text $pj ($man | ConvertTo-Json -Depth 10)
     Expect 'break: game mod manifest declares hooks -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true "mods/am-rhino-fps : game mod plugin\.json declares 'hooks'"
 
-    # 6. Break: split skills exist while the root skills/ folder remains.
+    # 6. Break: a skill exists in two places (root skills/ and plugins/*/skills/).
     $t = New-Tree 'm6'
     Copy-Item (Join-Path $t 'skills\am-grilling') (Join-Path $t 'plugins\core\skills\am-grilling') -Recurse
-    Expect 'break: root skills/ left after split -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'the root skills/ folder must be gone'
+    Expect 'break: skill in two places -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'skill exists in two places'
+
+    # 6b. Break: one skill in two split plugins.
+    $t = New-Tree 'm6b'
+    New-Item -ItemType Directory -Force (Join-Path $t 'plugins\core\skills') | Out-Null
+    New-Item -ItemType Directory -Force (Join-Path $t 'plugins\rhino\skills') | Out-Null
+    Move-Item (Join-Path $t 'skills\am-grilling') (Join-Path $t 'plugins\core\skills\am-grilling')
+    Copy-Item (Join-Path $t 'plugins\core\skills\am-grilling') (Join-Path $t 'plugins\rhino\skills\am-grilling') -Recurse
+    Expect 'break: skill in two plugins -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'skill exists in two places'
+
+    # 6c. Legitimate: a pilot moves one skill to a split plugin; the rest stay flat.
+    $t = New-Tree 'm6c'
+    New-Item -ItemType Directory -Force (Join-Path $t 'plugins\rhino\skills') | Out-Null
+    Move-Item (Join-Path $t 'skills\am-grilling') (Join-Path $t 'plugins\rhino\skills\am-grilling')
+    Set-Text (Join-Path $t 'plugins\rhino\.claude-plugin\plugin.json') '{ "name": "archi-magic-rhino" }'
+    Add-MarketEntry $t 'archi-magic-rhino' './plugins/rhino'
+    # The tree already holds both pilots (rhino + revit), so moving a skill into the
+    # existing rhino plugin adds no new split manifest.
+    Expect 'legitimate: one skill moved to a plugin -> green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false ('(?s)Checked split plugin manifests: {0}; .*PASS' -f $n.Plugins)
+
+    # b1. Break: a moved skill over 300 lines without house rules. am-grilling is 80 lines
+    # (35 without the tail), so 266 filler lines before the house rules make 301.
+    $t = New-Tree 'mb1'
+    New-Item -ItemType Directory -Force (Join-Path $t 'plugins\rhino\skills') | Out-Null
+    Move-Item (Join-Path $t 'skills\am-grilling') (Join-Path $t 'plugins\rhino\skills\am-grilling')
+    Add-LinesBeforeHouseRules (Join-Path $t 'plugins\rhino\skills\am-grilling\SKILL.md') 266
+    Expect 'break: moved skill over 300 lines -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'lines without house rules; max is 300'
+
+    # b2/b3. Legitimate then break: a moved skill at exactly 300 lines stays green; one more
+    # line turns it red. am-rhino-layer-cleanup is 86 lines (41 without the tail).
+    $t = New-Tree 'mb2'
+    New-Item -ItemType Directory -Force (Join-Path $t 'plugins\rhino\skills') | Out-Null
+    # The pilot may already have moved the skill: move it only when it is still flat.
+    $flatMb2 = Join-Path $t 'skills\am-rhino-layer-cleanup'
+    if (Test-Path -LiteralPath $flatMb2) {
+        Move-Item $flatMb2 (Join-Path $t 'plugins\rhino\skills\am-rhino-layer-cleanup')
+    }
+    $md = Join-Path $t 'plugins\rhino\skills\am-rhino-layer-cleanup\SKILL.md'
+    Add-LinesBeforeHouseRules $md 259
+    Expect 'legitimate: moved skill at 300 lines -> green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+    Add-LinesBeforeHouseRules $md 1
+    Expect 'break: moved skill at 301 lines -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'lines without house rules; max is 300'
+
+    # b4. Legitimate: the control tree stays green even though 4 flat skills are over 300 lines.
+    $t = New-Tree 'mb4'
+    Expect 'legitimate: flat skills over 300 lines -> green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
 
     # 7. Break: a split plugin pins a version.
     $t = New-Tree 'm7'
@@ -143,9 +213,19 @@ try {
     Expect 'break: split manifest pins version -> red' (Invoke-Check 'check-version-bump.ps1' $t) $true 'pins "version"'
 
     # 8. Break: sync-house-rules finds no SKILL.md (a wrong layout must not pass silently).
+    # The tree already holds a split skill (pilot 2), so skills/ alone is not all of them:
+    # remove plugins/ too, or the check still finds one SKILL.md and stays green.
     $t = New-Tree 'm8'
     Remove-Item -Recurse -Force (Join-Path $t 'skills')
+    # A pilot may already have moved a skill to plugins/: remove that too, so this
+    # case still has zero SKILL.md files, which is its premise.
+    Remove-Item -Recurse -Force (Join-Path $t 'plugins') -ErrorAction SilentlyContinue
     Expect 'break: sync-house-rules zero matches -> red' (Invoke-Check 'sync-house-rules.ps1' $t) $true 'no SKILL.md found'
+
+    # 8a. Legitimate: with skills/ gone, sync-house-rules still updates the split skill.
+    $t = New-Tree 'm8a'
+    Remove-Item -Recurse -Force (Join-Path $t 'skills')
+    Expect 'legitimate: sync-house-rules updates plugins skill -> green' (Invoke-Check 'sync-house-rules.ps1' $t) $false 'unchanged am-revit-api-docs'
 
     # 8b. Break: a Rhino script prints bare JSON (Rhino noise lines make it unparseable).
     $t = New-Tree 'm8b'
@@ -193,7 +273,12 @@ try {
     Set-Text $terms "# comment`r`nq*`r`n"
     Expect 'break: deny list line matches empty text -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t, '-PrivateTerms', $terms)) $true 'deny list line 2 matches empty text'
 
-    # 9. Legitimate: a full simulated split stays green for every check.
+    # 9. Legitimate: a simulated split stays green for every check. Every skill moves
+    # except the 4 over the 300-line cap (am-model-health, am-safe-change,
+    # am-issue-board, am-markup-intake): they stay flat in skills/ and get their split
+    # pass when they move. am-revit-api-docs already moved (pilot 2). A full split of
+    # the current tree cannot be green until then, so the mixed layout is the split
+    # this test can prove.
     $t = New-Tree 'split'
     $groups = @{
         core  = @('am-welcome', 'am-grilling', 'am-grill-me')
@@ -201,12 +286,13 @@ try {
     }
     $all = @(Get-ChildItem (Join-Path $t 'skills') -Directory | ForEach-Object Name)
     $groups.revit = @($all | Where-Object { $groups.core -notcontains $_ -and $groups.rhino -notcontains $_ })
+    $overCap = @('am-model-health', 'am-safe-change', 'am-issue-board', 'am-markup-intake')
+    $groups.revit = @($groups.revit | Where-Object { $overCap -notcontains $_ })
     foreach ($g in $groups.Keys) {
         New-Item -ItemType Directory -Force (Join-Path $t "plugins\$g\skills") | Out-Null
         foreach ($s in $groups[$g]) { Move-Item (Join-Path $t "skills\$s") (Join-Path $t "plugins\$g\skills\$s") }
     }
     New-Item -ItemType Directory -Force (Join-Path $t 'plugins\core') | Out-Null
-    Remove-Item -Recurse -Force (Join-Path $t 'skills')
     Move-Item (Join-Path $t 'hooks') (Join-Path $t 'plugins\core\hooks')
     foreach ($g in 'core', 'revit', 'rhino') {
         Set-Text (Join-Path $t "plugins\$g\.claude-plugin\plugin.json") ('{ "name": "archi-magic-' + $g + '" }')

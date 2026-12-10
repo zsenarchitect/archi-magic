@@ -109,7 +109,7 @@ Write every issue, comment and draft in English, also when the user's language s
 7. **Check for duplicates.** Do this for each theme, before you write any draft.
    - Search three times: the exact `signature` text without names, two or three plain keywords, and the skill name. Use `gh issue list --repo zsenarchitect/archi-magic --state all --search "<text>" --json number,title,state --limit 10`.
    - Open each close match with `gh issue view <n> --repo zsenarchitect/archi-magic --comments` and read the body and the comments. A title match is not enough.
-   - Also read the "Most frequent script failures" table in `skills/am-revit-api-docs/SKILL.md`. If the failure is already there, the fix exists. The gap is that the session did not read it. Put that in the issue.
+   - Also read the "Most frequent script failures" table in `plugins/revit/skills/am-revit-api-docs/SKILL.md`. If the failure is already there, the fix exists. The gap is that the session did not read it. Put that in the issue.
    - Decide for each theme:
      - **Same problem, open issue:** plan a comment with only the new facts (a new error form, a new Revit year, another repeat, a better fix). Do not repeat what the issue says.
      - **Same problem, closed issue:** first check that the plugin is current (the session-start note says when it is out of date). If it is current, the fix did not work. Comment on the closed issue and say "seen again after the fix".

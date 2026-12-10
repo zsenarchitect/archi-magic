@@ -2,7 +2,9 @@
 """Units and target-file helpers for moving geometry between Revit and Rhino.
 
 Two copies: the source is skills/am-revit2rhino/scripts/transfer_units.py. The copy in
-skills/am-rhino2revit/scripts/ must stay byte-identical (a test in each skill checks it). Edit both.
+skills/am-rhino2revit/scripts/ must stay byte-identical. Edit the source, then run
+scripts/sync-shared-files.ps1. A test in each skill and scripts/check-skills.ps1 check
+that the two files match.
 
 The rules (am-rhino-setup, references/rhino-gotchas.md, "Units between Revit and Rhino"):
   - Hold the source units. Revit geometry is in decimal feet (Revit internal units).
