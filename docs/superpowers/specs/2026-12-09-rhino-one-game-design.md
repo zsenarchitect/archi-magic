@@ -75,13 +75,16 @@ Budget comes from city taxes and from scrapped monsters.
 - Endless; lose only when the city is destroyed.
 - The player and the monsters both damage the city.
 - A beaten monster: either outcome is acceptable (see goal 6).
+- **One continuous 3D world.** All three scales show the same world: the same streets, the same building boxes, the same monsters at the same positions. When the player leaves the car at block X, the player stands in that street. Build one shared world model, one collision set and one monster simulation, used by all three scales. Ground scale does not load a separate arena; Atrium Sweep's hand-made ASCII level is not used.
+- **Chase and fight flow.** In street scale, the player catches a fleeing monster and rams it a few times. That forces it to stop (cornered). The game then switches to ground scale automatically, and the player defeats the monster on foot. A monster cannot be defeated in street scale. Monsters the player is not dealing with keep roaming and damaging the city while the player is in any scale. Monster states: roaming, attacking a building, fleeing, cornered, fighting, beaten.
+- **Rollout.** Finish the full spec first, then build the whole game: all three scales in one release. The release that adds Setback also deletes the three old mods. No staged release.
 
 ## My calls (the user can change these)
 
 - **Name**: *Setback*. It is an architecture term (the step-back of a tall building) and also what the player suffers. Mod folder `mods/am-rhino-setback`, slash command `/am-rhino-setback`.
 - **Reuse**: start from the existing code, not from zero.
   - City growth and the plan view come from Plot Twist (`City`, the grid and the zoning logic), changed from player-placed zones to automatic growth.
-  - Ground scale comes from Atrium Sweep (ray hits, movement, bots, view save and restore). The bots become monsters, and the level comes from the block the player entered.
+  - Ground scale comes from Atrium Sweep (ray hits, circle-versus-box movement, bot steering, view save and restore). The bots become monsters. The collision boxes are the city's own building boxes, not a separate level.
   - Monster species, wireframe drawing and the type chart come from Buildlings (`creature_wire`, `multiplier`, the species list). The turn-based battle is replaced by real-time combat; recruiting replaces "commissioning".
   - Street scale (driving and chase) is new: a chase camera behind a simple car on the city's street grid, with arcade physics and collisions against the building boxes.
 - **Switch keys**: `1` plan, `2` street, `3` ground, plus the "Respond" action in plan scale. Switching keeps the simulation clock running.
@@ -101,4 +104,4 @@ Budget comes from city taxes and from scrapped monsters.
 - Tuning numbers: growth rate, wave size, damage values and costs.
 - Exact HUD layout, inside the narrow-viewport constraint.
 - The car model and handling, inside "simple and arcade".
-- How to roll out the deletion of the three old mods (one PR or two), provided `check-skills.ps1` and `scripts/tests/test-checks.ps1` stay green. Note that `test-checks.ps1` derives the mod and game counts since #366, so deleting mods must not need a count edit there.
+- How to split the one release into PRs (for example the game, then the deletion right after it), provided `check-skills.ps1` and `scripts/tests/test-checks.ps1` stay green. Note that `test-checks.ps1` derives the mod and game counts since #366, so deleting mods must not need a count edit there.
