@@ -1,0 +1,7 @@
+{
+  "name": "am-rhino-setback",
+  "description": "archi-magic mod: Setback, an original game in the Rhino 8 viewport: one city at three scales (plan, street, ground), monsters, and a city that grows by itself (Python 3 scripts, display conduit, no document changes). /am-rhino-setback tells you how to start it.",
+  "author": {
+    "name": "zsenarchitect"
+  }
+}

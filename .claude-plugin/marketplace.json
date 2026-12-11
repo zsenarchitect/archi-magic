@@ -65,6 +65,11 @@
       "description": "Mod: Plot Twist, a small original zoning game in the Rhino 8 viewport (streets, zones, setbacks, FAR; one Python 3 script, display conduit, no document changes). /am-rhino-city tells you how to start it. Needs Rhino 8."
     },
     {
+      "name": "am-rhino-setback",
+      "source": "./mods/am-rhino-setback",
+      "description": "Mod: Setback, an original game in the Rhino 8 viewport: one city at three scales (plan, street, ground), monsters, and a city that grows by itself (Python 3 scripts, display conduit, no document changes). /am-rhino-setback tells you how to start it. Needs Rhino 8."
+    },
+    {
       "name": "rhino-mcp",
       "source": {
         "source": "git-subdir",
