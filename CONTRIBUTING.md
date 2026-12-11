@@ -31,7 +31,7 @@ These are the checks CI runs (see `.github/workflows/check-skills.yml`). Run the
 | Theme logic | `node design/tests/theme.test.js` | a change to `design/` |
 | 3D viewer (camera, gumball, walk, pet) | in `skills/am-model-viewer`: `npm ci`, then `npm test`, then `npm run mutate` | a change to the viewer core or template |
 | Viewer in a real browser | open a built page and run `skills/am-model-viewer/tests/browser-check.js` in the page | a change to the viewer page |
-| Python skill tests | `python3 -m pytest -q tests` in each `skills/*/tests` that has `test_*.py`. On Windows: `scripts\run-python-tests.ps1` (see below) | a change to those skills |
+| Python tests | `python3 -m pytest -q tests` in each `skills/*/tests` and `mods/*/tests` that has `test_*.py`. On Windows: `scripts\run-python-tests.ps1` (see below) | a change to those skills or mods |
 | Hooks and doctor | `.\hooks\tests\*.ps1`, `.\skills\am-doctor\tests\*.ps1` | a change to hooks or `am-doctor` |
 | Every `.ps1` parses under Windows PowerShell 5.1 | CI runs it | scripts must be ASCII-only and 5.1-compatible |
 
@@ -49,7 +49,7 @@ If you cannot run one of them, do not skip it silently. Write it under "Not veri
   py -3 -m pip install --user -r requirements-dev.txt
   ```
   pip can warn that its Scripts folder is not on PATH. That is fine: always run `py -3 -m pytest`, not `pytest`.
-- **Run the tests as CI does** with the local runner. It finds `py -3`, `python` or `python3`, skips the Store alias and the pyRevit CPython, and runs pytest in each `skills/*/tests` folder:
+- **Run the tests as CI does** with the local runner. It finds `py -3`, `python` or `python3`, skips the Store alias and the pyRevit CPython, and runs pytest in each `skills/*/tests` and `mods/*/tests` folder:
   ```
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-python-tests.ps1
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-python-tests.ps1 -Skill am-doctor,am-markup-intake

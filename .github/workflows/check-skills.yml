@@ -23,11 +23,11 @@ jobs:
         run: |
           npm test --prefix skills/am-model-viewer
           npm run mutate --prefix skills/am-model-viewer
-      - name: Python skill tests (offline, every skills/*/tests with test_*.py)
+      - name: Python tests (offline, every skills/*/tests and mods/*/tests with test_*.py)
         run: |
           python3 -m pip install --quiet pytest pypdf ezdxf==1.4.5 -r skills/am-markup-intake/requirements-documents.txt -r skills/am-model-viewer/requirements-workspace.txt
           n=0
-          for d in skills/*/tests; do
+          for d in skills/*/tests mods/*/tests; do
             ls "$d"/test_*.py >/dev/null 2>&1 || continue
             n=$((n+1))
             echo "== $d"
@@ -119,6 +119,10 @@ jobs:
         run: |
           .\scripts\tests\test-checks.ps1
           exit $LASTEXITCODE
+      - name: Python test runner covers mods (mod folder runs, failing mod test is red)
+        run: |
+          .\scripts\tests\test-run-python-tests.ps1
+          exit $LASTEXITCODE
       - name: am-welcome list-skills (fixture installed_plugins.json)
         run: |
           .\skills\am-welcome\tests\test-list-skills.ps1
@@ -152,9 +156,9 @@ jobs:
         run: |
           python -m pip install --quiet -r requirements-dev.txt
           exit $LASTEXITCODE
-      - name: Python skill tests on Windows (scripts/run-python-tests.ps1)
+      - name: Python tests of skills and mods on Windows (scripts/run-python-tests.ps1)
         run: |
           .\scripts\run-python-tests.ps1 -Python (Get-Command python).Source
           $rc = $LASTEXITCODE
-          if ($rc -ne 0) { "::error title=Windows Python tests::Some Python skill tests fail on Windows (exit $rc). See the log of the windows-pytest job." }
+          if ($rc -ne 0) { "::error title=Windows Python tests::Some Python tests of skills or mods fail on Windows (exit $rc). See the log of the windows-pytest job." }
           exit $rc
