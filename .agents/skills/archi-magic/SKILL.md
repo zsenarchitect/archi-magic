@@ -31,6 +31,7 @@ If pyrevit MCP tools are absent, check the Codex MCP list for pyrevit and run `p
 Compare the attached clone to the running Revit year. Routes status alone proves only that the HTTP server responds.
 Distinguish a missing Codex registration from a missing version 7 runtime. Do not infer that Revit crashed.
 Skip Claude-specific registration, configuration edits, hooks and plugin commands. Do not run a combined installer that also changes Claude settings.
-For authorized Codex registration with an installed version 7 CLI, verify the executable and its mcp command first.
-Check for an existing entry before running `codex mcp add pyrevit -- "<absolute path to pyrevit.exe>" mcp`.
-Keep existing registrations unless the user requests replacement. Start a new Codex session and verify get_context before claiming model access.
+For Windows setup use scripts/setup-codex.ps1 from the repository root. Follow the installation guidance in README.md.
+Run with -CheckOnly for diagnostics. For installation explain the data notice and let the user answer the script prompt directly.
+Never supply YES on their behalf. Keep setup per user and preserve machine-wide files.
+Start a new Codex session and verify get_context before claiming model access.

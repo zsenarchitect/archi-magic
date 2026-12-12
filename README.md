@@ -9,6 +9,24 @@
 
 archi-magic gives Claude Code skills for architects who work in Revit and Rhino. You do not need to know how to code. You talk to Claude in normal words, and Claude does the technical steps.
 
+## Codex on Windows
+
+Open this repository in Codex. Ask **Set up pyRevit 7 for Codex** or run this command from the repository root in PowerShell.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-codex.ps1
+```
+
+Save and close Revit first. Review the data notice. Type YES to continue.
+Each person runs this once in their own Windows account. No administrator access is needed.
+Setup installs or updates pyRevit 7 for that account and points its Revit add-ins to that copy.
+It leaves machine-wide files and Claude settings alone. It enables approval prompts for model edits.
+A local add-in can override the version provided by IT. Check your office policy before proceeding.
+
+Open a model and start a new Codex session in this checkout. Ask **Check my Revit connection**.
+Add `-CheckOnly` to the command to inspect registration and agent settings without changing them.
+If another pyrevit entry exists, review it with `codex mcp get pyrevit`. Setup preserves conflicting entries.
+
 ## For people: start here
 
 1. Open the **Claude desktop app** and click the **Code** tab. Pick any folder when it asks (for example your Documents folder).
