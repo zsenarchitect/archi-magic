@@ -32,3 +32,9 @@ If Revit was closed or killed after a Keep, do not guess from file times. Run `s
    - `OwnedByOtherUser`: another user owns the element. Report it only. Do not ask the user to take it.
    - `DeletedInCentral` on the changed model: report it, and ask the user what they expect. A `DeletedInCentral` result from any other document has no meaning. Never report it.
 6. Never synchronize, relinquish or reload from a script. These are the user's actions.
+
+## Optional Keep alert
+
+The user can miss the Keep/Discard prompt in Revit. Offer the alert once per session, with AskUserQuestion: **Alert me when a run waits (Recommended)** / **No alert**. It is optional.
+
+Before a real `run_modify`, start `python scripts/keep_alert.py --run-dir <runs folder> --run-id <run id>` in the background. Or give `--run <run folder>`. The script plays a sound and flashes the Revit taskbar button every 60 seconds (`--interval`). It stops when `response.json` appears in the run folder, and after 1 hour (`--max-seconds`). It does not call Revit. The user can stop it at any time. It works on Windows only; elsewhere it rings the terminal bell. The tests use a fake run folder. A real wait in Revit is not tested.
