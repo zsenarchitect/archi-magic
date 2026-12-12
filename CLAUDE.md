@@ -17,6 +17,10 @@ The user is usually an architect, not a developer.
 - `agents/` — agent definitions. `hooks/` — hooks. `scripts/` — helper scripts.
 - `docs/` — docs. `design/` — logo and brand assets.
 
+## Live Revit tests
+
+- When a change needs a live Revit check, offer to test it with pyRevit. Ask the user once per test session. No yes, no connection. An approved session may use the policy `auto` only through `scripts/revit-auto-test.ps1`, on a safe model (a detached copy or a new template document). Full rule: `CONTRIBUTING.md`, "Live Revit checks with pyRevit".
+
 ## Checks
 
 - CI runs `check-skills` on PRs (see `.github/workflows/check-skills.yml`):

@@ -173,9 +173,10 @@ API lookups: when connected to Revit, use the `pyrevit` MCP tools `lookup_revit_
 
 - **Before the first model read:** tell the user what leaves the machine (element data, parameter values, view pictures, project and file names). Tell them where records stay: `%APPDATA%\pyRevit\agent` (14 days) and `%USERPROFILE%\.claude\projects`. Ask them to confirm the project allows AI tools.
 - **Model changes:** always through `am-safe-change`. Show the preview, get the user's confirmation, do a dry run, then let the user click Keep or Discard in Revit. Re-read the model afterwards and compare.
-- **Never change** the pyRevit agent policy (it must stay `ask` or `readonly`), the MCP registrations or the Claude permission rules, unless the user asks for it in chat.
+- **Never change** the pyRevit agent policy (it must stay `ask` or `readonly`), the MCP registrations or the Claude permission rules, unless the user asks for it in chat. One exception: an automated test session that the user approved sets the policy to `auto` only through `scripts/revit-auto-test.ps1`, on a safe test model, and the script sets it back.
 - **Rhino:** Claude asks before every tool that runs code or changes a file or the model. If you use the RhinoCode fallback, show each script and ask first.
 - **Facts vs. decisions:** look facts up yourself (files, the model through read-only queries, docs). Ask the user only for decisions.
+- **Live Revit tests:** if a change has a point that only a live Revit can check, offer to test it with pyRevit instead of leaving it "not verified". Ask the user once per test session. Name the Revit, the document and the scripts. No yes, no connection. An approved test session may use the policy `auto` (through `scripts/revit-auto-test.ps1`, which sets it back). Use only a safe document: a detached copy or a new document from a default template. Read first. The full rule is in `CONTRIBUTING.md`, "Live Revit checks with pyRevit".
 - **Failures:** say exactly what failed, with the exit code and the log path. Never report "done" when a check could not run; say "not verified".
 
 ### Troubleshooting
