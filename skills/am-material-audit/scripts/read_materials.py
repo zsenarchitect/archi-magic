@@ -29,7 +29,7 @@ not in a parameter. Not verified in Revit. It does NOT scan the full model.
 
 # Change this when the script changes. The result returns it as `scriptVersion`, so a run of an
 # old or retyped copy shows a different value than the file.
-SCRIPT_VERSION = "2026-12-11"
+SCRIPT_VERSION = "2026-12-12"
 import datetime
 import sys
 
@@ -220,14 +220,49 @@ def structure_material_ids():
     return ids, counts
 
 
+def material_spec_types():
+    """(new, old): the Material data type for each API generation, None when this Revit build lacks it.
+
+    new = DB.SpecTypeId.Reference.Material (a ForgeTypeId, Revit 2022 and later).
+    old = DB.ParameterType.Material (an enum, removed in Revit 2023).
+    """
+    new = None
+    old = None
+    try:
+        new = DB.SpecTypeId.Reference.Material
+    except AttributeError:
+        pass
+    try:
+        old = DB.ParameterType.Material
+    except AttributeError:
+        pass
+    return new, old
+
+
+def is_material_parameter(definition, new_spec, old_spec):
+    """True or False when the parameter data type is read, None when this Revit build cannot tell.
+
+    GetDataType() and SpecTypeId first. ParameterType only on a build without GetDataType.
+    """
+    getter = getattr(definition, "GetDataType", None)
+    if getter is not None and new_spec is not None:
+        return getter() == new_spec
+    if old_spec is not None and hasattr(definition, "ParameterType"):
+        return definition.ParameterType == old_spec
+    return None
+
+
 def family_material_ids():
     """Material ids in material parameters of family types (FamilySymbol).
 
-    Returns (ids, symbol_count). A family type parameter of type Material
-    holds the material the family uses for that part.
+    Returns (ids, symbol_count, unreadable). A family type parameter of type Material
+    holds the material the family uses for that part. `unreadable` counts the parameters
+    whose data type this Revit build could not read (neither API worked); they add nothing.
     """
     ids = set()
     n = 0
+    unreadable = 0
+    new_spec, old_spec = material_spec_types()
     for sym in DB.FilteredElementCollector(doc).OfClass(DB.FamilySymbol).WhereElementIsElementType():  # noqa: F821
         n += 1
         try:
@@ -238,7 +273,11 @@ def family_material_ids():
             try:
                 if p.Definition is None:
                     continue
-                if p.Definition.ParameterType != DB.ParameterType.Material:
+                kind = is_material_parameter(p.Definition, new_spec, old_spec)
+                if kind is None:
+                    unreadable += 1
+                    continue
+                if not kind:
                     continue
                 if not p.HasValue:
                     continue
@@ -247,7 +286,7 @@ def family_material_ids():
                 continue
             if mid is not None and eid(mid) > 0:
                 ids.add(eid(mid))
-    return ids, n
+    return ids, n, unreadable
 
 
 def segment_material_ids(segments):
@@ -318,10 +357,12 @@ elif not PREFIX:
 else:
     materials = collect_materials(PREFIX)
     used_type, checked = structure_material_ids()
-    used_family, symbol_count = family_material_ids()
+    used_family, symbol_count, family_unreadable = family_material_ids()
     checked["family_symbols"] = symbol_count
     used_segment, segment_counts, segment_skipped = read_segment_materials()
     not_checked = list(NOT_CHECKED)
+    if family_unreadable:
+        not_checked.append("family Material parameters: %d parameters could not be read (neither GetDataType nor ParameterType worked in this Revit build)" % family_unreadable)
     for name in segment_skipped:
         not_checked.append("segment class %s could not be loaded in this Revit session (not read)" % name)
     result = {

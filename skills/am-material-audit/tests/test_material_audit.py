@@ -290,3 +290,128 @@ if __name__ == "__main__":
             print("FAIL %s: %s" % (n, e))
     print("%d passed, %d failed" % (len(names) - failed, failed))
     sys.exit(1 if failed else 0)
+
+
+def _family_functions(fake_db, fake_doc, symbols):
+    """Load the family Material parameter functions from the real read script with a fake DB."""
+    import ast
+    path = os.path.join(os.path.dirname(__file__), "..", "scripts", "read_materials.py")
+    with open(path) as f:
+        tree = ast.parse(f.read())
+    wanted = ("eid", "material_spec_types", "is_material_parameter", "family_material_ids")
+    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in wanted]
+    namespace = {"DB": fake_db, "doc": fake_doc}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), path, "exec"), namespace)
+    return namespace
+
+
+class FakeCollector(object):
+    def __init__(self, symbols):
+        self._s = symbols
+
+    def __call__(self, document):
+        return self
+
+    def OfClass(self, cls):
+        return self
+
+    def WhereElementIsElementType(self):
+        return list(self._s)
+
+
+class FakeSymbol(object):
+    def __init__(self, params):
+        self.Parameters = params
+
+
+class FakeParam(object):
+    def __init__(self, definition, value):
+        self.Definition = definition
+        self._v = value
+        self.HasValue = value is not None
+
+    def AsElementId(self):
+        return FakeId(self._v)
+
+
+class NewDefinition(object):
+    """Revit 2023 and later: GetDataType(), no ParameterType."""
+    def __init__(self, spec):
+        self._spec = spec
+
+    def GetDataType(self):
+        return self._spec
+
+
+class OldDefinition(object):
+    """Revit before 2022: ParameterType, no GetDataType."""
+    def __init__(self, ptype):
+        self.ParameterType = ptype
+
+
+class BareDefinition(object):
+    """Neither API."""
+
+
+def _fake_db(new=True, old=False, symbols=()):
+    class Reference(object):
+        Material = "spec:material"
+
+    class SpecTypeId(object):
+        pass
+    SpecTypeId.Reference = Reference
+
+    class ParameterType(object):
+        Material = "ptype:material"
+
+    class FamilySymbol(object):
+        pass
+
+    class DB(object):
+        pass
+    DB.FamilySymbol = FamilySymbol
+    DB.FilteredElementCollector = FakeCollector(symbols)
+    if new:
+        DB.SpecTypeId = SpecTypeId
+    if old:
+        DB.ParameterType = ParameterType
+    return DB
+
+
+def test_family_material_ids_new_api_gettype():
+    symbols = [FakeSymbol([FakeParam(NewDefinition("spec:material"), 5),
+                           FakeParam(NewDefinition("spec:length"), 6),
+                           FakeParam(NewDefinition("spec:material"), None),
+                           FakeParam(NewDefinition("spec:material"), -1)])]
+    ns = _family_functions(_fake_db(new=True, old=False, symbols=symbols), object(), symbols)
+    assert ns["family_material_ids"]() == (set([5]), 1, 0)
+
+
+def test_family_material_ids_old_api_parametertype():
+    symbols = [FakeSymbol([FakeParam(OldDefinition("ptype:material"), 7),
+                           FakeParam(OldDefinition("ptype:length"), 8)])]
+    ns = _family_functions(_fake_db(new=False, old=True, symbols=symbols), object(), symbols)
+    assert ns["family_material_ids"]() == (set([7]), 1, 0)
+
+
+def test_family_material_ids_new_api_preferred_when_both_exist():
+    symbols = [FakeSymbol([FakeParam(NewDefinition("spec:material"), 9)])]
+    ns = _family_functions(_fake_db(new=True, old=True, symbols=symbols), object(), symbols)
+    assert ns["family_material_ids"]() == (set([9]), 1, 0)
+
+
+def test_family_material_ids_reports_unreadable_parameters():
+    symbols = [FakeSymbol([FakeParam(BareDefinition(), 4),
+                           FakeParam(NewDefinition("spec:material"), 5)])]
+    ns = _family_functions(_fake_db(new=False, old=False, symbols=symbols), object(), symbols)
+    ids, n, unreadable = ns["family_material_ids"]()
+    assert ids == set()
+    assert n == 1
+    assert unreadable == 2
+
+
+def test_script_reports_unreadable_parameters_in_not_checked():
+    path = os.path.join(os.path.dirname(__file__), "..", "scripts", "read_materials.py")
+    with open(path) as f:
+        text = f.read()
+    assert "family_unreadable" in text and "not_checked.append" in text

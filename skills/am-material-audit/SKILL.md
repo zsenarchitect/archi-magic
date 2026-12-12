@@ -45,11 +45,11 @@ The script does NOT scan the full model. It checks three places only, in this or
 
 1. Compound-structure layers of floor, wall, roof and ceiling types. `type_structure_checked` counts the types it looked at.
 2. Material parameters of family types (FamilySymbol parameters of type Material).
-3. Pipe segments (and duct segments, when the Revit build has that class). A segment keeps its material in `Segment.MaterialId`, not in a parameter, so the parameter check in place 2 cannot see it. `segments_checked` counts the segments it read. This read is not verified in Revit yet. If a segment class cannot be loaded in the Revit session, `not_checked` says so.
+3. Pipe segments (and duct segments, when the Revit build has that class). A segment keeps its material in `Segment.MaterialId`, not in a parameter, so the parameter check in place 2 cannot see it. `segments_checked` counts the segments it read. Verified in Revit 2026: the pipe segment read works. Revit 2026 has no `DuctSegment` class, so the script skips it and `not_checked` says so. If a segment class cannot be loaded in the Revit session, `not_checked` says so.
 
 A material is "unused" when it is in none of these places. The result lists what the check did NOT cover in `not_checked`: materials on model elements directly, painted faces, linked models, in-place families, appearance or material assets, and any other reference that is not a parameter (only segments are read). Say this list when you report unused materials, so the user knows the answer is scoped, not complete.
 
-Before a user deletes a material, run a dependent-elements check on each material (`GetDependentElements`). The purge recipe of `am-safe-change` has this step. A "used" result from this skill is reliable. An "unused" result is a candidate, not a proof.
+Before a user deletes a material, run a dependent-elements check on each material (`GetDependentElements`). The purge recipe of `am-safe-change` has this step. A "used" result from this skill is reliable. An "unused" result is a candidate, not a proof. `GetDependentElements` on a material does not list the wall or floor types that use it in their layers (verified in Revit 2026). It cannot prove that a material is unused.
 
 ## Step 1: Ask for the prefix (only if the user did not say)
 

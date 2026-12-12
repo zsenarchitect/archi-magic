@@ -83,7 +83,7 @@ After Keep (or after a commit under policy `auto`):
 
 1. Run `scripts/read_values_by_id.py` with `run_query` and `inputs: {"preview_path": "<preview.json>"}`. It reads every preview row and every planned deletion by element id, with the preview's columns. Save it as `reread.json`. For a recipe with its own read script and `compare` command, you can use those instead.
 2. Run: `python scripts/verify_commit.py --preview preview.json --reread reread.json --run run.json`
-   - `--run` is the saved record of the real run. Its decision must be `committed`, with no Error in `failures`.
+   - `--run` is the saved record of the real run. Its decision must be `committed`, with no Error in `failures`. The run-record reader (`read_changes`) is verified against a real run record: it reads the real `changes` block (added, modified, deleted, counts, by_category).
 3. Copy its first line into the final summary. Every final summary has one of these lines:
    - `Verified by re-read: 23 of 23 elements match the preview (by element id).`
    - `Not verified: 2 of 23 elements differ from the preview; 1 not found by id.`
@@ -104,7 +104,7 @@ When the model differs from the baseline, do not say "a teammate changed it" wit
 
 A detail item, a filled region and a text note belong to one view. A parameter read-back does not prove that the drawing changed. In a field report, `Total_Height` read back correctly after the edit, but the drawn top did not move. The drawn top followed `Door_Height`.
 
-1. Before the compute, test which parameter drives the drawn edge. Change it on one element in a dry run. Compare `get_BoundingBox(view)` before and after. Pass the view object, not `None`. Test the next parameter if the box did not move. Not verified: whether `get_BoundingBox(None)` (used by `scripts/dry_run_content.py`) returns a box for a view-specific element. Use the view form for these elements.
+1. Before the compute, test which parameter drives the drawn edge. Change it on one element in a dry run. Compare `get_BoundingBox(view)` before and after. Pass the view object, not `None`. Test the next parameter if the box did not move. Verified in Revit 2026 for a detail item in an elevation: `get_BoundingBox(view)` returns a box. `get_BoundingBox(None)` (used by `scripts/dry_run_content.py`) returns None for a view-specific element. Use the view form for these elements.
 2. In the dry run, return the drawn extent (the box top and bottom in the view) for each edited item, before and after. Compare the boxes in the preview, not only the parameter values.
 3. Height above the finish floor: use `Level.ProjectElevation`, not `Level.Elevation` (see the failures table in `am-revit-api-docs`).
 4. Read the delete list. A dry run of this kind of edit can list deleted elements that the script did not delete. Read each deleted id (read only): is it a `FamilySymbol` of the edited family, with 0 users, not in `Family.GetFamilySymbolIds()`? Pass the facts to `side_effects.label_deletes()`. It labels these ids "hidden family type variant, no users". It labels elements hosted on an edited element "hosted on an edited element". Show these two groups as expected, each with its one-line reason. Show every other deleted id as an unexplained delete, and ask the user before you apply.

@@ -73,7 +73,7 @@ Then do the checklist in [plan-graphics](../../am-safe-change/recipes/plan-graph
 
 Facts to tell the user:
 
-- A door in a curtain panel has no location point. The read uses the origin of the door instance, or the center of its bounding box, and sets `location_source`. A door that has none of these keeps `location` null and gets UNKNOWN clearance.
+- A door in a curtain panel has no location point. The read uses the origin of the door instance, or the center of its bounding box, and sets `location_source`. Verified in Revit 2026: the origin of the door instance gives the right point. The bounding box of a curtain door can be a degenerate point away from the origin, so the bounding-box fallback is weak. A door that has none of these keeps `location` null and gets UNKNOWN clearance.
 - A box that does not fit (FAIL) is not drawn unless `draw_fail_boxes` is `true`. The plan lists each one in `skipped`.
 - A route line is a chain of detail lines, not one polyline. A hop between two rooms is drawn once, also when several target rooms use it.
 - Each new element carries the text `am-access:<key>` in its Comments parameter. A second run with the same plan stops, because the keys exist in the view.

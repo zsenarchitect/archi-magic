@@ -33,7 +33,7 @@ Ask only what the request leaves open. One decision per question.
    ```
 
 3. Save the full result as `read.json`. Read the result file with a tool, not by hand.
-4. For each material in the plan, run a dependent-elements check before you show the Delete list. Use `run_query` with `Document.GetDependentElements(<material id>)` on that material. Some references are not parameters. For example, a pipe segment keeps its material in `Segment.MaterialId`. The read above does not see it. List every element the check returns. Ask a separate question for each one that is not in the plan. Do not put the material in the Delete list until the user answers. This step is not verified in Revit yet.
+4. For each material in the plan, run a dependent-elements check before you show the Delete list. Use `run_query` with `Document.GetDependentElements(<material id>)` on that material. Some references are not parameters. For example, a pipe segment keeps its material in `Segment.MaterialId`. The read above does not see it. List every element the check returns. Ask a separate question for each one that is not in the plan. Do not put the material in the Delete list until the user answers. In Revit 2026, this check does not list the wall or floor types that use the material in their layers. It lists only the material. So it cannot prove that a material is unused. Keep the layer read from `read_type_usage.py` as the main check.
 
 The read gives, for each type of the named categories, the number of placed instances and the materials of its layers. For each material it gives every type that uses it: types of Floors, Walls, Roofs and Ceilings, and loaded family types with a material parameter. It does not read instance material parameters or view filters. The dry run in step 6 covers those.
 
@@ -84,7 +84,7 @@ Run `scripts/read_type_usage.py` again with the same inputs. Check that no delet
 
 ## Not covered
 
-- Pipe and duct segments, and other references that are not parameters. The `am-material-audit` read checks pipe segments (not verified in Revit). `read_type_usage.py` does not. The dependent-elements check in step 3 is the guard.
+- Pipe and duct segments, and other references that are not parameters. The `am-material-audit` read checks pipe segments (verified in Revit 2026). `read_type_usage.py` does not. The dependent-elements check in step 3 is the guard.
 - Types of other categories (for example Stairs or Railings). Add them to `HOST` in `read_type_usage.py` after a qualification run.
 - Instance material parameters, view filters, and element-level overrides.
 - Purge of unused families, view templates, scope boxes or CAD links (the rest of #140).

@@ -59,7 +59,7 @@ exec(compile(src, p, "exec"), globals())
    - Lift rooms with the same number or name on different levels show as suggestions. The route uses them only when `auto_link_lifts` is `true` in the thresholds copy. Ask the user before you set it.
    - Add `--json` for JSON. Exit code 2 means bad input: read the message.
 5. **Report.** Show the tables from the output in chat, then add what the checks do not cover:
-   - A door in a curtain panel has no location point. The read then uses the origin of the door instance, or the center of its bounding box. `location_source` in the read shows which one. Check one such door in the model.
+   - A door in a curtain panel has no location point. The read then uses the origin of the door instance, or the center of its bounding box. `location_source` in the read shows which one. Verified in Revit 2026: the origin gives the right point. The bounding-box fallback is weak for curtain doors, because the box can be a degenerate point away from the origin. Check one such door in the model.
    - Door clear width: doors that fail, are unknown (no width in the model), or are excluded (revolving doors and turnstiles are never a route).
    - Rooms with no accessible door: `NO_DOOR` (an open space, or a missing door) and `ONLY_FAILING` (doors exist but none passes).
    - Route from the entrance: `REACHABLE` with the room path and the door marks; `BLOCKED` with the doors that fail on the only route; `NO_ROUTE` when no chain of doors links the room.
