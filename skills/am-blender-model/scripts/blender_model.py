@@ -53,11 +53,14 @@ OBJECT_KEYS = {
     "roof": {"name", "kind", "location", "size", "height", "roof_type",
              "ridge_axis", "rotation_z_deg", "material"},
     "column": {"name", "kind", "location", "radius", "height", "material"},
+    "terrain": {"name", "kind", "origin", "cell_size", "heights",
+                "z_offset", "material"},
 }
 OPENING_KEYS = {"offset", "width", "height", "sill"}
 EXPORT_FORMATS = {".blend": "blend", ".glb": "glb", ".gltf": "gltf",
                   ".fbx": "fbx", ".obj": "obj"}
 MAX_OBJECTS = 500
+MAX_TERRAIN_DIM = 257  # grid points per side; 257 x 257 is 65k vertices
 MAX_NAME = 60  # Blender cuts names at 63 bytes; stay under it.
 VERIFY_TOL = 0.02  # metres, plus 1 percent of the size
 
@@ -264,6 +267,38 @@ def validate_spec(spec):
             clean["rotation_z_deg"] = _number(
                 obj.get("rotation_z_deg", 0), path + ".rotation_z_deg",
                 -360, 360)
+        elif kind == "terrain":
+            # origin is the south-west grid point. heights rows run
+            # north to south (row 0 is the north edge); each row runs
+            # west to east. Heights are metres; z_offset shifts them.
+            clean["origin"] = _vec(obj.get("origin"), path + ".origin",
+                                   2, -10000, 10000)
+            clean["cell_size"] = _number(obj.get("cell_size"),
+                                         path + ".cell_size", 0.01, 10000)
+            clean["z_offset"] = _number(obj.get("z_offset", 0),
+                                        path + ".z_offset", -10000, 10000)
+            heights = obj.get("heights")
+            if not isinstance(heights, list) or not 2 <= len(heights) <= MAX_TERRAIN_DIM:
+                fail(path + ".heights: give 2 to " + str(MAX_TERRAIN_DIM)
+                     + " rows of heights. Downsample a bigger grid first "
+                     "(am-site-terrain does this).")
+            rows = []
+            width = None
+            for r, row in enumerate(heights):
+                rpath = path + ".heights[" + str(r) + "]"
+                if not isinstance(row, list) or not 2 <= len(row) <= MAX_TERRAIN_DIM:
+                    fail(rpath + ": give 2 to " + str(MAX_TERRAIN_DIM)
+                         + " heights in each row.")
+                if width is None:
+                    width = len(row)
+                elif len(row) != width:
+                    fail(rpath + ": this row has " + str(len(row))
+                         + " heights; the first row has " + str(width)
+                         + ". Make every row the same length.")
+                rows.append([_number(v, rpath + "[" + str(c) + "]",
+                                     -500, 9000)
+                             for c, v in enumerate(row)])
+            clean["heights"] = rows
         out["objects"].append(clean)
     return out
 
@@ -353,6 +388,28 @@ def _roof_primitive(obj):
             "faces": faces, "material": obj.get("material")}
 
 
+def _terrain_primitive(obj):
+    # Grid points, not cells: rows x cols heights make
+    # (rows - 1) x (cols - 1) quad faces. Row 0 is the north edge.
+    ox, oy = obj["origin"]
+    cell = obj["cell_size"]
+    heights = obj["heights"]
+    rows, cols = len(heights), len(heights[0])
+    vertices = []
+    for r in range(rows):
+        y = oy + (rows - 1 - r) * cell
+        for c in range(cols):
+            vertices.append([ox + c * cell, y,
+                             obj["z_offset"] + heights[r][c]])
+    faces = []
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            a = r * cols + c
+            faces.append([a + cols, a + cols + 1, a + 1, a])
+    return {"name": obj["name"], "shape": "mesh", "vertices": vertices,
+            "faces": faces, "material": obj.get("material")}
+
+
 def plan_spec(spec):
     """Expand a validated spec into primitives, materials and bounds."""
     primitives = []
@@ -371,6 +428,8 @@ def plan_spec(spec):
             primitives.extend(_wall_primitives(obj))
         elif kind == "roof":
             primitives.append(_roof_primitive(obj))
+        elif kind == "terrain":
+            primitives.append(_terrain_primitive(obj))
     names = [prim["name"] for prim in primitives]
     if len(set(names)) != len(names):
         fail("objects: two built parts get the same name. "
