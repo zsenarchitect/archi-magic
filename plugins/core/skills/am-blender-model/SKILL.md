@@ -99,6 +99,7 @@ For a roof, `location` is the centre of the roof footprint, at its base.
 | `wall` | `from`, `to`, `height`, `thickness`, `openings` | A straight wall |
 | `roof` | `location`, `size` [x, y], `height`, `roof_type` | flat, gable or hip |
 | `column` | `location`, `radius`, `height` | One round column |
+| `terrain` | `origin`, `cell_size`, `heights`, `z_offset` | A ground height grid mesh |
 
 - Every object needs a `name` and a `kind`. Names must be unique.
   `material` is optional. It must name a material in `materials`.
@@ -111,6 +112,11 @@ For a roof, `location` is the centre of the roof footprint, at its base.
   The parts leave the openings open. No door or window unit is added.
 - A roof takes `ridge_axis`: `x` or `y`. It sets the ridge direction.
   A hip roof needs the ridge side at least as long as the other side.
+- A terrain `origin` is the south-west grid point. `heights` rows
+  run north to south, each row west to east, in metres. `cell_size`
+  is the grid spacing. `z_offset` shifts every height. Each side
+  caps at 257 points. am-site-terrain makes this object from an
+  SRTM `.hgt` tile or an ESRI ASCII `.asc` grid.
 - A material takes `base_color` [red, green, blue], each 0 to 1.
   It also takes `roughness`, `metallic` and `alpha`, each 0 to 1.
   These set the Principled BSDF shader in Blender. That is the
@@ -139,7 +145,8 @@ Exit codes: 0 done, 2 bad spec or arguments, 3 output exists,
 
 ## Limits
 
-- Simple shapes only. No curves, stairs, furniture or terrain.
+- Simple shapes only. No curves, stairs or furniture. Terrain is
+  a height grid only; am-site-terrain builds it from a DEM grid.
 - Walls are straight and level. Openings are rectangular holes.
   No frames, glass panes or door leaves are modeled.
 - Materials are flat Principled values. No image textures.

@@ -21,6 +21,17 @@ Show Revit or Rhino geometry as an interactive 3D page next to the conversation.
   - A mod pane cannot run WebGL or page scripts (the desktop `Svg` element is script-less). So the full interactive viewer is an HTML page. The mod opens it in the Browser pane when the engine has the Claude_Browser server; otherwise Claude opens it.
 - **This skill** holds the Revit and Rhino exporters, the demo generator, a node build script and the tests.
 
+## Auto-show during scene work (do not wait to be asked)
+
+During Revit or Rhino scene work (modeling, layout, test-fit, view or element changes), show the work in the side panel. The user must see what you do.
+
+1. Read the preference: `py -3 "<this skill dir>\scripts\show_viewer.py" pref get`. If `viewer_auto_show` is null, ask once (auto-show / ask each time / never), then store the answer: `pref set auto|ask|off`. The setting keeps the time and source as evidence. The user can change it any time.
+2. If the value is `auto` (or the user says yes when it is `ask`), export a scoped copy (active view or one level, not the whole model), then run one command: `py -3 "<this skill dir>\scripts\show_viewer.py" show <model.json> --workdir <working folder>`. It builds the page, serves it on localhost, health-checks it, and prints the URL as JSON. Failure is loud: report it, do not skip in silence.
+3. Open the printed `http://127.0.0.1:<port>/model.viewer.html` URL in the panel: Claude Code Desktop `preview_start` with `url`; Codex: paste the URL in chat or use `@Browser`. After each scene change, re-export and re-run `show`; the same URL serves the new page.
+4. If the value is `off`, do not open the viewer and do not ask again.
+
+Why this exists, panel facts, and desktop acceptance steps: `references/auto-show.md`.
+
 ## Steps
 
 1. **Export from Revit.** Check that Revit runs with the agent host: `& "$env:APPDATA\pyRevit-Master\bin\pyrevit.exe" agent status`. Then run the exporter in query mode (read-only):
@@ -29,10 +40,7 @@ Show Revit or Rhino geometry as an interactive 3D page next to the conversation.
    ```
    With `SOURCE = "auto"` it exports the active view when that is a 3D view. When the active view is not 3D (for example a sheet), it reads the `{3D}` view (or the first 3D view that is not a template) by id. It does not open or activate that view, so the user's view and selection do not change. With no 3D view, it exports the whole model. Set `CATEGORIES` and `LEVEL` to export a subset. It prints one JSON line with the file path (default `%TEMP%\am-model-viewer\<model>.json`), the element and triangle counts, and what it skipped. Tell the user about each skip count that is not zero. Change the caps with `MAX_ELEMENTS` and `MAX_TRIANGLES` at the top of the script.
 
-   Measured on Revit 2026.3 with the Snowdon Towers sample (active view: a sheet) in query mode, with no model change:
-   - `{3D}`, all levels: 4,623 elements. It reaches the 1,500,000 triangle cap, so 2,477 elements are skipped. This took 121 s on the CPython engine.
-   - `{3D}` with `LEVEL = "L2"`: 519 elements, 105,330 triangles, 3.0 MB, 5 s, nothing capped.
-   - Through the MCP `run_query` tool, the IronPython engine stopped at the 900 s timeout in `json.dumps`, because the runner's trace hook slows Python loops. Use `engine: "cpython"` there. The `pyrevit agent run` command line was not measured again after this change (unverified).
+   Measured on Revit 2026.3, Snowdon Towers sample, query mode: `{3D}` all levels = 4,623 elements, hits the 1,500,000 triangle cap (2,477 skipped), 121 s on CPython. `LEVEL = "L2"` = 519 elements, 105,330 triangles, 5 s, nothing capped. Through MCP `run_query`, IronPython hit the 900 s timeout in `json.dumps`; use `engine: "cpython"` there. The `pyrevit agent run` command line was not re-measured (unverified).
 
    **A section box or hidden categories give a small export.** The exporter reads what the 3D view shows. When that view has a section box, or many categories are hidden, only a few elements export (for example 57 elements for one level). The summary line has `"sectionBox": true` when the view has an active section box. Tell the user the element count and that the view limits it. To export more, the user can switch to a 3D view without a section box, or you can set `SOURCE = "model"`.
 
@@ -61,7 +69,7 @@ Show Revit or Rhino geometry as an interactive 3D page next to the conversation.
 2. **Build the page.** Use `/model-view <path.json>` (the mod), or with node: `node "<this skill dir>\scripts\build-viewer.mjs" <path.json>`. With no path, both build the demo model. The mod cannot read files over 4 MiB (about 80,000 triangles). Use the node script for larger models.
 3. **Open it from the project folder.** The exporter writes to the temp folder. The Browser pane shows a local file outside the project folder (the session's working folder) as a static snapshot: page scripts do not run, so the viewer looks empty, with no error in the console. So first copy the `.viewer.html` into the working folder (for example `.\model-viewer-out\`). Then open the `file:///...viewer.html` URL of that copy in the Browser pane (`preview_start` with `url`). If no Browser pane is available, give the user the path, or run `/model-view <path> --open` to use the default browser. The copy is a snapshot. Export again after the Revit model changes.
 
-   **Build for offline use.** Run `npm ci` in the skill folder once to install the pinned Three.js dependency. Then run `node scripts/build-viewer.mjs --offline <model.json> <model.viewer.html>`. Open the generated HTML directly. It embeds Three.js and uses local font fallbacks.
+   **Offline build:** `npm ci` once in the skill folder, then `node scripts/build-viewer.mjs --offline <model.json> <model.viewer.html>` (embeds Three.js, local font fallbacks).
 
    **The viewer is empty?** The page is probably outside the project folder. Copy it into the working folder and open that copy. If it is still empty, read the console for errors. The default build needs internet access to load Three.js from the CDN.
 

@@ -30,6 +30,8 @@ flowchart TB
     am_revit_api_docs["am-revit-api-docs"]
     am_revit_crash_doctor["am-revit-crash-doctor"]
     am_rhino_setup["am-rhino-setup"]
+    am_scan_to_bim["am-scan-to-bim"]
+    am_site_terrain["am-site-terrain"]
     am_sketchup_scripting["am-sketchup-scripting"]
   end
   subgraph L2["L2 Readers"]
@@ -60,6 +62,7 @@ flowchart TB
   end
   subgraph L3["L3 Gate and writers"]
     am_corner_guard["am-corner-guard"]
+    am_detail_sheet["am-detail-sheet"]
     am_floor_drain["am-floor-drain"]
     am_import_from_manufacturer_rvt["am-import-from-manufacturer-rvt"]
     am_naming_standards["am-naming-standards"]
@@ -98,9 +101,11 @@ flowchart TB
   am_pyrevit7_setup --> am_doctor
   am_rhino_model_health --> am_rhino_layer_cleanup
   am_safe_change --> am_issue_board
+  am_scan_to_bim -->|geometry| am_ifc_check
   am_schedule_view -->|sheet-list| am_pdf_set_compile
   am_schedule_view --> am_safe_change
   am_shared_text_check -->|findings| am_safe_change
+  am_site_terrain --> am_blender_model
   am_sketchup_scripting -->|geometry| am_ifc_check
   am_sketchup_scripting -->|geometry| am_rhino2revit
   am_workset_audit -->|findings| am_safe_change
@@ -123,6 +128,7 @@ flowchart TB
 | `am-corner-guard` | L3 | revit | write | - | - | - |
 | `am-d5-lite` | L1 | none | write | - | image-set | - |
 | `am-design-principles` | L2 | none | read | - | findings | - |
+| `am-detail-sheet` | L3 | revit | write | - | - | - |
 | `am-doctor` | L1 | revit | meta | - | - | - |
 | `am-enscape-prep` | L2 | revit | write | - | findings | am-safe-change |
 | `am-excel-vba` | L1 | office | write | - | - | - |
@@ -159,8 +165,10 @@ flowchart TB
 | `am-rhino-setup` | L1 | rhino | meta | - | - | - |
 | `am-rhino2revit` | L3 | revit | write | geometry | - | - |
 | `am-safe-change` | L3 | revit | gate | findings change-set tracker | - | am-issue-board |
+| `am-scan-to-bim` | L1 | files | write | - | geometry | am-ifc-check |
 | `am-schedule-view` | L2 | revit | read | - | sheet-list | am-pdf-set-compile am-safe-change |
 | `am-shared-text-check` | L2 | revit | read | - | findings | am-safe-change |
+| `am-site-terrain` | L1 | files | write | - | geometry | am-blender-model |
 | `am-sketchup-scripting` | L1 | sketchup | write | - | geometry | am-ifc-check am-rhino2revit |
 | `am-study-plan` | L4 | none | meta | - | - | - |
 | `am-sun-study` | L2 | none | read | - | findings | - |
