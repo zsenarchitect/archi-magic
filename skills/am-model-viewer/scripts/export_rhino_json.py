@@ -21,7 +21,10 @@ Optional inputs when run in Rhino: set `INPUTS = {...}` before executing this sc
   include_layers   bool; include optional top-level `layers` array (default False)
   rooms            optional list of room dicts to include as top-level `rooms`
   paths            optional list of path dicts to include as top-level `paths`
-                   (issue #324; each path needs "kind" and "points" in feet)
+                   (issue #324; each path needs "kind" and "points" in feet).
+                   Curves and points on "...::Car Paths::<kind>" layers export
+                   as paths by themselves (issue #318); an unknown kind stops
+                   the export and lists the valid names.
   simulation       optional simulation config dict, passed through as-is
   title            optional override for source.title (recommended for public exports)
   z_min            optional stray-object crop below Z (document units; None disables)
@@ -115,6 +118,158 @@ UNIT_SCALE_TO_FEET = {
     "none": 1.0,
     "unset": 1.0,
 }
+
+
+# Site traffic (issue #318): curves and points on "...::Car Paths::<kind>"
+# layers. The exporter writes each one as a path with kind and points in
+# feet. A public export names the layer "Car Path - <kind>". The viewer
+# never draws these paths; it drives on them.
+CAR_PATH_KINDS = (
+    "City Road", "Site Road", "Parking", "Drop-off", "EM Self-drive",
+    "Ambulance", "Loading", "Parked", "Parked Truck", "Helipad",
+)
+
+
+class UnknownCarPathKindError(ValueError):
+    """Raised when a Car Paths layer names a kind that is not on the list."""
+
+    def __init__(self, unknown):
+        self.unknown = unknown
+        super(UnknownCarPathKindError, self).__init__(
+            "Unknown Car Paths kind %r. Valid kinds: %s. "
+            "Rename the layer or remove it, then export again."
+            % (unknown, ", ".join(CAR_PATH_KINDS))
+        )
+
+
+def parse_car_path_layer(full_path):
+    """Return the car path kind of a layer path, or None.
+
+    A "...::Car Paths::<kind>" layer with a kind that is not on the list
+    raises UnknownCarPathKindError. That check caught a new kind a designer
+    added, so it stops the export instead of dropping the curve in silence.
+    """
+    parts = [part.strip() for part in str(full_path or "").split("::") if part.strip()]
+    if "Car Paths" not in parts:
+        return None
+    at = len(parts) - 1 - parts[::-1].index("Car Paths")
+    kind = parts[at + 1] if at + 1 < len(parts) else ""
+    if kind not in CAR_PATH_KINDS:
+        raise UnknownCarPathKindError(kind)
+    return kind
+
+
+def _point_xyz(point, unit_scale):
+    if isinstance(point, (list, tuple)) and len(point) >= 2:
+        z = point[2] if len(point) > 2 else 0.0
+        return [round(float(point[0]) * unit_scale, 5),
+                round(float(point[1]) * unit_scale, 5),
+                round(float(z) * unit_scale, 5)]
+    return [round(float(point.X) * unit_scale, 5),
+            round(float(point.Y) * unit_scale, 5),
+            round(float(point.Z) * unit_scale, 5)]
+
+
+def _car_path_points(geom, unit_scale, depth=0):
+    """Polyline or point coordinates of one car path object, in feet."""
+    if geom is None or depth > 4:
+        return []
+    if isinstance(geom, dict):
+        raw = geom.get("points") or ([geom["location"]] if "location" in geom else [])
+        return [_point_xyz(point, unit_scale) for point in raw]
+    location = getattr(geom, "Location", None)
+    if location is not None and hasattr(location, "X"):
+        return [_point_xyz(location, unit_scale)]
+    for name in ("ToPolyline", "TryGetPolyline"):
+        method = getattr(geom, name, None)
+        if callable(method):
+            try:
+                result = method()
+            except Exception:
+                result = None
+            if isinstance(result, tuple):  # TryGetPolyline: (ok, polyline)
+                result = result[1] if len(result) > 1 and result[0] else None
+            points = _car_path_points(result, unit_scale, depth + 1)
+            if points:
+                return points
+    get_points = getattr(geom, "GetPoints", None)
+    if callable(get_points):
+        return [_point_xyz(point, unit_scale) for point in get_points()]
+    raw_points = getattr(geom, "points", None) or getattr(geom, "Points", None)
+    if raw_points:
+        return [_point_xyz(point, unit_scale) for point in raw_points]
+    if hasattr(geom, "Count") and hasattr(geom, "__getitem__"):
+        return [_point_xyz(geom[i], unit_scale) for i in range(int(geom.Count))]
+    try:
+        return [_point_xyz(point, unit_scale) for point in geom]
+    except TypeError:
+        pass
+    # A curve with no polyline form: sample it in its drawn direction.
+    domain = getattr(geom, "Domain", None)
+    point_at = getattr(geom, "PointAt", None)
+    if domain is not None and callable(point_at):
+        t0, t1 = float(domain.T0), float(domain.T1)
+        return [_point_xyz(point_at(t0 + (t1 - t0) * i / 24.0), unit_scale)
+                for i in range(25)]
+    return []
+
+
+def collect_car_paths(raw_layers, objects, layer_by_index, unit_scale):
+    """Paths from Car Paths layers. Unknown kinds stop the export.
+
+    Every Car Paths layer is checked, even an empty one. Hidden objects and
+    objects on hidden layers do not export, the same as elements.
+    """
+    for layer in raw_layers:
+        parse_car_path_layer(layer.get("full_path"))
+    paths = []
+    for obj in objects:
+        if getattr(obj, "IsDeleted", False) or getattr(obj, "IsHidden", False):
+            continue
+        attrs = getattr(obj, "Attributes", None)
+        layer_index = int(getattr(attrs, "LayerIndex", 0)) if attrs is not None else 0
+        info = layer_by_index.get(layer_index)
+        if info is None or not info.get("effective_visible", True):
+            continue
+        kind = parse_car_path_layer(info["full_path"])
+        if kind is None:
+            continue
+        points = _car_path_points(getattr(obj, "Geometry", None), unit_scale)
+        if not points:
+            continue
+        paths.append({
+            "id": str(getattr(obj, "Id", "")),
+            "kind": kind,
+            "layer": info["full_path"],
+            "points": points,
+        })
+    return paths
+
+
+def stall_companion_paths(stalls, layer_path=None):
+    """Stall rows in exporter shape, for a companion file (issue #318).
+
+    The generator output becomes Parked paths on the same layer path. The
+    designer Imports the companion file once; Rhino merges layers by full
+    path. Nothing rewrites the designer file.
+    """
+    layer = layer_path or "Car Path - Parked"
+    if "::" in layer and parse_car_path_layer(layer) != "Parked":
+        raise ValueError("stall companion layer must be a Parked layer: %r" % layer)
+    out = []
+    for index, stall in enumerate(stalls or []):
+        entry = {
+            "id": "stall-%d" % index,
+            "kind": "Parked",
+            "layer": layer,
+            "points": [list(stall["center"])],
+        }
+        if stall.get("heading") is not None:
+            entry["heading"] = stall["heading"]
+        if stall.get("corners"):
+            entry["stall"] = [list(corner) for corner in stall["corners"]]
+        out.append(entry)
+    return out
 
 
 class PublicExportViolationError(ValueError):
@@ -911,6 +1066,10 @@ def build_rhino_export(
         )
         stray_ids = set(str(d["id"]) for d in crop.get("dropped") or [])
 
+    # Car Paths curves and points become paths, never elements. An unknown
+    # kind stops the export here, before any file is written.
+    car_paths = collect_car_paths(raw_layers, all_objects, layer_by_index, unit_scale)
+
     elements = []
     seen_ids = set()
     triangles = 0
@@ -935,6 +1094,8 @@ def build_rhino_export(
             continue
 
         full_path = linfo["full_path"] if linfo is not None else "Default"
+        if parse_car_path_layer(full_path) is not None:
+            continue  # a car path: the viewer drives on it, never draws it
         if option_root and layer_root_name(full_path) != str(option_root):
             skipped["filtered"] += 1
             continue
@@ -1070,21 +1231,27 @@ def build_rhino_export(
     if rooms is not None:
         data["rooms"] = list(rooms)
 
-    if paths is not None:
+    all_paths = car_paths + list(paths or [])
+    if all_paths:
         if privacy_mode == "public":
             # Keep the route, drop the words: a public path keeps id, kind,
-            # points and closed, and a leaf layer name only.
+            # points and closed, and a leaf layer name only. A car path
+            # keeps its public layer name and its numeric heading and stall.
             clean_paths = []
-            for path in paths:
+            for path in all_paths:
                 if not isinstance(path, dict):
                     continue
-                clean = {k: path[k] for k in ("id", "kind", "points", "closed") if k in path}
-                if path.get("layer"):
+                clean = {k: path[k] for k in
+                         ("id", "kind", "points", "closed", "heading", "stall")
+                         if k in path}
+                if path.get("kind") in CAR_PATH_KINDS:
+                    clean["layer"] = "Car Path - " + str(path["kind"])
+                elif path.get("layer"):
                     clean["layer"] = layer_leaf_name(str(path["layer"]))
                 clean_paths.append(clean)
             data["paths"] = clean_paths
         else:
-            data["paths"] = list(paths)
+            data["paths"] = all_paths
 
     if simulation is not None:
         data["simulation"] = dict(simulation)
@@ -1096,6 +1263,7 @@ def build_rhino_export(
         "elements": len(elements),
         "layered": sum(1 for el in elements if el.get("layer")),
         "paths": len(data.get("paths") or []),
+        "car_paths": len(car_paths),
         "triangles": triangles,
         "truncated": truncated,
         "unit_scale_to_feet": round(unit_scale, 8),
@@ -1139,6 +1307,8 @@ def export_rhino_doc(doc, out_path=None, privacy="private", **kwargs):
         for path_entry in kwargs.get("paths") or []:
             if isinstance(path_entry, dict) and path_entry.get("kind"):
                 allowed.add(str(path_entry["kind"]))
+        allowed.update(CAR_PATH_KINDS)
+        allowed.update("Car Path - " + kind for kind in CAR_PATH_KINDS)
         try:
             verify_public_export(path, forbidden_tokens=private_tokens, allowed_tokens=allowed)
         except PublicExportViolationError:
