@@ -130,7 +130,7 @@ class SkillDocTest(unittest.TestCase):
                        "ord-05", "ord-06", "one rejected option",
                        "never say a layout is ready on number checks alone"):
             self.assertIn(phrase, text.lower(), phrase)
-        typology = read(REPO_ROOT / "skills" / "am-typology" / "SKILL.md")
+        typology = read(REPO_ROOT / "plugins" / "core" / "skills" / "am-typology" / "SKILL.md")
         self.assertIn("layout-first-pass.md", typology)
 
     def test_house_rules_tail_is_exact_and_body_fits_cap(self):
