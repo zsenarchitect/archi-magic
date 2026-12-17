@@ -25,3 +25,11 @@ steps the simulation to time `t` in whole fixed steps and renders; a `t`
 behind the clock resets and replays. With no simulation in the file, both
 are no-ops and the page renders on demand. See
 [simulation.md](simulation.md).
+
+The walk-through mode (issue #322) follows the same shape:
+`__bim.walkthrough` holds `get()`, `step(dt)` and `freeze(on)`, plus
+`follow(id)`, `stop()`, `setPeople(list)`, `setCalls(list)`, `pick(x, y)`,
+`minimap()`, `model()` and `debugAim(aim)`. Walls, ceiling, signs and the
+minimap show only while following. With no plan surfaces in the file,
+`get().available` is false and follow is a toast, not an error. See
+[walkthrough.md](walkthrough.md).
