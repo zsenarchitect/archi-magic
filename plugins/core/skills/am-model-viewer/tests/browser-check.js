@@ -301,6 +301,23 @@
     && __bim.walkthrough.get().following === false;
   __bim.walkthrough.setPeople([]);
   results.walkthroughQuality = { isInfo: true, ...__bim.walkthrough.get().quality };
+  // Entourage figures (#323): people draw as instanced rigged variants
+  // by role, and no figure mesh is visible inside an override pass.
+  __bim.walkthrough.setPeople([
+    { id: 'n1', role: 'nurse', pos: [30, 10, 0], heading: 0, speed: 4, distanceFt: 12 },
+    { id: 'w1', role: 'wheelchair', pos: [34, 10, 0], heading: 0 },
+  ]);
+  __bim.renderNow();
+  const fig0 = __bim.figures.get();
+  results.figuresDrawnByRole = fig0.enabled === true && fig0.people === 2
+    && fig0.variants.some(v => v.role === 'nurse' && v.count === 1)
+    && fig0.variants.some(v => v.figure === 'wheelchair' && v.count === 1);
+  const override = __bim.figures.overrideCheck();
+  results.figuresHiddenInOverridePass = override.during === 0
+    && override.after === override.before && override.before > 0;
+  results.figuresPassCounter = { isInfo: true, ...__bim.figures.passCounts() };
+  __bim.walkthrough.setPeople([]);
+  __bim.renderNow();
   // Foot traffic (#321): the demo model has no operating plan, so the
   // section stays hidden and the hook reports disabled. A plan page
   // must still pass the solid-colour heat check by hand (see
