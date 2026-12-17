@@ -289,5 +289,17 @@
   results.adaptiveLowersPixelRatio = __bim.perf.get().pixelRatio < pr0 || pr0 <= 0.75;
   results.gpuTimer = { isInfo: true, timer: __bim.perf.get().timer };
   __bim.perf.reset();
+  // Walk-through (#322): the demo model has no plan surfaces, so the mode is
+  // unavailable, walls and minimap stay hidden, and follow is a toast.
+  const wt0 = __bim.walkthrough.get();
+  results.walkthroughUnavailableOnDemo = wt0.available === false && wt0.following === false
+    && wt0.wallsVisible === false && wt0.minimapVisible === false
+    && document.getElementById('minimapsec').hidden === true
+    && !!document.getElementById('followbtn');
+  __bim.walkthrough.setPeople([{ id: 'n1', role: 'nurse', pos: [30, 10, 0], heading: 0 }]);
+  results.walkthroughFollowRefusedWithoutPlan = __bim.walkthrough.follow('n1') === false
+    && __bim.walkthrough.get().following === false;
+  __bim.walkthrough.setPeople([]);
+  results.walkthroughQuality = { isInfo: true, ...__bim.walkthrough.get().quality };
   return { pass: Object.entries(results).every(([k, v]) => v && (v === true || v.isInfo)), results };
 })();
