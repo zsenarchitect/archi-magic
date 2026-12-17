@@ -54,6 +54,7 @@ flowchart TB
     am_rhino_model_health["am-rhino-model-health"]
     am_schedule_view["am-schedule-view"]
     am_shared_text_check["am-shared-text-check"]
+    am_sun_study["am-sun-study"]
     am_typology["am-typology"]
     am_workset_audit["am-workset-audit"]
   end
@@ -164,6 +165,7 @@ flowchart TB
 | `am-shared-text-check` | L2 | revit | read | - | findings | am-safe-change |
 | `am-sketchup-scripting` | L1 | sketchup | write | - | geometry | am-ifc-check am-rhino2revit |
 | `am-study-plan` | L4 | none | meta | - | - | - |
+| `am-sun-study` | L2 | none | read | - | findings | - |
 | `am-typology` | L2 | none | read | - | findings | - |
 | `am-welcome` | L0 | none | meta | - | - | - |
 | `am-workset-audit` | L2 | revit | read | - | findings | am-safe-change |
