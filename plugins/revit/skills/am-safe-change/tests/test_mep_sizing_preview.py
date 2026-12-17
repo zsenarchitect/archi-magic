@@ -54,7 +54,7 @@ def test_picks_first_approved_rule_with_enough_capacity_for_all_services(tmp_pat
     assert preview["steps"] == preview["ownership_ids"] == preview["warnings"] == []
     saved, rendered = tmp_path / "preview.json", tmp_path / "review.html"
     saved.write_text(result.stdout)
-    project_page = SCRIPT.parents[2] / "am-model-viewer" / "scripts" / "project_page.py"
+    project_page = SCRIPT.parents[4] / "core" / "skills" / "am-model-viewer" / "scripts" / "project_page.py"
     page = subprocess.run([sys.executable, str(project_page), "--title", "Sizing fixture",
                            "--preview", str(saved), "--out", str(rendered)], capture_output=True, text=True)
     assert page.returncode == 0, page.stderr

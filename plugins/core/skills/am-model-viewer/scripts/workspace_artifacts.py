@@ -101,7 +101,7 @@ def normalize_board(raw, slot):
     if (not isinstance(note, dict) or note.get("unique_id") != binding["note_uid"]
             or record.get("host_identity") != binding["host_identity"] or not isinstance(note.get("text"), str)):
         raise ValueError("The issue board does not match the configured Revit model and note.")
-    board_scripts = Path(__file__).resolve().parents[2] / "am-issue-board" / "scripts"
+    board_scripts = Path(__file__).resolve().parent  # checked copy of am-issue-board issue_board.py
     if str(board_scripts) not in sys.path:
         sys.path.insert(0, str(board_scripts))
     from issue_board import parse_board, text_sha1, unescape

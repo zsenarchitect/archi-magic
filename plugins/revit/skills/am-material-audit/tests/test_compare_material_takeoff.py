@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[5]
 SCRIPT = ROOT / "plugins/revit/skills/am-material-audit/scripts/compare_material_takeoff.py"
 RENDER = ROOT / "plugins/revit/skills/am-schedule-view/scripts/render-table.ps1"
 HEADERS = ["material", "category", "level", "area_m2", "volume_m3"]

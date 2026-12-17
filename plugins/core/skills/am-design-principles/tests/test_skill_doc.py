@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).parents[1]
-REPO_ROOT = SKILL_DIR.parents[1]
+REPO_ROOT = SKILL_DIR.parents[3]
 
 EXPECTED_COUNTS = {"ORD": 10, "ORG": 12, "CIR": 11, "PRO": 10,
                    "FRM": 9, "CON": 12, "GRA": 10, "INT": 14, "TAX": 8}

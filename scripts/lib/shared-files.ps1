@@ -98,5 +98,8 @@ $AmSharedFiles = @(
     @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/render-table.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/render-table.ps1' },
     @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/lib/am-json.ps1' },
     @{ Source = 'plugins/revit/skills/am-model-health/scripts/dwg_cad_audit.py'; Copy = 'plugins/core/skills/am-autocad-scripting/scripts/dwg_cad_audit.py' },
-    @{ Source = 'plugins/core/skills/am-model-viewer/scripts/export_bim_json.py'; Copy = 'plugins/revit/skills/am-revit2rhino/scripts/export_bim_json.py' }
+    @{ Source = 'plugins/core/skills/am-model-viewer/scripts/export_bim_json.py'; Copy = 'plugins/revit/skills/am-revit2rhino/scripts/export_bim_json.py' },
+    @{ Source = 'plugins/core/skills/am-model-viewer/scripts/project_page.py'; Copy = 'plugins/revit/skills/am-issue-board/scripts/project_page.py' },
+    @{ Source = 'plugins/core/skills/am-markup-intake/scripts/document_tables.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/document_tables.py' },
+    @{ Source = 'plugins/revit/skills/am-issue-board/scripts/issue_board.py'; Copy = 'plugins/core/skills/am-model-viewer/scripts/issue_board.py' }
 )

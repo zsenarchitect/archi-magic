@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).parents[1]
-REPO_ROOT = SKILL_DIR.parents[1]
+REPO_ROOT = SKILL_DIR.parents[3]
 DIVISION_FILES = {"PcM": "pcm.md", "PjM": "pjm.md", "PA": "pa.md",
                   "PPD": "ppd.md", "PDD": "pdd.md", "CE": "ce.md"}
 EXPECTED_COUNTS = {"PcM": 12, "PjM": 17, "PA": 16, "PPD": 17, "PDD": 17, "CE": 12}

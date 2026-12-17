@@ -6,11 +6,11 @@ import sys
 from types import SimpleNamespace as NS
 
 SKILL = Path(__file__).resolve().parents[1]
-ROOT = SKILL.parents[1]
+ROOT = SKILL.parents[3]
 SCOPE_SCRIPT = SKILL / "scripts" / "read_takeoff_scope.py"
 MERGE_SCRIPT = SKILL / "scripts" / "merge_takeoff.py"
-QUANTITY_SCRIPT = ROOT / "skills" / "am-material-audit" / "scripts" / "read_material_quantities.py"
-CARBON_SCRIPT = ROOT / "skills" / "am-material-audit" / "scripts" / "carbon_report.py"
+QUANTITY_SCRIPT = ROOT / "plugins" / "revit" / "skills" / "am-material-audit" / "scripts" / "read_material_quantities.py"
+CARBON_SCRIPT = ROOT / "plugins" / "revit" / "skills" / "am-material-audit" / "scripts" / "carbon_report.py"
 
 WALLS, FLOORS, ROOMS, TAGS, WALL_SWEEPS = -2000011, -2000032, -2000160, -2000220, -2000999
 MODEL, ANNOTATION = "Model", "Annotation"

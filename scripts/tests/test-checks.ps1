@@ -262,7 +262,7 @@ try {
     # core skill with the marker, picked at run time.
     $t = New-Tree 'm8a2'
     $blankSkill = $null
-    foreach ($d in @(Get-ChildItem (Join-Path $t 'skills') -Directory | Sort-Object Name)) {
+    foreach ($d in @(Get-ChildItem (Join-Path $t 'plugins\core\skills') -Directory | Sort-Object Name)) {
         $md = Join-Path $d.FullName 'SKILL.md'
         if ((Test-Path -LiteralPath $md) -and ([IO.File]::ReadAllText($md) -match '## House rules')) { $blankSkill = $d.Name; break }
     }

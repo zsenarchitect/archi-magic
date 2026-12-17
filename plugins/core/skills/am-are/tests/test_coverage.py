@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).parents[1]
-REPO_ROOT = SKILL_DIR.parents[1]
+REPO_ROOT = SKILL_DIR.parents[3]
 EXPECTED_COUNTS = {"PcM": 12, "PjM": 17, "PA": 16, "PPD": 17, "PDD": 17, "CE": 12}
 EXPECTED_ROUTES = {"skill": 15, "checklist": 73, "gap": 3}
 EXPECTED_GAPS = ["PcM 4.1", "PjM 3.3", "PA 4.6"]

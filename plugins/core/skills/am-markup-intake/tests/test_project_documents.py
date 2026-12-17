@@ -13,7 +13,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 SKILLS = Path(__file__).resolve().parents[2]
 SCRIPT = SKILLS / "am-markup-intake/scripts/project_document_cli.py"
-MODEL = SKILLS / "am-schedule-view/assets/fixtures/snowdon-schedules.sample.json"
+MODEL = Path(__file__).resolve().parents[4] / "revit/skills/am-schedule-view/assets/fixtures/snowdon-schedules.sample.json"
 SCHEDULE = "Room Finish Schedule"
 
 

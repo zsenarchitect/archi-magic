@@ -44,7 +44,7 @@ def test_straight_route_respects_open_end_axes_and_renders(tmp_path):
     assert preview["review_only"] and preview["steps"] == preview["ownership_ids"] == []
     saved, rendered = tmp_path / "preview.json", tmp_path / "review.html"
     saved.write_text(result.stdout)
-    project_page = SCRIPT.parents[2] / "am-model-viewer" / "scripts" / "project_page.py"
+    project_page = SCRIPT.parents[4] / "core" / "skills" / "am-model-viewer" / "scripts" / "project_page.py"
     view = subprocess.run([sys.executable, str(project_page), "--title", "Route fixture",
                            "--preview", str(saved), "--out", str(rendered)], capture_output=True, text=True)
     assert view.returncode == 0, view.stderr

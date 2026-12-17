@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).parents[1]
-REPO_ROOT = SKILL_DIR.parents[1]
+REPO_ROOT = SKILL_DIR.parents[3]
 REFERENCES = ["family-map.md", "which-form.md", "risk-allocation.md",
               "red-flags.md", "ca-duties.md"]
 

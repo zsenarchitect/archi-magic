@@ -523,7 +523,7 @@ def read_runtime_snapshot(path):
                 raise ValueError("The retained MEP query exceeds its result size limit.")
 
     # Reuse the project page's reader for pyRevit envelopes and UTF-16 page offsets.
-    viewer_scripts = Path(__file__).resolve().parents[2] / "am-model-viewer" / "scripts"
+    viewer_scripts = Path(__file__).resolve().parent  # checked copy of am-model-viewer project_page.py
     sys.path.insert(0, str(viewer_scripts))
     try:
         from project_page import read_saved_result

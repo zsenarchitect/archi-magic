@@ -16,7 +16,7 @@
 #>
 $ErrorActionPreference = 'Stop'
 $Doctor = (Resolve-Path (Join-Path $PSScriptRoot '..\scripts\doctor.ps1')).Path
-$Stub = (Resolve-Path (Join-Path $PSScriptRoot '..\..\am-pyrevit7-setup\tests\stub.ps1')).Path
+$Stub = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..\revit\skills\am-pyrevit7-setup\tests\stub.ps1')).Path
 $Root = Join-Path ([IO.Path]::GetTempPath()) ("am-doctor-policy-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $script:Fail = 0; $script:Asserts = 0
 

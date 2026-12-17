@@ -468,7 +468,7 @@ def test_model_viewer_is_built_offline_and_served_only_to_project_members(tmp_pa
 
 
 def test_audit_report_keeps_project_provenance_and_excludes_source_text(tmp_path, monkeypatch):
-    health_scripts = Path(__file__).resolve().parents[2] / "am-model-health" / "scripts"
+    health_scripts = Path(__file__).resolve().parents[4] / "revit" / "skills" / "am-model-health" / "scripts"
     monkeypatch.syspath_prepend(str(health_scripts))
     from dwg_cad_audit import check_xrefs
 
@@ -695,7 +695,7 @@ def test_document_worker_admission_survives_a_client_disconnect(tmp_path, monkey
 
 
 def test_saved_recipe_catalog_uses_a_private_exact_source_binding(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "am-safe-change" / "scripts"))
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4] / "revit" / "skills" / "am-safe-change" / "scripts"))
     from recipe_library import save_recipe
     from workspace_artifacts import read_published
     from workspace_review_state import canonical

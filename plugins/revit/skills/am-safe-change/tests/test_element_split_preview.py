@@ -66,7 +66,7 @@ def test_multiple_level_splits_and_grid_plus_finite_floor_cut_render(tmp_path):
     assert all(part["elevation_ft"] == -1.5 for part in split["pieces"])
     saved, out = tmp_path / "preview.json", tmp_path / "project.html"
     saved.write_text(result.stdout)
-    render = SCRIPT.parents[2] / "am-model-viewer/scripts/project_page.py"
+    render = SCRIPT.parents[4] / "core" / "skills" / "am-model-viewer" / "scripts" / "project_page.py"
     view = subprocess.run([sys.executable, str(render), "--preview", str(saved), "--out", str(out)],
                           capture_output=True, text=True)
     assert view.returncode == 0, view.stderr

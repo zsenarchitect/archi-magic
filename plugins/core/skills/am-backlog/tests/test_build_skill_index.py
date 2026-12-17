@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[5]
 SPEC = importlib.util.spec_from_file_location("build_skill_index", str(REPO / "scripts" / "build-skill-index.py"))
 bsi = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bsi)

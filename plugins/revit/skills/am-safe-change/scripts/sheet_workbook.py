@@ -47,8 +47,8 @@ def prepare(workbook, mapping):
     if len({entry["column"] for entry in assignments}) != len(assignments):
         raise ValueError("Each workbook parameter needs a distinct column.")
 
-    # Both skills ship in the archi-magic plugin. Use the bounded local extractor.
-    scripts = Path(__file__).resolve().parents[2] / "am-markup-intake" / "scripts"
+    # Checked copy of the am-markup-intake extractor (shared-files manifest).
+    scripts = Path(__file__).resolve().parent
     sys.path.insert(0, str(scripts))
     try:
         from document_tables import extract
