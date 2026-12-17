@@ -130,6 +130,10 @@ Use this recipe to rewrite reference text notes into Simplified Technical Englis
 
 The script reads UTF-8 or BOM-marked UTF-16 tab-delimited files. Exit code 1 means the report found missing keys. Exit code 2 means the check or staging failed.
 
+## Time-saved log (issue #184)
+
+After a completed audit, log the run: `python skills/am-doctor/scripts/time_log.py log --skill am-shared-text-check --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
+
 ## House rules (all am-* skills)
 
 - Write to the user in the language set in am-welcome (`language` in `%LOCALAPPDATA%\archi-magic\settings.json`); with no setting, write English. English follows ASD-STE100 Simplified Technical English, and other languages use the same style: short sentences (max 20 words for instructions, 25 for descriptions), active voice, one instruction in each sentence that starts with the verb, one word for one meaning, and each technical term explained the first time, because many users are architects, not programmers. Code, file names, tool names, commands, error text and everything you post to GitHub stay in English (the repository is public).
