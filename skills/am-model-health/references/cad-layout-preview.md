@@ -41,3 +41,16 @@ For native qualification, use a disposable, non-workshared Revit 2026 project wi
 Check `measurements` for the wall finish plane offsets and the door cut span at three positions across each wall. The cut span must agree with the DWG marker at the reviewed height.
 
 After the rollback probe, run the original preview query again. Save the complete pyRevit records for the first preview, the probe, and the fresh query. Run `python scripts/verify_cad_layout_probe.py before.json dry-run.json fresh.json`. The command checks distinct run IDs, the unchanged preview, and the measured walls, door openings and room areas. It requires complete records with zero reported model changes.
+
+## Create the reviewed layout (Keep/Discard)
+
+This step is not verified in live Revit yet. Qualify it first in a disposable, non-workshared Revit 2026 project. Use the same known DWG and reviewed preview as the rollback probe.
+
+1. Complete the rollback probe and its verification first. Keep the three full records: the first preview, the probe, and the fresh query.
+2. Keep the runtime in ask policy. Run `scripts/apply_cad_layout.py` with `run_modify` (not dry run) and the scripts directory as workspace. Pass `mode: "keep_apply"`, the original preview inputs under `preview`, the returned `preview_sha256`, and the three records as `before`, `trial`, and `after`.
+3. The script re-reads the preview. It stops if the preview digest changed. It also stops unless the scan is clean: no provenance tags, no existing model candidates, no measured wall overlap, and no existing room boundaries.
+4. The script creates the walls, doors, room separators, and rooms in one transaction group. It reads the measurements back against the preview. A mismatch rolls the group back and stops the run.
+5. On success the result status is `awaiting_bridge_decision`. Check the new elements in Revit. Then click Keep or Discard in the Revit prompt.
+6. After Keep, read the model again before you report the result. Check `created_element_ids` from the result. A second run of the same preview must stop at the clean scan, because the kept elements are now existing candidates.
+
+Batch conversion of a drawing set is not part of this step. Room names, tags, dimensions, and notes from the DWG do not become parameters yet.
