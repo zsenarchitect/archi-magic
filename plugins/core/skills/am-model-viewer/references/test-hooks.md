@@ -29,6 +29,13 @@ shape: `__bim.traffic` holds `get()`, `step(dt)` and `freeze(on)`, plus
 `pause(on)`, `cars(on)`, `follow(id, driver)`, `following()` and
 `vehicles()`. See [site-traffic.md](site-traffic.md).
 
+Foot traffic (issue #321) follows the same shape: `__bim.footTraffic`
+holds `get()`, `step(dt)` and `freeze(on)`, plus `jumpTo(hour)`,
+`people()`, `calls()`, `card()`, `heat()`, `rulebook()`,
+`heatFocus(on)` and `reset()`. With no `simulation.footTraffic` plan
+in the file, `get().enabled` is false and the page stays as it was.
+See [foot-traffic.md](foot-traffic.md).
+
 The walk-through mode (issue #322) follows the same shape:
 `__bim.walkthrough` holds `get()`, `step(dt)` and `freeze(on)`, plus
 `follow(id)`, `stop()`, `setPeople(list)`, `setCalls(list)`, `pick(x, y)`,

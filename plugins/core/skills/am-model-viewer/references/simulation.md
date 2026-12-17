@@ -3,8 +3,9 @@
 The schema fields, the fixed-step loop, and the shared results shape that
 #318 (site traffic), #321 (foot traffic and the efficiency card), #322
 (walk-through) and #323 (figures) build on. The walk-through mode (#322)
-is built on this foundation. Its contract is in
-[walkthrough.md](walkthrough.md). The method and the traps for a
+and foot traffic (#321) are built on this foundation. Their contracts
+are in [walkthrough.md](walkthrough.md) and
+[foot-traffic.md](foot-traffic.md). The method and the traps for a
 simulated page stay in [recipes/simulated-presentation.md](../recipes/simulated-presentation.md).
 This page is the contract. The code is the simulation section at the end of
 `viewer/viewer-core.mjs`, tested by `tests/simulation.test.mjs`.
@@ -75,8 +76,9 @@ One optional config object. Every field is optional:
 "simulation": { "enabled": true, "seed": 7, "step": 0.05, "speed": 2, "startTime": 0 }
 ```
 
-- A simulation is present when `enabled` is `true`, or when the file holds
-  at least one valid path. `"enabled": false` always wins. Only then does
+- A simulation is present when `enabled` is `true`, when the file holds
+  at least one valid path, or when it holds a `footTraffic` plan.
+  `"enabled": false` always wins. Only then does
   the page run a continuous loop. See `hasSimulation(data)` and
   `simulationConfig(data, overrides)`; page overrides win over file values.
 - `seed` is a number or a string. `step` is the fixed step in simulation
@@ -89,6 +91,11 @@ One optional config object. Every field is optional:
   config: clear height, door size, chase distance and the layer map. See
   [walkthrough.md](walkthrough.md). The build check rejects only a
   `walkthrough` value that is not an object.
+- One optional sub-object, `simulation.footTraffic`, holds the foot-traffic
+  operating plan. Its presence switches the loop on, unless
+  `"enabled": false` is set in the plan or the simulation. See
+  [foot-traffic.md](foot-traffic.md). The build check rejects only a
+  `footTraffic` value that is not an object.
 
 ## Loop mode
 
