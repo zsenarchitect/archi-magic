@@ -26,8 +26,8 @@
   Exit 0 = all cases pass.
 #>
 $ErrorActionPreference = 'Stop'
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$GuardDir = Join-Path $RepoRoot 'hooks\usage-guard'
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$GuardDir = Join-Path $RepoRoot 'plugins\core\hooks\usage-guard'
 $AdaptersDir = Join-Path $GuardDir 'adapters'
 $Core = Join-Path $GuardDir 'usage-guard-core.ps1'
 $Cli = Join-Path $GuardDir 'usage-guard.ps1'

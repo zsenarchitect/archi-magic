@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Antigravity SessionStart hook: injects hooks/session-rules.md as a system message.
+# Antigravity SessionStart hook: injects plugins/core/hooks/session-rules.md as a system message.
 # Outputs strict Antigravity SessionStart protojson on stdout:
 #   {"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}
 # Fails open: on any error, prints {} and exits 0. Never blocks a session.
@@ -44,7 +44,7 @@ else
     REPO_ROOT="$(cd "$REPO_ROOT" 2>/dev/null && pwd -P)" || fail_open
 fi
 
-RULES_FILE="$REPO_ROOT/hooks/session-rules.md"
+RULES_FILE="$REPO_ROOT/plugins/core/hooks/session-rules.md"
 if [ ! -f "$RULES_FILE" ] || [ ! -r "$RULES_FILE" ]; then
     fail_open
 fi

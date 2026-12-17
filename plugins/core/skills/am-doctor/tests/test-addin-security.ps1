@@ -21,7 +21,7 @@
   Exit 0 = all cases pass.
 #>
 $ErrorActionPreference = 'Stop'
-$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..\..')).Path
 $Lib = Join-Path $Repo 'scripts\lib\revit-addin-trust.ps1'
 $Cli = Join-Path $Repo 'scripts\revit-addin-security.ps1'
 $Doctor = Join-Path $Repo 'plugins\core\skills\am-doctor\scripts\doctor.ps1'
