@@ -29,11 +29,9 @@ from pyrevit.api import DB
 import apply_guard as guard
 import probe_room_views as probe
 import read_room_finish_boundaries as reader
+import view_side_elements as side
 
 TRANSACTION = "Agent: Room interior views"
-# Helper element kinds that Revit adds for an elevation (seen live, Revit 2026).
-HELPER_CATEGORIES = ("OST_SunPath", "OST_WorkPlaneGrid", "OST_Viewports", "OST_Views", "OST_Elev")
-HELPERS_PER_VIEW = 12  # 8 seen live, with a margin
 KEYS = {"room_views", "room_view_preflight", "approved_proposal_sha256", "settings"}
 
 
@@ -97,10 +95,10 @@ def apply_change(document, args):
     def effects():
         # Revit adds helper elements for each elevation. Seen live on Revit 2026 for one elevation: 8 extra
         # (no category x2, Views, Sun Path x2, Viewports, Work Plane Grid, and one more no-category element).
-        # The new views and markers must be in the added ids. Each extra must be owned by a new view, have no
-        # category, or be one of the named helper categories, and there may be at most HELPERS_PER_VIEW of them
-        # for each new view. Nothing may be modified or deleted.
-        view_ids = set(int(getattr(item[0], "Id", item[0]).Value) for item in held["created"])
+        # The new views and markers must be in the added ids. Each extra must pass the shared
+        # allow-list in view_side_elements.py (#593), with its per-view bound. Nothing may be
+        # modified or deleted.
+        view_ids = set(str(int(getattr(item[0], "Id", item[0]).Value)) for item in held["created"])
 
         def describe(item):
             from System import Int64
@@ -109,17 +107,26 @@ def apply_change(document, args):
                 return None
             category = element.Category
             owner = element.OwnerViewId
-            return (None if category is None else int(category.Id.Value),
-                    None if owner is None else int(owner.Value))
+            fact = {"class": element.GetType().FullName,
+                    "category_id": None if category is None else str(int(category.Id.Value)),
+                    "owner_id": "-1" if owner is None else str(int(owner.Value))}
+            if isinstance(element, DB.Viewport):
+                fact["sheet_id"] = str(int(element.SheetId.Value))
+            return fact
 
-        def allowed():
-            return set(int(getattr(DB.BuiltInCategory, name)) for name in HELPER_CATEGORIES
-                       if hasattr(DB.BuiltInCategory, name))
+        def category_ids():
+            ids = {}
+            for row in side.CATEGORIES:
+                for name in row["built_in"]:
+                    if hasattr(DB.BuiltInCategory, name):
+                        ids[row["name"]] = str(int(getattr(DB.BuiltInCategory, name)))
+                        break
+            return ids
 
-        limit = HELPERS_PER_VIEW * len(view_ids)
         return {"added_includes": held["additions"], "modified": set(), "deleted": set(),
-                "added_extra_check": lambda extras: (guard.extra_added_problems(
-                    extras, describe, view_ids, allowed(), limit) if extras else [])}
+                "added_extra_check": lambda extras: (side.problems(
+                    extras, describe, view_ids, allow_categories=("Views",),
+                    category_ids=category_ids()) if extras else [])}
 
     outcome = guard.run_group(document, DB, TRANSACTION, recheck, apply, verify, effects,
                               exact=("modified", "deleted"))

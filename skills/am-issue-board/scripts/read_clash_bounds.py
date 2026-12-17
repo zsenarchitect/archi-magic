@@ -10,6 +10,7 @@ from System.Diagnostics import Stopwatch
 from pyrevit.api import DB
 
 import issue_board as ib
+import view_side_elements as side
 from clash_section import FRAME, section_view_preview, snapshot_sha256
 
 LIMIT = 2 * 1024 * 1024
@@ -286,16 +287,16 @@ def rollback(transaction, group):
         return False
 
 
-SUPPORT_CATEGORIES = ("OST_Cameras", "OST_SectionBox", "OST_SunPath", "OST_Viewports", "OST_IOSWorkPlaneGrid")
-
-
 def support_category_ids():
-    ids = set()
+    """{category name: id text} for the shared allow-list, from BuiltInCategory."""
+    ids = {}
     categories = getattr(DB, "BuiltInCategory", None)
-    for name in SUPPORT_CATEGORIES:
-        value = getattr(categories, name, None)
-        if value is not None:
-            ids.add(int(value))
+    for row in side.CATEGORIES:
+        for name in row["built_in"]:
+            value = getattr(categories, name, None)
+            if value is not None:
+                ids[row["name"]] = str(int(value))
+                break
     return ids
 
 
@@ -304,29 +305,34 @@ def view_support_only(host, view_id, change):
 
     Revit 2026 adds a camera, a section box, sun settings and a work plane grid
     with every new 3D view, so the change set holds about ten ids, not one.
-    Any other added element, any deleted element, or any modified element that
-    has a model category fails the check.
+    The shared allow-list in view_side_elements.py (#593) names the support
+    elements and bounds the count. Any other added or modified element, and
+    any deleted element, fails the check.
     """
     if not change or change["deleted"] or view_id not in change["added"]:
         return False
-    if len(change["added"]) > 16 or len(change["modified"]) > 16:
+    added = [index for index in change["added"] if index != view_id]
+    modified = [index for index in change["modified"] if index != view_id]
+    if not side.within_limit(added, modified, 1,
+                             modified_limit=side.ADDED_PER_VIEW):
         return False
-    allowed = support_category_ids()
-    for index in change["added"] + change["modified"]:
-        if index == view_id:
-            continue
+    category_ids = support_category_ids()
+    for index in added + modified:
         element = host.GetElement(element_id(index))
         if element is None:
             return False
         category = getattr(element, "Category", None)
         owner = getattr(element, "OwnerViewId", None)
-        if owner is not None and str(owner.Value) == view_id:
-            continue
-        if category is None or int(category.Id.Value) in allowed:
-            continue
-        if str(getattr(category, "CategoryType", "")) in ("Internal", "Annotation"):
-            continue  # for example the work plane grid of a new view
-        return False
+        get_type = getattr(element, "GetType", None)
+        fact = {"class": get_type().FullName if get_type is not None else None,
+                "category_id": None if category is None else str(int(category.Id.Value)),
+                "category_type": None if category is None else str(
+                    getattr(category, "CategoryType", "")) or None,
+                "owner_id": "-1" if owner is None else str(owner.Value)}
+        if isinstance(element, getattr(DB, "Viewport", ())):
+            fact["sheet_id"] = str(int(element.SheetId.Value))
+        if not side.is_side_element(fact, {view_id}, category_ids=category_ids):
+            return False
     return True
 
 

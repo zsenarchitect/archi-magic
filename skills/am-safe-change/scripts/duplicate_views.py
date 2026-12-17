@@ -9,6 +9,7 @@ from System.Diagnostics import Stopwatch
 from pyrevit.api import DB
 
 import view_duplicate_preview as preview
+import view_side_elements as side
 
 MAX_VIEWPORTS = 20000
 MAX_DETAILS = 2000
@@ -417,7 +418,7 @@ def classify_changes(document, plan, snapshot, new_views, changes, internal=None
     view_ids = {row["id"] for row in new_views}
     for item in set(changes["modified"]) - set(plan["ownership_ids"]):
         element = document.GetElement(identifier(item))
-        if element is None or not preview.is_housekeeping(housekeeping_fact(element), view_ids, modified=True):
+        if element is None or not side.is_side_element(housekeeping_fact(element), view_ids, modified=True):
             raise ValueError("Revit deleted or modified an element outside the approved scope.")
         internal["modified"].append(item)
     new_by_id = {row["id"]: row for row in new_views}
@@ -437,7 +438,7 @@ def classify_changes(document, plan, snapshot, new_views, changes, internal=None
                 details.append({"id": item, "uid": detail["uid"], "view_id": owner["id"],
                                 "points": detail["points"], "style": detail["style"]})
                 continue
-        if element is not None and preview.is_housekeeping(housekeeping_fact(element, True), view_ids):
+        if element is not None and side.is_side_element(housekeeping_fact(element, True), view_ids):
             internal["added"].append(item)
             continue
         if element is not None:
@@ -450,7 +451,7 @@ def classify_changes(document, plan, snapshot, new_views, changes, internal=None
             raise ValueError("Unverified addition %s has owner view %s. Review its scope and repeat the dry run."
                              % (item, host_id))
         raise ValueError("Revit added an unavailable element (%s)." % item)
-    if not preview.housekeeping_within_limit(internal["added"], internal["modified"], len(new_views)):
+    if not side.within_limit(internal["added"], internal["modified"], len(new_views)):
         raise ValueError("Revit added or changed too many internal elements for this batch.")
     for view, step in zip(new_views, plan["steps"]):
         if step["mode"] != "detailing":
@@ -491,7 +492,7 @@ def apply(document, plan, display):
             added = event.GetAddedElementIds()
             modified = event.GetModifiedElementIds()
             deleted = event.GetDeletedElementIds()
-            if added.Count > MAX_DETAILS or modified.Count > len(plan["ownership_ids"]) + preview.HOUSEKEEPING_MODIFIED or deleted.Count:
+            if added.Count > MAX_DETAILS or modified.Count > len(plan["ownership_ids"]) + side.MODIFIED_PER_BATCH or deleted.Count:
                 events.append(None)
                 return
             events.append(tuple({key(item) for item in items} for items in (added, modified, deleted)))

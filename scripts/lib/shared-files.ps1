@@ -26,6 +26,10 @@ $AmSharedFiles = @(
     # am-rhino2revit holds the copy. A test in each skill checks that the two files
     # match. Edit the source, then run scripts/sync-shared-files.ps1.
     @{ Source = 'skills/am-revit2rhino/scripts/transfer_units.py'; Copy = 'skills/am-rhino2revit/scripts/transfer_units.py' },
+    # New-view side elements (issue #593). The am-safe-change copy is the source;
+    # the am-issue-board clash view holds the copy. Edit the source, then run
+    # scripts/sync-shared-files.ps1.
+    @{ Source = 'skills/am-safe-change/scripts/view_side_elements.py'; Copy = 'skills/am-issue-board/scripts/view_side_elements.py' },
     # Skill loader tests (issue #297). One file, 14 copies. VERSIONED comes from a
     # scan of the skill's own scripts/, so every copy is the same file. Edit the
     # source, then run scripts/sync-shared-files.ps1.
