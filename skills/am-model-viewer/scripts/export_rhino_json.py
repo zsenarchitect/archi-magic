@@ -20,6 +20,9 @@ Optional inputs when run in Rhino: set `INPUTS = {...}` before executing this sc
   deadline_seconds soft deadline in seconds; writes partial file with truncated=true (default 240)
   include_layers   bool; include optional top-level `layers` array (default False)
   rooms            optional list of room dicts to include as top-level `rooms`
+  paths            optional list of path dicts to include as top-level `paths`
+                   (issue #324; each path needs "kind" and "points" in feet)
+  simulation       optional simulation config dict, passed through as-is
   title            optional override for source.title (recommended for public exports)
   z_min            optional stray-object crop below Z (document units; None disables)
   max_radius       optional stray-object crop outside XY radius (document units; None disables)
@@ -752,6 +755,9 @@ def verify_public_export(data_or_path, forbidden_tokens=None, allowed_tokens=Non
         cat = str(el.get("category") or "")
         if "::" in cat:
             violations.append("elements[%d].category contains full layer path '%s'" % (idx, cat))
+        el_layer = str(el.get("layer") or "")
+        if "::" in el_layer:
+            violations.append("elements[%d].layer contains full layer path '%s'" % (idx, el_layer))
         for field_name in ("name", "family", "type"):
             val = el.get(field_name)
             if val:
@@ -759,6 +765,13 @@ def verify_public_export(data_or_path, forbidden_tokens=None, allowed_tokens=Non
         params = el.get("params")
         if params:
             violations.append("elements[%d].params must be empty in public mode" % idx)
+
+    for idx, path in enumerate(data.get("paths") or []):
+        if isinstance(path, dict):
+            for field_name in ("name", "layer"):
+                val = str(path.get(field_name) or "")
+                if "::" in val:
+                    violations.append("paths[%d].%s contains full layer path '%s'" % (idx, field_name, val))
 
     for idx, lay in enumerate(data.get("layers") or []):
         if isinstance(lay, dict):
@@ -844,6 +857,8 @@ def build_rhino_export(
     deadline_seconds=DEADLINE_SECONDS,
     include_layers=False,
     rooms=None,
+    paths=None,
+    simulation=None,
     title=None,
     z_min=None,
     max_radius=None,
@@ -963,6 +978,7 @@ def build_rhino_export(
                 entry = {
                     "id": obj_id,
                     "category": layer_leaf_name(category),
+                    "layer": layer_leaf_name(full_path),
                     "name": "",
                     "family": "",
                     "type": "",
@@ -982,6 +998,7 @@ def build_rhino_export(
                 entry = {
                     "id": obj_id,
                     "category": category,
+                    "layer": full_path,
                     "name": obj_name,
                     "family": family,
                     "type": obj_type,
@@ -1053,11 +1070,32 @@ def build_rhino_export(
     if rooms is not None:
         data["rooms"] = list(rooms)
 
+    if paths is not None:
+        if privacy_mode == "public":
+            # Keep the route, drop the words: a public path keeps id, kind,
+            # points and closed, and a leaf layer name only.
+            clean_paths = []
+            for path in paths:
+                if not isinstance(path, dict):
+                    continue
+                clean = {k: path[k] for k in ("id", "kind", "points", "closed") if k in path}
+                if path.get("layer"):
+                    clean["layer"] = layer_leaf_name(str(path["layer"]))
+                clean_paths.append(clean)
+            data["paths"] = clean_paths
+        else:
+            data["paths"] = list(paths)
+
+    if simulation is not None:
+        data["simulation"] = dict(simulation)
+
     summary = {
         "status": "ok",
         "app": "rhino",
         "privacy": privacy_mode,
         "elements": len(elements),
+        "layered": sum(1 for el in elements if el.get("layer")),
+        "paths": len(data.get("paths") or []),
         "triangles": triangles,
         "truncated": truncated,
         "unit_scale_to_feet": round(unit_scale, 8),
@@ -1098,6 +1136,9 @@ def export_rhino_doc(doc, out_path=None, privacy="private", **kwargs):
         allowed.update(REVIT_CATEGORIES.values())
         if kwargs.get("category_map"):
             allowed.update(str(v) for v in kwargs["category_map"].values())
+        for path_entry in kwargs.get("paths") or []:
+            if isinstance(path_entry, dict) and path_entry.get("kind"):
+                allowed.add(str(path_entry["kind"]))
         try:
             verify_public_export(path, forbidden_tokens=private_tokens, allowed_tokens=allowed)
         except PublicExportViolationError:
@@ -1127,6 +1168,8 @@ def main(doc):
         deadline_seconds=float(INPUTS.get("deadline_seconds", DEADLINE_SECONDS)),
         include_layers=bool(INPUTS.get("include_layers", False)),
         rooms=INPUTS.get("rooms"),
+        paths=INPUTS.get("paths"),
+        simulation=INPUTS.get("simulation"),
         title=INPUTS.get("title"),
         z_min=INPUTS.get("z_min"),
         max_radius=INPUTS.get("max_radius"),
