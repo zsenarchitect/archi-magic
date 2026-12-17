@@ -687,7 +687,7 @@ try {
     Assert-True 'template: events are SessionStart and UserPromptSubmit' { ((@($tj.hooks.PSObject.Properties.Name) | Sort-Object) -join ',') -ceq 'SessionStart,UserPromptSubmit' } ((@($tj.hooks.PSObject.Properties.Name)) -join ',')
     Assert-True 'template: SessionStart has the matcher startup|resume' { @($tj.hooks.SessionStart).Count -eq 1 -and $tj.hooks.SessionStart[0].matcher -ceq 'startup|resume' } ''
     Assert-True 'template: UserPromptSubmit has one entry' { @($tj.hooks.UserPromptSubmit).Count -eq 1 } ''
-    $expectedLine = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<ARCHI_MAGIC_ROOT>\hooks\usage-guard\adapters\codex-hook.ps1"'
+    $expectedLine = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<ARCHI_MAGIC_ROOT>\plugins\core\hooks\usage-guard\adapters\codex-hook.ps1"'
     foreach ($evName in @('SessionStart', 'UserPromptSubmit')) {
         $entry = @($tj.hooks.$evName)[0]
         $hk = @($entry.hooks)
@@ -700,7 +700,7 @@ try {
             $m.Success -and (Test-Path -LiteralPath $m.Groups[1].Value -PathType Leaf) -and $m.Groups[1].Value.EndsWith('codex-hook.ps1')
         } ''
     }
-    Assert-True 'template: the raw text holds the escaped backslashes and the placeholder once per line' { ([regex]::Matches($rawTemplate, [regex]::Escape('<ARCHI_MAGIC_ROOT>\\hooks\\usage-guard\\adapters\\codex-hook.ps1'))).Count -eq 4 } ''
+    Assert-True 'template: the raw text holds the escaped backslashes and the placeholder once per line' { ([regex]::Matches($rawTemplate, [regex]::Escape('<ARCHI_MAGIC_ROOT>\\plugins\\core\\hooks\\usage-guard\\adapters\\codex-hook.ps1'))).Count -eq 4 } ''
     Assert-True 'template: no hook output field that blocks, no permissionDecision' { -not ($rawTemplate -match '(?i)permissionDecision|"decision"') } ''
 
     # ------------------------------------------------------------------
