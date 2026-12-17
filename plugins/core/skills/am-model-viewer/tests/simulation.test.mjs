@@ -11,7 +11,7 @@ import { core } from './load-core.mjs';
 import { buildViewerHtml, validateData } from '../../../../../mods/am-model-viewer/viewer/build.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, '../../..');
+const root = resolve(here, '../../../../..');
 const TEMPLATE = readFileSync(resolve(root, 'mods/am-model-viewer/viewer/template.html'), 'utf8');
 const CORE_SRC = readFileSync(resolve(root, 'mods/am-model-viewer/viewer/viewer-core.mjs'), 'utf8');
 const {
