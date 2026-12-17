@@ -664,3 +664,47 @@ marketplace must not promise a plugin it does not have.
    parse-only cover in writing. This prerequisite change does not
    touch the workflow.
 10. Fix the CONTRIBUTING checks table. See B.4.
+
+## PR 2 record (2026-12-17)
+
+Mapping final at merge base: core 31, revit 27, rhino 4. Total 62.
+The prerequisite table (core 27) plus am-sun-study, am-scan-to-bim and
+am-site-terrain and am-photo-plan in core, and am-detail-sheet and
+am-coord-round in revit. am-issue-board and am-markup-intake were split under the
+300-line cap (net 252 and 259).
+
+Step 4 isolation trial, Claude Code CLI 2.1.352, throwaway config dirs,
+marketplace added from the git branch (not a local path):
+
+- A2 transitive dependencies: PASS. Fresh install of archi-magic-core
+  pulled superpowers and frontend-design. Fresh install of the meta
+  plugin (declares only the three parts) pulled all five. Fresh install
+  of archi-magic-revit pulled core plus both external plugins. The meta
+  manifest therefore drops the two external names.
+- A3 update path: PASS with the documented steps. Simulated with a
+  local git marketplace: old flat archi-magic installed, source advanced
+  to the split tree, marketplace update alone left the meta plugin
+  "failed to load" (visible, not silent), then plugin update pulled the
+  three parts and all six plugins showed enabled after restart. The
+  README update steps say: update the marketplace, update the plugin,
+  run /reload-plugins.
+- A7 uninstall meta: parts stay installed and enabled; the CLI names
+  them as no longer needed and offers prune. The guard hook leaves with
+  the meta plugin.
+- A8 disable or uninstall core: disabling core is refused while revit
+  or rhino is enabled, with the exact command to disable all three.
+  Uninstalling core warns it is required; revit and rhino then show
+  "failed to load" in the plugin list. No silent half-state. With the
+  meta plugin present, the G1 guard hook also warns at session start
+  and names the install command.
+
+Token cost (plugin details, always-on): core ~5,858, revit ~5,474,
+rhino ~973, meta ~0. Parts total ~12,305. Core plus rhino ~6,831,
+which is 55% of the parts total, under the 60% pass mark in C.6.
+Superpowers (~706) and frontend-design (~59) are separate. Existing
+meta users save about nothing; the saving is for core-only and
+core-plus-rhino installs.
+
+Not proven by the CLI trial: the guard hook and the core session hooks
+inside a signed-in interactive session, and the update on a real user
+machine. Those stay on the desktop acceptance list.

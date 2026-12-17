@@ -16,8 +16,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "scripts" / "lib" / "handoff.py"
 SCHEMA = ROOT / "providers" / "shared" / "handoff.schema.json"
-FIXTURE = ROOT / "skills" / "am-markup-intake" / "tests" / "fixtures" / "visual-records.json"
-CONSOLIDATE = ROOT / "skills" / "am-markup-intake" / "scripts" / "consolidate.py"
+FIXTURE = ROOT / "plugins" / "core" / "skills" / "am-markup-intake" / "tests" / "fixtures" / "visual-records.json"
+CONSOLIDATE = ROOT / "plugins" / "core" / "skills" / "am-markup-intake" / "scripts" / "consolidate.py"
 
 
 def _load(path, name="handoff_under_test"):
@@ -304,8 +304,8 @@ def test_chain_tracker_to_safe_change(runs, tmp_path):
     tracker_data = json.loads(tracker.read_text(encoding="utf-8"))
     n_items = len(tracker_data["items"])
     assert n_items > 0
-    writer = ROOT / "skills" / "am-markup-intake" / "scripts" / "handoff.py"
-    reader = ROOT / "skills" / "am-safe-change" / "scripts" / "handoff.py"
+    writer = ROOT / "plugins" / "core" / "skills" / "am-markup-intake" / "scripts" / "handoff.py"
+    reader = ROOT / "plugins" / "revit" / "skills" / "am-safe-change" / "scripts" / "handoff.py"
     items = work / "items.json"
     rc, _, err = run_cli(writer, ["tracker-items", tracker, "--out", items], runs)
     assert rc == 0, err

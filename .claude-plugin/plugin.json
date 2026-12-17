@@ -1,6 +1,6 @@
 {
   "name": "archi-magic",
-  "description": "AEC skills for Claude Code. All skills are prefixed am-*.",
+  "description": "archi-magic for Claude Code: installs archi-magic-core, archi-magic-revit and archi-magic-rhino. All skills are prefixed am-*.",
   "author": {
     "name": "zsenarchitect"
   },
@@ -13,7 +13,8 @@
     "bim"
   ],
   "dependencies": [
-    "superpowers",
-    "frontend-design"
+    "archi-magic-core",
+    "archi-magic-revit",
+    "archi-magic-rhino"
   ]
 }

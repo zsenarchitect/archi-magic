@@ -20,7 +20,7 @@ Thank you for helping. This page is for people and for AI agents (such as Claude
 - Read `HOUSE-RULES.md`. Edit the rules only there. Every `SKILL.md` ends with a copy that `scripts/sync-house-rules.ps1` writes.
 - Every new `SKILL.md` needs a `metadata` block in its frontmatter (layer, app, mode, consumes, produces, next; values are strings, lists are space-separated). Copy a skill of the same kind and see `docs/plans/2026-12-13-skill-family-tree.md`, section 5. Then run `py -3 scripts/build-skill-index.py` to rebuild `providers/shared/skills-index.md` and `docs/skill-family-tree.md`. `--check` (run by `check-skills.ps1`) fails on a missing block, a wrong value, an unknown `next` skill, a consumed kind with no producer, or a `write` skill that names neither `am-safe-change` nor a copies-only rule.
 - For anything the user sees (the 3D viewer, tables, cursors, colors), read `design/DESIGN-SYSTEM.md` **first**, before you write the feature. See "Design".
-- Some files are copies. The 3D viewer files in `skills/am-model-viewer/viewer/` are copied from `mods/am-model-viewer/viewer/`. Edit the source, then run `scripts/sync-shared-files.ps1` (and `scripts/sync-design-tokens.ps1` first when you change tokens). The check fails when a copy differs from its source.
+- Some files are copies. The 3D viewer files in `plugins/core/skills/am-model-viewer/viewer/` are copied from `mods/am-model-viewer/viewer/`. Edit the source, then run `scripts/sync-shared-files.ps1` (and `scripts/sync-design-tokens.ps1` first when you change tokens). The check fails when a copy differs from its source.
 
 ## What to run
 
@@ -28,21 +28,21 @@ These are the checks CI runs (see `.github/workflows/check-skills.yml`). Run the
 
 | Check | Command | When |
 |---|---|---|
-| Skills, names, README rows, house rules, shared files, your local private-terms list | `pwsh -File scripts/check-skills.ps1` (also under Windows PowerShell 5.1) | any change to `skills/`, `HOUSE-RULES.md`, README, shared files |
+| Skills, names, README rows, house rules, shared files, your local private-terms list | `pwsh -File scripts/check-skills.ps1` (also under Windows PowerShell 5.1) | any change to `plugins/*/skills/`, `HOUSE-RULES.md`, README, shared files |
 | No pinned plugin version | `pwsh -File scripts/check-version-bump.ps1` | any change to a `plugin.json` or the marketplace |
 | Repo checks mutation table | `.\scripts\tests\test-checks.ps1` | a change to `scripts/check-*.ps1` |
 | Theme logic | `node design/tests/theme.test.js` | a change to `design/` |
-| 3D viewer (camera, gumball, walk, pet) | in `skills/am-model-viewer`: `npm ci`, then `npm test`, then `npm run mutate` | a change to the viewer core or template |
-| Viewer in a real browser | open a built page and run `skills/am-model-viewer/tests/browser-check.js` in the page | a change to the viewer page |
-| Python tests | `python3 -m pytest -q tests` in each `skills/*/tests` and `mods/*/tests` that has `test_*.py`. On Windows: `scripts\run-python-tests.ps1` (see below) | a change to those skills or mods |
-| Hooks and doctor | `.\hooks\tests\*.ps1`, `.\skills\am-doctor\tests\*.ps1` | a change to hooks or `am-doctor` |
+| 3D viewer (camera, gumball, walk, pet) | in `plugins/core/skills/am-model-viewer`: `npm ci`, then `npm test`, then `npm run mutate` | a change to the viewer core or template |
+| Viewer in a real browser (manual, not in CI) | open a built page and run `plugins/core/skills/am-model-viewer/tests/browser-check.js` in the page | a change to the viewer page |
+| Python tests | `python3 -m pytest -q tests` in each `plugins/*/skills/*/tests`, `mods/*/tests` and `scripts/tests` folder that has `test_*.py`. On Windows: `scripts\run-python-tests.ps1` (see below) | a change to those skills or mods |
+| Hooks and doctor | the named `.\plugins\core\hooks\tests\test-*.ps1`, `.\hooks\tests\test-guard.ps1` and `.\plugins\core\skills\am-doctor\tests\test-*.ps1` files that CI runs by name (see the workflow) | a change to hooks or `am-doctor` |
 | Every `.ps1` parses under Windows PowerShell 5.1 | CI runs it | scripts must be ASCII-only and 5.1-compatible |
 
 If you cannot run one of them, do not skip it silently. Write it under "Not verified" in the pull request and let CI decide.
 
 Before you open a pull request, also do these checks:
 
-- Run `git grep -n` for each file, function and command that you changed. Run the tests of every user that you find. Other skills can keep their own test of a shared script (for example `skills/am-backlog/tests/test_build_skill_index.py`).
+- Run `git grep -n` for each file, function and command that you changed. Run the tests of every user that you find. Other skills can keep their own test of a shared script (for example `plugins/core/skills/am-backlog/tests/test_build_skill_index.py`).
 - Keep a public function signature backward compatible, or update every caller and its tests in the same pull request.
 - A test that pads or counts the lines of a real repo file computes the numbers from that file. Never hard-code them.
 - A fake of an operating-system object must also work on Linux (see "Python skill tests on Windows" below). For a Windows-only field such as `st_file_attributes`, use a plain object (`types.SimpleNamespace`), not `os.stat_result`.
@@ -107,13 +107,13 @@ At start, Revit can show "Security - Unsigned Add-In" or "Security - Signed Add-
   py -3 -m pip install --user -r requirements-dev.txt
   ```
   pip can warn that its Scripts folder is not on PATH. That is fine: always run `py -3 -m pytest`, not `pytest`.
-- **Run the tests as CI does** with the local runner. It finds `py -3`, `python` or `python3`, skips the Store alias and the pyRevit CPython, and runs pytest in each `skills/*/tests` and `mods/*/tests` folder:
+- **Run the tests as CI does** with the local runner. It finds `py -3`, `python` or `python3`, skips the Store alias and the pyRevit CPython, and runs pytest in each `plugins/*/skills/*/tests`, `mods/*/tests` and `scripts/tests` folder:
   ```
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-python-tests.ps1
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-python-tests.ps1 -Skill am-doctor,am-markup-intake
   ```
   It runs every folder and prints one pass or FAIL line for each. Exit 0 means all passed. Exit 3 means pytest is not installed: run the install line above. `-Python <python.exe>` picks a Python.
-- **Run one skill's tests** by hand from the skill folder: `cd skills/<skill>`, then `py -3 -m pytest -q tests`.
+- **Run one skill's tests** by hand from the skill folder: `cd plugins/<plugin>/skills/<skill>`, then `py -3 -m pytest -q tests`.
 - **CI runs the Python tests on Linux and on Windows.** The Linux run (`check` job) must pass. The Windows run (`windows-pytest` job) uses the runner above, and it must pass too. Common Windows traps: read and write text with `encoding="utf-8"`, do not let text mode add `\r` to bytes a test compares, and skip symlink cases when the account cannot create symlinks. Before you report a Windows failure as yours, run the same test on a clean branch from `upstream/main`, or read the `windows-pytest` log of a recent `main` run.
 
 ## Pull requests

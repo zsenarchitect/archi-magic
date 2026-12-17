@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Run the Python tests on this computer, as CI does: pytest in each skills/*/tests,
-  mods/*/tests, plugins/*/skills/*/tests, and scripts/tests folder that has
+  Run the Python tests on this computer, as CI does: pytest in each plugins/*/skills/*/tests,
+  mods/*/tests, and scripts/tests folder that has
   test_*.py files.
 
 .DESCRIPTION

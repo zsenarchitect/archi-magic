@@ -45,6 +45,6 @@ Claude Code keeps using the plugin as before: skills, hooks, agents and commands
 
 ## Keep the files current
 
-- The safety rules in `shared/ARCHI-MAGIC.md` are copied from `HOUSE-RULES.md` and `hooks/session-rules.md`. After you change either source, run `scripts/sync-house-rules.ps1`.
+- The safety rules in `shared/ARCHI-MAGIC.md` are copied from `HOUSE-RULES.md` and `plugins/core/hooks/session-rules.md`. After you change either source, run `scripts/sync-house-rules.ps1`.
 - After you add, rename or change the description of a skill, run `py -3 scripts/build-skill-index.py`.
 - `scripts/check-skills.ps1` fails when a copied block or the index is out of date.
