@@ -667,12 +667,11 @@ marketplace must not promise a plugin it does not have.
 
 ## PR 2 record (2026-12-17)
 
-Mapping final at merge base: core 30, revit 26, rhino 4. Total 60.
+Mapping final at merge base: core 30, revit 27, rhino 4. Total 61.
 The prerequisite table (core 27) plus am-sun-study, am-scan-to-bim and
-am-site-terrain in core, and am-detail-sheet in revit. Two skills were
-still in flight at the freeze point (am-coord-round for revit,
-am-photo-plan for core); their PRs place them in the plugin folder when
-they land. am-issue-board and am-markup-intake were split under the
+am-site-terrain in core, and am-detail-sheet and am-coord-round in
+revit. One skill was still in flight at the freeze point (am-photo-plan
+for core); its PR places it in the plugin folder when it lands. am-issue-board and am-markup-intake were split under the
 300-line cap (net 252 and 259).
 
 Step 4 isolation trial, Claude Code CLI 2.1.352, throwaway config dirs,

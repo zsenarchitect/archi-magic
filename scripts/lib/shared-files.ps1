@@ -80,6 +80,7 @@ $AmSharedFiles = @(
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-sun-study/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-scan-to-bim/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-site-terrain/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-coord-round/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-workset-audit/scripts/handoff.py' },
     # Phase 3: watched runner
     # Watched child process runner (ConvertTo-ArgString, Invoke-CliWatched). Every app helper uses its own
