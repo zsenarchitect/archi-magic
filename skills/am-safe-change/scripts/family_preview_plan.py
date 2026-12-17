@@ -10,6 +10,7 @@ import re
 import sys
 
 from focus_view_preview import close_values, load, triple
+import view_side_elements as side
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from run_record import run_problem  # noqa: E402
@@ -186,19 +187,20 @@ def verify_run(plan, record, kept=False):
     modified_rows = changes.get("modified", [])
     modified = [str(row["id"]) for row in modified_rows]
     categories = changes.get("by_category")
-    # Revit 2026 adds companion elements with a new 3D view (camera, section
-    # box, sun settings, viewport, work plane grid, reference plane data) and
-    # touches the owner Family element. Allow only those, and only with a view.
+    # Revit 2026 adds companion elements with a new 3D view and touches the
+    # owner Family element. The shared allow-list in view_side_elements.py
+    # names them and bounds the count; allow them only with a new view.
     companion = [row for row in rows if str(row["id"]) != view_id]
-    allowed = (None, "", "Cameras", "Section Boxes", "Sun Path", "Viewports", "Work Plane Grid", "Views")
     if (created and rows and added and view_id in added
-            and all(row.get("category") in allowed for row in companion) and len(added) <= 16):
+            and all(side.is_side_category(row.get("category"), ("Views",)) for row in companion)
+            and side.within_limit(companion, [], 1)):
         extra_ok = True
     else:
         extra_ok = False
     other_modified = [row for row in modified_rows if str(row["id"]) != view_id]
     modified_ok = (modified in ([], [view_id]) or (
-        len(other_modified) == 1 and other_modified[0].get("class") == "Family"
+        len(other_modified) == 1 and side.is_side_element(
+            {"class": other_modified[0].get("class")}, set(), modified=True)
         and set(modified) <= {view_id, str(other_modified[0]["id"])}))
     if (changes.get("deleted_count") != 0
             or changes.get("other_documents") or changes.get("deleted") != []

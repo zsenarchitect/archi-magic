@@ -63,7 +63,7 @@ This file is the short core: the rules, the two output steps and the index below
 | [references/family-metadata-reads.md](references/family-metadata-reads.md) | The user works with the local family library index, or reviews, tests or places a family (probe, rollback, Keep/Discard) |
 | [references/family-type-table.md](references/family-type-table.md) | The user wants to create many family types from a CSV table, export the family, or batch load it into a project |
 | [references/family-formula-dependencies.md](references/family-formula-dependencies.md) | The user copies parameters or formulas between families, or reloads a family with transferred parameters |
-| [references/cad-layout-preview.md](references/cad-layout-preview.md) | The user wants walls, doors and rooms proposed from DWG layers |
+| [references/cad-layout-preview.md](references/cad-layout-preview.md) | The user wants walls, doors and rooms proposed from DWG layers, or created after the rollback probe (Keep/Discard, not live-verified yet) |
 | [references/model-cleanup-inventory.md](references/model-cleanup-inventory.md) | The user asks which views, templates, filters, scope boxes or CAD imports are unused, or wants a cleanup preview |
 
 The metric ids are `warnings`, `links_unloaded`, `links_unpinned`, `links_not_shared`, `links_far`, `links_total`, `in_place_families`, `rooms_unplaced`, `rooms_not_enclosed`, `rooms_redundant`, `duplicate_marks`, `cad_imported`, `cad_links`, `heavy_2d_views`, `views_not_on_sheets`, `color_schemes` and `file_size`. The thresholds are in `references/checks-catalog.md`.
@@ -102,6 +102,10 @@ After the short report, write one `findings` hand-off for `am-safe-change` and `
 ## Source and license
 
 The check list and the warning thresholds are adapted from `audit-model` and `linked-model-check` in [Utopia5327/claude-plugin-for-revit-bim](https://github.com/Utopia5327/claude-plugin-for-revit-bim/tree/08545c1a6e2cca1ca6cd9d5a1ae6567393f573de/skills) at commit `08545c1a6e2cca1ca6cd9d5a1ae6567393f573de`, by Manas Bhatia, MIT License (see `LICENSE-utopia5327.txt` in this folder). Changes in archi-magic: renamed to `am-model-health`; rewrote the Dynamo Python scripts as one pyRevit Agent Runtime `run_query` script (no DocumentManager, no `OUT`, no CSV writes); added room, duplicate-Mark, view and file-size checks; the dashboard; and the archi-magic house rules below.
+
+## Time-saved log (issue #184)
+
+After a completed audit, log the run: `python skills/am-doctor/scripts/time_log.py log --skill am-model-health --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
 
 ## House rules (all am-* skills)
 

@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib
 import detail_views as dv  # noqa: E402
 import side_effects as se  # noqa: E402
 import detail_marker_logic as dm  # noqa: E402
+import view_side_elements as side  # noqa: E402
 
 
 def new_view_categories(preview):
@@ -48,7 +49,11 @@ def new_view_categories(preview):
     changes too. The side-effects command checks the counts per new view.
     """
     cats = set(preview.get("expected_dependent_categories") or [])
-    cats.update(["Views", "Viewports", "Sheets", "Sun Path", "Work Plane Grid", dm.NO_CATEGORY])
+    # The shared new-view allow-list (#593), plus the planned view and sheet.
+    # A section view has no camera, section box or elevation marker.
+    cats.update(name for name in side.CATEGORY_NAMES
+                if name not in ("Cameras", "Section Boxes", "Elevations"))
+    cats.add(dm.NO_CATEGORY)
     return sorted(cats)
 
 

@@ -178,6 +178,10 @@ Decode the `payload` JSON. The report shows material area and volume by material
 
 Exit code 0 means every supplied row has a factor. Exit code 1 means the report has unmapped materials. Exit code 2 means an input error. The report covers the supplied takeoff rows and factors. Keep the files outside the public repository.
 
+## Time-saved log (issue #184)
+
+After a completed audit, log the run: `python skills/am-doctor/scripts/time_log.py log --skill am-material-audit --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
+
 ## House rules (all am-* skills)
 
 - Write to the user in the language set in am-welcome (`language` in `%LOCALAPPDATA%\archi-magic\settings.json`); with no setting, write English. English follows ASD-STE100 Simplified Technical English, and other languages use the same style: short sentences (max 20 words for instructions, 25 for descriptions), active voice, one instruction in each sentence that starts with the verb, one word for one meaning, and each technical term explained the first time, because many users are architects, not programmers. Code, file names, tool names, commands, error text and everything you post to GitHub stay in English (the repository is public).
