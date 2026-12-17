@@ -4,7 +4,7 @@ param([switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $env:APPDATA 'pyRevit-Master\bin\pyrevit.exe'
 
-$setup = Join-Path $PSScriptRoot '..\skills\am-pyrevit7-setup\scripts\pyrevit7-setup.ps1'
+$setup = Join-Path $PSScriptRoot '..\plugins\revit\skills\am-pyrevit7-setup\scripts\pyrevit7-setup.ps1'
 function Invoke-CheckedCommand($Program, [string[]]$Arguments) {
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program $Arguments failed ($LASTEXITCODE)." }

@@ -1,0 +1,17 @@
+{
+  "name": "archi-magic-core",
+  "description": "Core archi-magic skills for Claude Code: welcome, feedback, backlog, research, typology, office and file tools, and the session hooks. Revit and Rhino skills are separate plugins.",
+  "author": {
+    "name": "zsenarchitect"
+  },
+  "repository": "https://github.com/zsenarchitect/archi-magic",
+  "keywords": [
+    "aec",
+    "architecture",
+    "bim"
+  ],
+  "dependencies": [
+    "superpowers",
+    "frontend-design"
+  ]
+}

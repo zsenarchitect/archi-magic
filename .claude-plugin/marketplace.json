@@ -13,12 +13,17 @@
     {
       "name": "archi-magic",
       "source": "./",
-      "description": "AEC skills for Claude Code. All skills are prefixed am-*. Also installs superpowers and frontend-design."
+      "description": "archi-magic for Claude Code: installs archi-magic-core, archi-magic-revit and archi-magic-rhino (all am-* skills), plus superpowers and frontend-design."
+    },
+    {
+      "name": "archi-magic-core",
+      "source": "./plugins/core",
+      "description": "Core archi-magic skills for Claude Code: welcome, feedback, backlog, research, typology, office and file tools, and the session hooks. Also installs superpowers and frontend-design."
     },
     {
       "name": "archi-magic-rhino",
       "source": "./plugins/rhino",
-      "description": "Rhino skills for Claude Code. Layer cleanup for Rhino 8 and 9 documents through rhino-mcp. Needs archi-magic-core."
+      "description": "Rhino skills for Claude Code: setup, model health, area report and layer cleanup for Rhino 8 and 9 through rhino-mcp. Needs archi-magic-core."
     },
     {
       "name": "superpowers",
@@ -67,7 +72,7 @@
     {
       "name": "archi-magic-revit",
       "source": "./plugins/revit",
-      "description": "Revit skills for Claude Code. Look up the Revit API in the version-exact docs shipped with each installed Revit year. Needs archi-magic-core."
+      "description": "Revit skills for Claude Code: safe model changes, model health, schedules, areas, families and version-exact Revit API docs. Needs archi-magic-core."
     }
   ]
 }

@@ -1,9 +1,12 @@
 <#
 .SYNOPSIS
-  Drift guard for the archi-magic plugin(s). Skill folders are read from skills/ (today) and
-  plugins/*/skills/ (after the planned split, docs/plans/2026-10-24-plugin-split.md). Fails (exit 1) when:
+  Drift guard for the archi-magic plugins (docs/plans/2026-10-24-plugin-split.md). Skill
+  folders are read from plugins/*/skills/. The meta plugin archi-magic (repo root) holds no
+  skills and no agents; its only hook is the guard hook. Fails (exit 1) when:
     - no skill folder is found at all
-    - a folder under skills/ does not start with "am-"
+    - a root skills/ or agents/ folder exists (the meta holds neither)
+    - the root hooks/hooks.json runs anything but the guard hook
+    - a skill folder does not start with "am-"
     - a skill folder has no SKILL.md
     - the SKILL.md frontmatter "name" is not the folder name
     - the SKILL.md frontmatter has no "description"
@@ -15,8 +18,8 @@
     - more than one hooks.json (root or plugins/*) runs the rules hook (it must appear once per session)
     - a skill file names a skill with the old namespace "archi-magic:am-" (it breaks when a skill moves plugin)
     - a plugins/*/.claude-plugin/plugin.json "name" differs from its marketplace.json entry name
-    - a skill folder exists in both skills/ and plugins/*/skills/ (a skill must live in one place only)
-    - a moved skill (plugins/*/skills/) has a SKILL.md longer than 300 lines without the house rules
+    - a skill folder exists in two plugins (a skill must live in one place only)
+    - a SKILL.md is longer than 300 lines without the house rules
     - any SKILL.md is over 70000 bytes (target 40000; the largest files are still over it, see the limit comment)
     - a shared-file copy (scripts/lib/shared-files.ps1) differs from its source
     - a Rhino skill script does not print its result as one RESULT_PREFIX ("AM_RESULT ") line
@@ -70,19 +73,20 @@ $denyScanned = 0
 $readme = [IO.File]::ReadAllText((Join-Path $Root 'README.md'))
 # HOUSE-RULES.md is the single source; every SKILL.md must end with an identical copy.
 $houseRules = ([IO.File]::ReadAllText((Join-Path $Root 'HOUSE-RULES.md')) -replace "`r`n", "`n").Trim()
-$rootSkills = Join-Path $Root 'skills'
+# Split layout (PR 2): every skill lives in exactly one of plugins/core, plugins/revit
+# or plugins/rhino. The meta plugin at the repo root holds no skills and no agents.
+foreach ($rootFolder in 'skills', 'agents') {
+    if (Test-Path -LiteralPath (Join-Path $Root $rootFolder)) {
+        $problems.Add("root $rootFolder/ exists; the meta plugin holds no $rootFolder (skills live in plugins/*/skills/, agents in plugins/core/agents/)")
+    }
+}
 $splitSkillRoots = @(Get-ChildItem (Join-Path $Root 'plugins\*\skills') -Directory -ErrorAction SilentlyContinue)
-$dirs = @(@(Get-ChildItem $rootSkills -Directory -ErrorAction SilentlyContinue) +
-          @($splitSkillRoots | ForEach-Object { Get-ChildItem $_.FullName -Directory }) | Sort-Object Name)
-if ($dirs.Count -eq 0) { Write-Host 'FAIL: no skill folders found under skills/ or plugins/*/skills/'; exit 1 }
-# Transition layout: a skill may live in skills/ or in plugins/*/skills/, but in only
-# one place. The full split (PR 2) removes the root skills/ folder. Until then, a skill
-# in both places is a duplicate and fails. A pilot (one skill moved, the rest flat)
-# stays green.
+$dirs = @($splitSkillRoots | ForEach-Object { Get-ChildItem $_.FullName -Directory } | Sort-Object Name)
+if ($dirs.Count -eq 0) { Write-Host 'FAIL: no skill folders found under plugins/*/skills/'; exit 1 }
 $seenSkills = @{}
 foreach ($d in $dirs) {
     if ($seenSkills.ContainsKey($d.Name)) {
-        $problems.Add("$($d.Name) : skill exists in two places (skills/ and plugins/*/skills/); keep it in one place only")
+        $problems.Add("$($d.Name) : skill exists in two places (two plugins); keep it in one place only")
     } else {
         $seenSkills[$d.Name] = $true
     }
@@ -126,17 +130,10 @@ foreach ($d in $dirs) {
     if (-not ($text -replace "`r`n", "`n").TrimEnd().EndsWith("`n`n" + $houseRules)) {
         $problems.Add("$n : house rules differ from HOUSE-RULES.md (run scripts/sync-house-rules.ps1)")
     }
-    # Size cap: a moved skill (plugins/*/skills/) must fit in 300 lines without the
-    # house rules. The count excludes the house-rules tail, which no skill can split;
-    # its length is read from HOUSE-RULES.md, so a longer tail does not eat the cap.
-    # Flat skills (skills/) have no cap yet: 5 of them are over the cap today,
-    # and they get their split pass when they move. The cap bites at move time, one
-    # skill at a time.
-    $isSplitSkill = $false
-    foreach ($sr in $splitSkillRoots) {
-        if ($d.FullName.StartsWith($sr.FullName, [StringComparison]::OrdinalIgnoreCase)) { $isSplitSkill = $true }
-    }
-    if ($isSplitSkill) {
+    # Size cap: a SKILL.md must fit in 300 lines without the house rules. The count
+    # excludes the house-rules tail, which no skill can split; its length is read from
+    # HOUSE-RULES.md, so a longer tail does not eat the cap.
+    if ($true) {
         $houseRuleLines = @($houseRules -split "`n").Count
         $bodyLines = @(($text -replace "`r`n", "`n").TrimEnd() -split "`n").Count - $houseRuleLines
         if ($bodyLines -gt 300) {
@@ -199,6 +196,26 @@ foreach ($hf in $hookFiles) {
 }
 if ($rulesOwners.Count -eq 0) { $problems.Add('no hooks.json (hooks/ or plugins/*/hooks/) has a SessionStart command hook that reads session-rules.md') }
 if ($rulesOwners.Count -gt 1) { $problems.Add("the rules hook is in $($rulesOwners.Count) hooks.json files ($($rulesOwners -join ', ')); it must be in exactly one") }
+# The meta plugin (repo root) holds only the guard hook. Any other root hook would run
+# for every install, including core-only installs that never asked for it.
+$metaHooks = Join-Path $Root 'hooks/hooks.json'
+if (Test-Path -LiteralPath $metaHooks) {
+    try {
+        $mh = [IO.File]::ReadAllText($metaHooks) | ConvertFrom-Json
+        foreach ($ev in $mh.hooks.PSObject.Properties) {
+            foreach ($entry in @($ev.Value)) {
+                foreach ($h in @($entry.hooks)) {
+                    $cmd = (@($h.command) + @($h.args)) -join ' '
+                    if ($cmd -notmatch 'guard\.ps1') {
+                        $problems.Add("root hooks/hooks.json runs a non-guard hook ($($ev.Name)); the meta holds only the guard hook, session hooks live in plugins/core/hooks/")
+                    }
+                }
+            }
+        }
+    } catch {
+        $problems.Add("$metaHooks is not valid JSON: $($_.Exception.Message)")
+    }
+}
 $rulesMd = if ($rulesOwners.Count -ge 1) { Join-Path (Split-Path -Parent $rulesOwners[0]) 'session-rules.md' } else { Join-Path $Root 'hooks/session-rules.md' }
 $maxRuleLines = 14
 if (-not (Test-Path -LiteralPath $rulesMd)) {

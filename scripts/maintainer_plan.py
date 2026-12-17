@@ -25,7 +25,7 @@ Usage:
       agents. Overlap of two globs is judged conservatively.
 
   issue-status
-      Complements skills/am-backlog/scripts/backlog_inventory.py (lists
+      Complements plugins/core/skills/am-backlog/scripts/backlog_inventory.py (lists
       issues, PRs and branches with comment counts; read comments with its
       --comments NUMBER). This command adds the link between issues and PR
       states, and shows the issue comment count too.
