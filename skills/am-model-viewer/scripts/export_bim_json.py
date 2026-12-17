@@ -50,6 +50,11 @@ VIEW3D_NAME = "{3D}"
 # Leave LEVEL empty for all levels, or give a level name, for example "Level 1".
 LEVEL = ""
 OUT_PATH = None  # None: %TEMP%\am-model-viewer\<model title>.json
+# Optional simulation data (issue #324), passed through as-is when set.
+# Each path needs "kind" and "points" ([x, y, z] in feet). The viewer
+# drops and counts invalid paths at load time.
+PATHS = []
+SIMULATION = None  # for example {"seed": 7, "step": 0.05, "speed": 2}
 # ---------------------------------------------------------------------------
 
 
@@ -225,6 +230,78 @@ def type_names(doc, element):
     return family, type_name
 
 
+def _clean_text(value):
+    # Duck-typed: Revit text is a .NET string, not always a Python str.
+    try:
+        return value.strip()
+    except Exception:
+        return ""
+
+
+def element_layer_name(category_name, params=None, room_name="", department="", space_name=""):
+    """The optional element "layer" from rooms, areas and departments.
+
+    A family instance in a room reads "Rooms::<Department>::<Room name>"
+    (the department part drops out when the room has none). A room, area or
+    space element reads "Rooms::<Department>" and the like. Any other
+    element with a Department parameter reads "Departments::<Department>".
+    Everything else gets no layer: the field is optional in the schema.
+    """
+    dept = _clean_text(department)
+    if not dept and params:
+        dept = _clean_text(params.get("Department"))
+    room = _clean_text(room_name)
+    if room:
+        return "::".join(["Rooms"] + ([dept] if dept else []) + [room])
+    space = _clean_text(space_name)
+    if space:
+        return "::".join(["Spaces"] + ([dept] if dept else []) + [space])
+    category = _clean_text(category_name)
+    if category in ("Rooms", "Areas", "Spaces"):
+        return "::".join([category] + ([dept] if dept else []))
+    if dept:
+        return "Departments::" + dept
+    return ""
+
+
+def _param_text(element, built_in_name):
+    built_in = getattr(BuiltInParameter, built_in_name, None)
+    if built_in is None:
+        return ""
+    try:
+        param = element.get_Parameter(built_in)
+        if param is not None and param.HasValue:
+            return param.AsString() or ""
+    except Exception:
+        pass
+    return ""
+
+
+def room_info(element):
+    """(room name, department, space name) for an element, empty when none.
+
+    FamilyInstance.Room and .Space raise on elements that have no room, so
+    every read is guarded. Room and area elements do not come here: their
+    own category and Department parameter name their layer.
+    """
+    for attr, is_room in (("Room", True), ("Space", False)):
+        try:
+            holder = getattr(element, attr, None)
+        except Exception:
+            continue
+        if holder is None:
+            continue
+        try:
+            name = holder.Name or ""
+        except Exception:
+            name = ""
+        dept = _param_text(holder, "ROOM_DEPARTMENT")
+        if is_room:
+            return name, dept, ""
+        return "", dept, name
+    return "", "", ""
+
+
 def level_name(doc, element):
     try:
         level_id = element.LevelId
@@ -308,6 +385,12 @@ def export():
                 continue
             family, type_name = type_names(doc, element)
             rgb = material_color(doc, builder, category, color_cache)
+            params = element_params(element)
+            if category.Name in ("Rooms", "Areas", "Spaces"):
+                layer = element_layer_name(category.Name, params)
+            else:
+                room_name, department, space_name = room_info(element)
+                layer = element_layer_name(category.Name, params, room_name, department, space_name)
             entry = {
                 "id": id_value(element.Id),
                 "category": category.Name,
@@ -315,9 +398,11 @@ def export():
                 "family": family,
                 "type": type_name,
                 "level": level_name(doc, element),
-                "params": element_params(element),
+                "params": params,
                 "mesh": {"vertices": builder.vertices, "indices": builder.indices},
             }
+            if layer:
+                entry["layer"] = layer
             if rgb is not None:
                 entry["color"] = rgb  # colour only, no material name (viewer "Material" mode)
             elements.append(entry)
@@ -332,6 +417,10 @@ def export():
         "elements": elements,
         "annotations": [{"text": "Internal origin", "position": [0, 0, 0]}],
     }
+    if PATHS:
+        data["paths"] = list(PATHS)
+    if SIMULATION:
+        data["simulation"] = dict(SIMULATION)
 
     path = OUT_PATH
     if not path:
@@ -346,7 +435,8 @@ def export():
     with codecs.open(path, "w", "utf-8") as handle:
         handle.write(text)
 
-    print(json.dumps({"path": path, "source": source_name, "elements": len(elements), "triangles": triangles, "sectionBox": section_box, "skipped": skipped}))
+    layered = sum(1 for el in elements if el.get("layer"))
+    print(json.dumps({"path": path, "source": source_name, "elements": len(elements), "layered": layered, "paths": len(data.get("paths") or []), "triangles": triangles, "sectionBox": section_box, "skipped": skipped}))
 
 
 if os.environ.get("AM_EXPORT_SKIP_RUN") != "1":  # the unit tests import this file with fakes
