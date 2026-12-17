@@ -201,22 +201,15 @@ The exporter writes `am-model-viewer/1`. Files with the old name `am-bim-viewer/
   }],
   "annotations": [{ "text": "N (+Y)", "position": [-10, 12, 0] }],
   "layers": [], "rooms": [],
-  "paths": [{ "kind": "car-path", "points": [[0, 0, 0], [40, 0, 0]] }],
-  "simulation": { "seed": 7, "step": 0.05 }
+  "paths": [{ "kind": "car-path", "points": [[0, 0, 0], [40, 0, 0]] }], "simulation": { "seed": 7 }
 }
 ```
 
-`source.app` is `"revit"` or `"rhino"`. Older files with no `source.app` read as `"revit"`. Revit exports use integer element IDs. Rhino exports use object GUID strings as IDs. Top-level `layers` and `rooms` are optional reserved arrays for layer metadata and room summaries. The element `layer`, top-level `paths` and `simulation` fields are optional simulation data (issue #324); old files without them load as before. See "Simulation foundation" below. A deadline-capped export adds `"truncated": true`.
+`source.app` is `"revit"` or `"rhino"`. Older files with no `source.app` read as `"revit"`. Revit exports use integer element IDs. Rhino exports use object GUID strings as IDs. Top-level `layers` and `rooms` are optional reserved arrays for layer metadata and room summaries. The element `layer`, top-level `paths` and `simulation` fields are optional simulation data (issue #324); old files without them load as before, and a file with valid paths or `"simulation": { "enabled": true }` runs a deterministic fixed-step loop (`__bim.debug.frame(t)` steps to time `t`). The schema, loop, results shape and scale bounds are in [references/simulation.md](references/simulation.md). A deadline-capped export adds `"truncated": true`.
 
 An element can also have `"color": [r, g, b]` (whole numbers 0 to 255). It is the diffuse colour of the main material of the element, the material with the largest face area. The file holds the colour only, never a material name. The viewer "material" colour button shows it. An element with no colour keeps its category value.
 
 `vertices` is a flat list of x, y, z in feet. `indices` holds three vertex indices for each triangle. A parameter with a unit is `{ "v": number, "u": "ft" | "sq ft" | "cu ft" }`. The panel shows it in feet and metres.
-
-## Simulation foundation (issue #324)
-
-- A file with valid `paths`, or with `"simulation": { "enabled": true }`, runs a continuous fixed-step loop. Every other file keeps the on-demand render. Invalid paths drop out and count; they never block the model.
-- Simulation time moves in fixed steps from a seeded random source, so the same seed repeats the same run. `__bim.debug.frame(t)` steps to time `t` for tests and captures; `__bim.sim` holds `get`, `step` and `freeze`.
-- The full schema, the shared results shape and the scale bounds are in [references/simulation.md](references/simulation.md). Agents come later: #322, then #321, then #323; #318 needs only this foundation.
 
 ## Test hooks (`window.__bim`) and UI interaction checklist
 
