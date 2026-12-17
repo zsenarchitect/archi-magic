@@ -61,6 +61,7 @@ flowchart TB
     am_workset_audit["am-workset-audit"]
   end
   subgraph L3["L3 Gate and writers"]
+    am_coord_round["am-coord-round"]
     am_corner_guard["am-corner-guard"]
     am_detail_sheet["am-detail-sheet"]
     am_floor_drain["am-floor-drain"]
@@ -125,6 +126,7 @@ flowchart TB
 | `am-backlog` | L0 | none | meta | - | - | - |
 | `am-bep-docs` | L4 | office | write | - | - | - |
 | `am-blender-model` | L1 | files | write | - | geometry | - |
+| `am-coord-round` | L3 | none | gate | findings | findings | - |
 | `am-corner-guard` | L3 | revit | write | - | - | - |
 | `am-d5-lite` | L1 | none | write | - | image-set | - |
 | `am-design-principles` | L2 | none | read | - | findings | - |
