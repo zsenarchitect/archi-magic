@@ -150,7 +150,7 @@ if (-not (Test-Path -LiteralPath $SetupScript)) {
             if ($inst.Ok) {
                 foreach ($e in $inst.Entries.Values) {
                     if ($e.Name -eq 'archi-magic-revit' -and $e.InstallPath) {
-                        $cand = Join-Path $e.InstallPath 'skills\am-pyrevit7-setup\scripts\pyrevit7-setup.ps1'
+                        $cand = Join-Path $e.InstallPath 'plugins\revit\skills\am-pyrevit7-setup\scripts\pyrevit7-setup.ps1'
                         if (Test-Path -LiteralPath $cand) { $SetupScript = $cand }
                     }
                 }

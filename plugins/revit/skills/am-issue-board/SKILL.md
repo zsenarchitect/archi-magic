@@ -165,121 +165,15 @@ It then applies `SetListType`, `SetIndentLevel`, `SetBoldStatus` and `SetUnderli
 
 ## Check packs: team-authored rules (issue #180)
 
-Teams can define custom quality checks as JSON packs without writing code. Each rule defines a target category, parameter, condition (`not_empty`, `empty`, `equals`, `not_equals`, `contains`, `not_contains`, `greater_than`, `less_than`), severity (`error`, `warning`, `info`), message, and fix hint.
-
-- **Available built-in packs**:
-  - `packs/door-data.json`: Fire Rating, Frame Type, Comments.
-  - `packs/room-data.json`: Department, Occupancy load.
-  - `packs/sheet-data.json`: Sheet Name, Drawn By, Checked By.
-- **Run evaluation**:
-  `python plugins/revit/skills/am-issue-board/scripts/check_packs.py evaluate --pack door-data.json --data <elements.json>`
-- **Hand-off to issue board**:
-  Findings convert directly to issue board items via `to_issue_board_findings()`.
+Teams can define custom quality checks as JSON packs. The packs need no code. Read [references/check-packs.md](references/check-packs.md) before you run a pack. It lists the built-in packs, the run command and the hand-off to the board.
 
 ## MEP QA audit engine (issue #186 Phase 1)
 
-Audits mechanical, electrical, and plumbing elements for system compliance and connectivity:
-
-- **Audit checks**:
-  - `MEP-SYS-01`: System classification and naming convention.
-  - `MEP-CON-01`: Confirmed open connectors.
-  - `MEP-CON-02`: Missing connector inventory on distribution elements or unknown connection states.
-  - `MEP-FLOW-01`: Missing or invalid duct, pipe, conduit, or cable tray dimensions, missing or unreadable airflow on active duct runs, and zero or negative calculated airflow.
-  - `MEP-CLR-01`: Mechanical equipment maintenance clearance zones.
-- **Run audit**:
-  `python plugins/revit/skills/am-issue-board/scripts/mep_qa.py <extracted_elements.json> [--output <findings.json>]`
-  An empty or invalid extract returns exit 2 without a findings file. A completed audit with errors returns exit 1 and writes its findings.
-
-- Review the saved report and select finding IDs from that report.
-- Run `python plugins/revit/skills/am-issue-board/scripts/board_cli.py mep-ops findings.json MEP-0001 > ops.json`.
-- Pass `ops.json` to the board batch planner with a fresh note read. Review the plan, run the dry run, and use Keep/Discard in Revit.
-
-### Native Revit snapshot verification
-
-Checked live in Revit 2026 (build 26.5.10.38), pyRevit 7.0.0, IronPython 2.7, on a template copy with one duct and three pipes: `read_mep.py` with `describe` and a `source` returns a complete snapshot, and `mep_qa.py --runtime-record` reports the open connectors, the system names and the zero airflow. A clean-model run, routing and the repair previews were not run live. In a disposable project, run `read_mep.py` through `run_query` with `describe: true`. For a link, include its reviewed decimal `link_instance_id` and `link_instance_uid` in both calls. Review the returned source identity, then send it back under `source`. Supply `element_ids` to restrict the query to reviewed decimal IDs. A clearance check requires a reviewed Yes/No shared parameter GUID and an `absent_value` of 0 or 1.
-
-Save the complete pyRevit query response, or save its result pages as a JSON array, and run `python scripts/mep_qa.py query.json --runtime-record --output findings.json`. The reader checks that the pages come from one complete query. If you already saved the complete `snapshot_json` contents, pass that file without `--runtime-record`. The native report retains the source and separates evidence diagnostics from violations. Exit 3 indicates unavailable applicable evidence alongside any confirmed findings. Exit 2 means the input or inventory was incomplete. A complete empty scope is labeled `empty_scope`.
-
-For native findings, read the board with `include_identity: true` from the audited host and save the complete response object. Run `python scripts/board_cli.py mep-native-preview report.json board.json MEP-0001`. Review the new issue text in `edit.final_text`. Pass the complete native plan as `plan` and the reviewed board ID as `note_id` to `apply_board.py` through the existing dry-run and Keep/Discard flow. The writer re-reads the selected source evidence before each call. After Keep, read the board again and verify the new issues. A linked element ID appears as text with its link instance ID. The host board creates element links only for reviewed host elements.
-
-For read-only parameter repair evidence, send the reviewed host `source` and `repair_parameters: {"guid": "<shared parameter GUID>", "elements": [{"id": "123", "uid": "<element UID>"}]}` to `read_mep.py`. Use a saved standalone project. Review the decoded `repair_parameters_json` for unset, empty, already-filled and ineligible parameters. Keep the returned values private. Save the complete response as `query.json`. Put the proposed text in a separate JSON file, for example `{"text": "Ventilation"}`. Run `python plugins/revit/skills/am-safe-change/scripts/mep_parameter_repair_preview.py query.json fill.json > preview.json` and open it in the change-preview renderer. The preview contains no model-write steps.
-
-For read-only system name evidence, send the reviewed host `source` and `repair_system_name: {"id": "123", "uid": "<system UID>", "name": "<proposed system name>"}` to `read_mep.py`. Use the ID of the duct or piping system. Save the complete response as `system-query.json`. Run `python plugins/revit/skills/am-safe-change/scripts/mep_parameter_repair_preview.py system-query.json --system-name > system-preview.json`. Review the name, members, connector assignments and collisions.
-
-To test a system-name API in a disposable fixture, use the same rollback probe below in CPython and dry-run mode. Pass the parsed `query` and `preview`, `disposable_fixture: true`, and `rename_method: "element_name"` or `"built_in_parameter"` in separate runs. Use one reviewed system per trial. Repeat the original query after each run to verify its name and membership. Native rename remains unqualified.
-
-For the disposable text-fill trial, run `am-safe-change/scripts/probe_mep_parameter_fill.py` with CPython and `run_modify` in dry-run mode. Pass `disposable_fixture: true` and the exact parsed `query`, `fill` and `preview` objects. The script checks the inner transaction and rolls back its group. Repeat the original query independently. Verify all three saved responses with `python plugins/revit/skills/am-safe-change/scripts/mep_parameter_repair_preview.py query.json fill.json --trial trial.json --fresh fresh.json`. Require `verified_mep_text_fill_trial_rollback`. Native Revit qualification is pending.
-
-For routing review, use the separate [connector endpoint query](../../docs/rfcs/003-mep-support.md#read-reviewed-route-endpoints).
+This engine audits MEP elements. MEP means mechanical, electrical and plumbing. Read [references/mep-qa.md](references/mep-qa.md) before you run it. It holds the check list, the run command and the native Revit snapshot steps. Post confirmed findings with the normal board steps.
 
 ## Check spacing for linked MEP openings (issue #152)
 
-Run `python scripts/mep_penetration_spacing.py measured-outlines.json` to review the material left between openings in one host.
-
-Set `kind` to `mep-penetration-host-spacing` and `frame` to `host_face_internal_feet`. Set the exact `host_uid` and the approved `minimum_web_ft`. Set `complete` to true only when the prepared evidence covers every existing cut in the reviewed host.
-
-Supply `proposed` and `existing` arrays. Give each outline a unique `key` and two `center` coordinates. Use `shape: "round"` with `diameter`. Use `shape: "rectangular"` with `width`, `height`, and `angle_rad`.
-
-Exit 1 lists conflicts. Exit 2 means the spacing check stopped. This command uses prepared measurements.
-
-### Preview crossings and check tracked openings
-
-Run `python scripts/mep_penetration_preview.py evidence.json`. Keep the evidence and report private. The command does not write to Revit or the issue board.
-
-- Use `kind: "mep-penetration-evidence"` and `frame: "revit_host_internal_feet"`. Provide `host_identity` and `link_identity` with `project_uid` and `path_sha256`. Provide `link_instance_uid`, `clearance_ft`, and `tolerance_ft`.
-- Provide `hosts` with each host's `id`, `uid`, `kind`, `depth_ft`, unit `normal`, and `gross_sha256`. Set the normal from the first principal face toward the opposite face. Include `cuts_complete`, `minimum_web_ft`, and `existing` outlines from the same face frame.
-- Provide `runs` with each linked run's `id`, `uid`, `system`, and measured exterior `profile`. Use `shape` and `diameter` for round runs. Use `shape`, `width`, and `height` for rectangular runs.
-- Provide one `pairs` row per host and run. Use `host_uid`, `run_uid`, and `status`. Use `solid_crossing` only for a verified full crossing through material. Use `gross_crossing` for an independently measured gross host crossing. Use `no_crossing` for a measured miss and `unresolved` when evidence is missing.
-- For a crossing, supply `entry_ft` and `exit_ft` on the two principal faces, `center_uv_ft` in the host face frame, and the shortest `edge_distance_ft` from the crossing centers to any trim boundary. Confirm both centers are inside the trimmed faces. For a rectangular run, supply `angle_rad` in the face frame. Set `gross_verified` for a separately measured gross-host result. Set `existing_cut_verified` only when an existing cut has independent evidence.
-- Use an empty `tracked` array for a first pass. For each kept opening, include the pair UIDs, `crossing_key`, saved `geometry`, and `geometry_sha256`. Include `opening_uid`, `observed_uid`, `observed_host_uid`, `cut_verified`, and the saved and current opening digests as `opening_sha256` and `observed_opening_sha256`.
-
-Set `complete` to true only after the entire selected scope was measured. A complete miss can mark a tracked opening out of date. An unavailable link or missing cut proof leaves it unresolved.
-
-### Read linked runs and host crossings in Revit
-
-Save the host project and call `get_context`. Run `scripts/read_mep_penetrations.py` with the CPython bridge in query mode. Use the skill's scripts folder as the workspace.
-
-Pass `link_instance_id`, `host_ids`, and `run_ids` as exact decimal strings. Use one loaded link and up to 100 selected IDs per model. Pass `clearance_ft`, `tolerance_ft`, and `minimum_web_ft` from the reviewed scope.
-
-Save the full `snapshot_json` as the preview input. Stop if the read stops or the record is truncated. The reader covers rectangular host solids and finite straight runs with measured exterior profiles. It checks round and rectangular cuts against both face outlines and the full host depth. It reports an existing cut without a tracking record as untracked. Unsupported or ambiguous geometry stays unresolved.
-
-The query reads versioned tracking records on existing opening instances. It checks the recorded opening and host IDs, the actual cut, and the measured opening shape. A copied tag or a missing cut cannot establish a current opening. A damaged record blocks proposals for that scan.
-
-Verify this reader on a disposable Revit fixture before use.
-
-### Trial placement and tracking
-
-Add `symbol_ids` to the Revit query for the reviewed opening types. Prepare a choices file with exact `crossing_keys` and a `symbols` map keyed by host and shape, for example `wall:rectangular`. For each symbol, include its `id`, `uid`, and `parameters`. Map `width`, `height`, and `depth` or `diameter` and `depth` to exact instance parameter IDs.
-
-Run `python scripts/probe_mep_penetration_placement.py evidence.json choices.json`. Save the preview and its digest. Show the before and after rows. Use am-safe-change to check ownership and review the exact host and symbol IDs.
-
-In the disposable project, call `get_context` and confirm ask policy. Repeat the reviewed query with `audit: {}`. Save the full result as `before.json`. Confirm that its snapshot matches the reviewed preview.
-
-Obtain approval for the rollback trial. Run the placement script in guarded CPython dry-run mode. Pass `read`, `choices`, `preview_sha256`, and `disposable_fixture: true`. Copy the baseline query's `audit_token` and `inventory_sha256` into `baseline_audit_token` and `baseline_inventory_sha256`.
-
-The trial measures the host before and after each cut. It attaches tracking only after the cut matches the preview. It rolls back every opening, host cut, and record together. Save the full run as `trial.json`. Stop on an unresolved result.
-
-Repeat the project query with `audit`. Set `trial_transaction` to the trial's transaction name. Set `absent_opening_uids` to every trial opening UID. Save the full result as `after.json`.
-
-Run `python scripts/verify_mep_penetration_trial.py choices.json before.json trial.json after.json`. Check the measured cuts, exact element effects, and restored project inventory.
-
-### Qualify ask policy and verify the native decision
-
-Use a separate saved disposable Revit project for the approval control. Set its Project Information name to `Archi Magic approval fixture`. Confirm ask policy with `get_context`.
-
-Run `scripts/apply_mep_penetration_placement.py` in guarded CPython modify mode for the control. Pass `runtime_control` with `disposable_fixture: true` and `project` containing the exact saved document identity. Choose Discard on the first run and check that the original name remains. Choose Keep on the second run and check the name `Archi Magic approval control`. Save both full run records. Restore or close the control fixture without saving.
-
-Return to the exact placement fixture. Confirm ask policy and obtain approval to replay the verified trial. Run the same script in guarded modify mode. Pass `placement` with the original trial inputs. Pass the full `before`, `trial`, and `after` records, plus `runtime_controls` with the saved `keep` and `discard` controls.
-
-Save the full placement decision as `modify.json`. Run an independent query with the same geometry inputs and `audit.trial_transaction` set to the replay transaction. After Keep, pass `audit.kept: true`. After Discard, pass the replay opening UIDs as `audit.absent_opening_uids`. Save the complete result as `fresh.json`.
-
-Run `python scripts/verify_mep_penetration_decision.py choices.json before.json trial.json after.json modify.json fresh.json`. Stop and identify the named Undo entry if Keep fails verification. Verify the workflow on the installed Revit bridge before using project data.
-
-### Preview MEP findings on the issue board
-
-Read the active board and any existing archive from the same saved host project. Run `python scripts/mep_penetration_board.py --evidence evidence.json --board board.json --crossing <key>`. Repeat `--crossing` for each reviewed finding and pass `--archive archive.json` if the board has an archive.
-
-The preview lists matching issue numbers on the active board or archive. A new entry includes the host ID, linked run ID, system, crossing location in host internal feet, and any fire rating read from Revit. Existing entries require an explicit board edit. Review the preview through the board's own safe-change flow before applying a new entry.
+Read [references/mep-penetrations.md](references/mep-penetrations.md) before you check linked MEP openings. It holds the spacing check and the crossing preview. It also holds the tracked-opening steps, the trial and the native decision. The last section previews MEP findings on the issue board.
 
 ## Rules
 

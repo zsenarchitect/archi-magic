@@ -190,7 +190,7 @@ try {
     # 6. Break: a root skills/ folder comes back (the meta holds no skills).
     $t = New-Tree 'm6'
     New-Item -ItemType Directory -Force (Join-Path $t 'skills') | Out-Null
-    Copy-Item (Join-Path $t 'plugins\core\skills\am-grilling') (Join-Path $t 'skills\am-grilling') -Recurse
+    Copy-Item (Join-Path $t 'plugins\core\skills\am-grilling') (Join-Path $t 'plugins\core\skills\am-grilling') -Recurse
     Expect 'break: root skills/ folder -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'root skills/ exists'
 
     # 6b. Break: one skill in two split plugins.
