@@ -25,16 +25,16 @@ jobs:
       - name: Time-of-day theme logic
         run: node design/tests/theme.test.js
       - name: Install locked viewer dependency
-        run: npm ci --prefix skills/am-model-viewer
+        run: npm ci --prefix plugins/core/skills/am-model-viewer
       - name: Viewer node tests and mutation check
         run: |
-          npm test --prefix skills/am-model-viewer
-          npm run mutate --prefix skills/am-model-viewer
+          npm test --prefix plugins/core/skills/am-model-viewer
+          npm run mutate --prefix plugins/core/skills/am-model-viewer
       - name: Python tests (offline, skills, mods, plugins and scripts)
         run: |
-          python3 -m pip install --quiet pytest pypdf ezdxf==1.4.5 -r skills/am-markup-intake/requirements-documents.txt -r skills/am-model-viewer/requirements-workspace.txt
+          python3 -m pip install --quiet pytest pypdf ezdxf==1.4.5 -r plugins/core/skills/am-markup-intake/requirements-documents.txt -r plugins/core/skills/am-model-viewer/requirements-workspace.txt
           n=0
-          for d in skills/*/tests mods/*/tests plugins/*/skills/*/tests scripts/tests; do
+          for d in mods/*/tests plugins/*/skills/*/tests scripts/tests; do
             [ -d "$d" ] || continue
             ls "$d"/test_*.py >/dev/null 2>&1 || continue
             n=$((n+1))
@@ -48,7 +48,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: AutoCAD request parser contract tests (offline, no Autodesk deps)
-        run: dotnet run --project skills/am-model-health/tests/autocad/ArchiMagic.AutoCAD.ContractTests.csproj
+        run: dotnet run --project plugins/revit/skills/am-model-health/tests/autocad/ArchiMagic.AutoCAD.ContractTests.csproj
       - name: Plugin content changes come with a version bump
         shell: pwsh
         env:
@@ -83,38 +83,42 @@ jobs:
         run: |
           .\scripts\check-skills.ps1
           exit $LASTEXITCODE
+      - name: Meta guard hook tests (temp folders)
+        run: |
+          .\hooks\tests\test-guard.ps1
+          exit $LASTEXITCODE
       - name: SessionStart update check (offline tests)
         run: |
-          .\hooks\tests\test-update-check.ps1
+          .\plugins\core\hooks\tests\test-update-check.ps1
           exit $LASTEXITCODE
       - name: SessionStart feedback hook tests (temp folders)
         run: |
-          .\hooks\tests\test-session-start-feedback.ps1
+          .\plugins\core\hooks\tests\test-session-start-feedback.ps1
           exit $LASTEXITCODE
       - name: SessionEnd feedback hook tests (temp folders)
         run: |
-          .\hooks\tests\test-session-end-feedback.ps1
+          .\plugins\core\hooks\tests\test-session-end-feedback.ps1
           exit $LASTEXITCODE
       - name: Standards recheck reminder tests (temp folders, fixed clock)
         run: |
-          .\hooks\tests\test-standards-recheck-reminder.ps1
+          .\plugins\core\hooks\tests\test-standards-recheck-reminder.ps1
           exit $LASTEXITCODE
       - name: am-feedback auto-post counter tests (temp folder)
         run: |
-          .\skills\am-feedback\tests\test-feedback-state.ps1
+          .\plugins\core\skills\am-feedback\tests\test-feedback-state.ps1
           exit $LASTEXITCODE
       - name: am-doctor tests (hermetic, temp folders)
         run: |
-          .\skills\am-doctor\tests\test-headless.ps1
+          .\plugins\core\skills\am-doctor\tests\test-headless.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .\skills\am-doctor\tests\test-deps.ps1
+          .\plugins\core\skills\am-doctor\tests\test-deps.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\skills\am-doctor\tests\test-mcp.ps1
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\plugins\core\skills\am-doctor\tests\test-mcp.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\skills\am-doctor\tests\test-policy.ps1
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\plugins\core\skills\am-doctor\tests\test-policy.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Issue #258: ADDIN_NAME_CLASH, ADDIN_DUPLICATE, ADDIN_OTHER_ID and ADDIN_SHARED_ID findings.
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\skills\am-doctor\tests\test-addin-clash.ps1
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\plugins\core\skills\am-doctor\tests\test-addin-clash.ps1
           exit $LASTEXITCODE
       # The setup tests use stub pyrevit/claude programs and temp roots. They need no real pyRevit or Claude.
       - name: am-pyrevit7-setup tests (hermetic stubs, temp roots)
@@ -122,12 +126,12 @@ jobs:
           # Issue #258: test-repoint-addin-names.ps1 checks pyRevit7.addin, the machine-wide AddInId and one per-user manifest.
           foreach ($t in 'test-undo.ps1', 'test-fresh-mcp.ps1', 'test-stderr-paths.ps1', 'test-repoint-addin-names.ps1', 'test-repoint-new-year.ps1') {
             "== $t"
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\skills\am-pyrevit7-setup\tests\$t"
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\plugins\revit\skills\am-pyrevit7-setup\tests\$t"
             if ($LASTEXITCODE -ne 0) { "FAIL: $t exited $LASTEXITCODE"; exit $LASTEXITCODE }
           }
       - name: am-pyrevit-docs search fallback tests (closed local port, temp folders)
         run: |
-          .\skills\am-pyrevit-docs\tests\test-search-fallback.ps1
+          .\plugins\revit\skills\am-pyrevit-docs\tests\test-search-fallback.ps1
           exit $LASTEXITCODE
       - name: Repo checks mutation table (every break red, simulated split green)
         run: |
@@ -145,14 +149,14 @@ jobs:
           exit $LASTEXITCODE
       - name: am-welcome list-skills (fixture installed_plugins.json)
         run: |
-          .\skills\am-welcome\tests\test-list-skills.ps1
+          .\plugins\core\skills\am-welcome\tests\test-list-skills.ps1
           exit $LASTEXITCODE
       - name: am-welcome list-skills prints every sibling skill
         run: |
-          $out = @(& .\skills\am-welcome\scripts\list-skills.ps1)
+          $out = @(& .\plugins\core\skills\am-welcome\scripts\list-skills.ps1)
           if ($LASTEXITCODE -ne 0) { "FAIL: list-skills.ps1 exited $LASTEXITCODE"; exit 1 }
           $listed = @($out | ForEach-Object { ($_ -split "`t")[0] })
-          $expected = @(Get-ChildItem .\skills -Directory -Filter 'am-*' | Where-Object { $_.Name -ne 'am-welcome' } | ForEach-Object Name)
+          $expected = @(Get-ChildItem .\plugins\*\skills -Directory | ForEach-Object { Get-ChildItem $_.FullName -Directory -Filter 'am-*' } | Where-Object { $_.Name -ne 'am-welcome' } | ForEach-Object Name)
           $missing = @($expected | Where-Object { $listed -notcontains $_ })
           $extra = @($listed | Where-Object { $expected -notcontains $_ })
           "Expected $($expected.Count), listed $($listed.Count)"

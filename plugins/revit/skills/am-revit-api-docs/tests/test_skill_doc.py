@@ -304,7 +304,7 @@ def test_query_budget_has_the_result_size_rule():
 
 # --- ElementId helper: the same text in the session rules and in SKILL.md ---------
 
-RULES_MD = os.path.join(HERE, "..", "..", "..", "..", "..", "hooks", "session-rules.md")
+RULES_MD = os.path.join(HERE, "..", "..", "..", "..", "..", "plugins", "core", "hooks", "session-rules.md")
 HELPER_START = "import System"
 
 
@@ -318,7 +318,7 @@ def _helper_in_rules():
     with io.open(RULES_MD, encoding="ascii", newline=None) as f:
         lines = f.read().split("\n")
     start = [i for i, l in enumerate(lines) if l.strip() == HELPER_START]
-    assert len(start) == 1, "expected one helper in hooks/session-rules.md"
+    assert len(start) == 1, "expected one helper in plugins/core/hooks/session-rules.md"
     block = []
     for l in lines[start[0]:]:
         if not l.startswith("  "):
@@ -368,7 +368,7 @@ def test_elementid_helper_works_with_both_constructors():
 # --- Session rules name a file path that the Read tool can open (issue #427) ------
 
 PLUGIN_ROOT_TOKEN = "{PLUGIN_ROOT}"
-HOOKS_JSON = os.path.join(HERE, "..", "..", "..", "..", "..", "hooks", "hooks.json")
+HOOKS_JSON = os.path.join(HERE, "..", "..", "..", "..", "..", "plugins", "core", "hooks", "hooks.json")
 
 
 def _rules_text():
@@ -382,7 +382,7 @@ def test_rules_name_an_existing_failures_file_path():
     assert m, "rules must name the SKILL.md path after {PLUGIN_ROOT}/"
     repo_root = os.path.join(HERE, "..", "..", "..", "..", "..")
     path = os.path.join(repo_root, *m.group(1).split("/"))
-    assert os.path.isfile(path), "path in hooks/session-rules.md does not exist: " + m.group(1)
+    assert os.path.isfile(path), "path in plugins/core/hooks/session-rules.md does not exist: " + m.group(1)
     assert "am-revit-api-docs" in m.group(1)
     with io.open(path, encoding="utf-8") as f:
         assert "## Most frequent script failures" in f.read()

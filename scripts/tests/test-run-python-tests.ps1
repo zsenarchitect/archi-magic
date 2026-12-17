@@ -48,7 +48,7 @@ try {
     Set-Text (Join-Path $b 'mods\am-zz-probe\tests\test_bad.py') "def test_bad():`n    assert False`n"
     Expect 'B failing mod test turns the runner red' (Invoke-Runner $b @('am-zz-probe')) $true 'FAIL'
 
-    Expect 'C skill folder still runs' (Invoke-Runner $a @('am-doctor')) $false 'skills/am-doctor/tests'
+    Expect 'C skill folder still runs' (Invoke-Runner $a @('am-doctor')) $false 'plugins/core/skills/am-doctor/tests'
 } finally {
     if (Test-Path -LiteralPath $Base) { Remove-Item -LiteralPath $Base -Recurse -Force -ErrorAction SilentlyContinue }
 }

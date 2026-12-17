@@ -36,7 +36,7 @@
 
   This file NEVER writes the registry, never moves or renames a .addin file and
   never touches a certificate store. It only reads. The test
-  skills/am-doctor/tests/test-addin-security.ps1 checks that.
+  plugins/core/skills/am-doctor/tests/test-addin-security.ps1 checks that.
 
   Test seams: -Reader (a hashtable of script blocks) and -FixturePath (a JSON
   file) replace the registry, certificate store and signature reads. The

@@ -12,7 +12,7 @@ The file comes from the skill: the output of `read_schedules.py`, or a `change-p
 
 ## Why a pane and a web page
 
-A mod pane draws only the engine's own elements (`Box`, `Text`, `Button`, `Input`, `Markdown` and a few more). It has no HTML. So the full interactive table (sort, column hide, compare, CSV export) is a web page that `skills/am-schedule-view/scripts/render-table.ps1` makes. Claude opens that page in the app's Browser pane. This mod is the quick view inside the session.
+A mod pane draws only the engine's own elements (`Box`, `Text`, `Button`, `Input`, `Markdown` and a few more). It has no HTML. So the full interactive table (sort, column hide, compare, CSV export) is a web page that `plugins/revit/skills/am-schedule-view/scripts/render-table.ps1` makes. Claude opens that page in the app's Browser pane. This mod is the quick view inside the session.
 
 ## Limits
 
