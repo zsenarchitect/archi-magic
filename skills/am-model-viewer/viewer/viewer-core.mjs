@@ -1622,3 +1622,347 @@ export function sourceApp(data) {
 export function isRevitSource(data) {
   return sourceApp(data) === 'revit';
 }
+
+// ---- Simulation foundation (issue #324, steps 1 and 2) ----
+// Schema: an element can carry an optional "layer" string (a Rhino layer full
+// path, or a Revit room, area or department path). The top level can carry an
+// optional "paths" list and an optional "simulation" config object. Old files
+// with none of these fields load as before, and the page renders on demand.
+// A path is one polyline (2 or more points) or one point (1 point), in feet:
+//   { "id": "p1", "kind": "car-path", "name": "Entry", "layer": "Site::Roads",
+//     "closed": false, "points": [[0, 0, 0], [40, 0, 0]] }
+// "kind" and "points" are required. A point is [x, y] or [x, y, z]; a missing
+// z reads as 0. Other keys pass through unchanged for later steps (#318, #321).
+// Invalid paths are dropped and counted, never thrown: bad simulation data
+// must not stop the model from loading. The count is loud in the result, in
+// the page console, and in __bim.sim.get(). See references/simulation.md.
+export const SIM = {
+  step: 1 / 30,        // default fixed step, in simulation seconds
+  minStep: 1 / 240, maxStep: 1,
+  maxStepsPerFrame: 8, // spiral guard: more owed steps are dropped and counted
+  maxWallDt: 0.25,     // one wall frame counts at most this many seconds
+  maxPaths: 10000, maxPathPoints: 100000, waitSampleCap: 10000,
+  defaultSeed: 1, maxSpeed: 100,
+};
+
+const simIsObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const simText = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+// The optional layer of one element, or null. Old files have no layer.
+export function elementLayer(el) {
+  return el && simIsObject(el) ? simText(el.layer) : null;
+}
+
+// Elements grouped by layer. Elements with no layer group under "".
+export function groupElementsByLayer(elements) {
+  const out = {};
+  for (const el of elements || []) {
+    const key = elementLayer(el) || '';
+    (out[key] = out[key] || []).push(el);
+  }
+  return out;
+}
+
+// One raw path in, { path } out when it is valid, else { error } with a reason.
+export function normalizePath(raw) {
+  if (!simIsObject(raw)) return { error: 'a path must be an object.' };
+  const kind = simText(raw.kind);
+  if (!kind) return { error: 'a path needs a non-empty string "kind".' };
+  if (!Array.isArray(raw.points) || raw.points.length === 0) {
+    return { error: 'path "' + kind + '" needs a non-empty "points" array.' };
+  }
+  if (raw.points.length > SIM.maxPathPoints) {
+    return { error: 'path "' + kind + '" has more than ' + SIM.maxPathPoints + ' points.' };
+  }
+  const points = [];
+  for (const p of raw.points) {
+    if (!Array.isArray(p) || (p.length !== 2 && p.length !== 3) || !p.every(Number.isFinite)) {
+      return { error: 'path "' + kind + '" has a point that is not [x, y] or [x, y, z] in feet.' };
+    }
+    points.push([p[0], p[1], p.length === 3 ? p[2] : 0]);
+  }
+  if (raw.closed !== undefined && typeof raw.closed !== 'boolean') {
+    return { error: 'path "' + kind + '" has a "closed" value that is not true or false.' };
+  }
+  if (raw.closed && points.length < 3) {
+    return { error: 'path "' + kind + '" is closed but has fewer than 3 points.' };
+  }
+  if (raw.id !== undefined && typeof raw.id !== 'string' && typeof raw.id !== 'number') {
+    return { error: 'path "' + kind + '" has an "id" that is not a string or a number.' };
+  }
+  for (const field of ['name', 'layer']) {
+    if (raw[field] !== undefined && typeof raw[field] !== 'string') {
+      return { error: 'path "' + kind + '" has a "' + field + '" that is not a string.' };
+    }
+  }
+  const path = {};
+  for (const k of Object.keys(raw)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    path[k] = raw[k]; // unknown keys pass through for later steps
+  }
+  path.kind = kind;
+  path.points = points;
+  if (simText(raw.name)) path.name = simText(raw.name); else delete path.name;
+  if (simText(raw.layer)) path.layer = simText(raw.layer); else delete path.layer;
+  if (raw.closed === undefined) delete path.closed;
+  return { path };
+}
+
+// All paths of a model file (or a raw paths array). Invalid entries are
+// dropped and counted in "dropped", with one reason each in "errors".
+export function normalizePaths(input) {
+  const raw = Array.isArray(input) ? input : (simIsObject(input) ? input.paths : undefined);
+  if (raw === undefined || raw === null) return { paths: [], dropped: 0, errors: [] };
+  if (!Array.isArray(raw)) {
+    return { paths: [], dropped: 1, errors: [{ index: -1, reason: '"paths" must be an array.' }] };
+  }
+  const paths = [], errors = [];
+  let dropped = 0;
+  raw.forEach((entry, index) => {
+    if (index >= SIM.maxPaths) { dropped++; return; }
+    const r = normalizePath(entry);
+    if (r.path) paths.push(r.path);
+    else { dropped++; errors.push({ index, reason: r.error }); }
+  });
+  if (raw.length > SIM.maxPaths) {
+    errors.push({ index: SIM.maxPaths, reason: 'more than ' + SIM.maxPaths + ' paths; the rest are dropped.' });
+  }
+  return { paths, dropped, errors };
+}
+
+// Normalized paths grouped by kind, for example pathsByKind(paths)['car-path'].
+export function pathsByKind(paths) {
+  const out = {};
+  for (const p of paths || []) (out[p.kind] = out[p.kind] || []).push(p);
+  return out;
+}
+
+// The simulation config of a model file, with page overrides on top. Every
+// field is optional in the file: { "enabled": true, "seed": 7, "step": 0.05,
+// "speed": 2, "startTime": 0 }. Bad values fall back to the defaults here;
+// the step and the speed are clamped to the SIM bounds.
+export function simulationConfig(data, overrides) {
+  const fromFile = simIsObject(data) && simIsObject(data.simulation) ? data.simulation : {};
+  const cfg = Object.assign({}, fromFile, simIsObject(overrides) ? overrides : {});
+  const step = Number.isFinite(cfg.step) && cfg.step > 0
+    ? Math.min(SIM.maxStep, Math.max(SIM.minStep, cfg.step)) : SIM.step;
+  const speed = Number.isFinite(cfg.speed) && cfg.speed >= 0
+    ? Math.min(SIM.maxSpeed, cfg.speed) : 1;
+  return {
+    enabled: typeof cfg.enabled === 'boolean' ? cfg.enabled : undefined,
+    seed: (typeof cfg.seed === 'number' && Number.isFinite(cfg.seed)) || simText(cfg.seed)
+      ? cfg.seed : SIM.defaultSeed,
+    step, speed,
+    startTime: Number.isFinite(cfg.startTime) ? cfg.startTime : 0,
+  };
+}
+
+// A simulation is present when the config enables it, or when the file holds
+// at least one valid path. "enabled": false always wins. Only then does the
+// page run a continuous loop; the on-demand page stays the default.
+export function hasSimulation(data, overrides) {
+  const cfg = simulationConfig(data, overrides);
+  if (cfg.enabled !== undefined) return cfg.enabled;
+  return normalizePaths(data).paths.length > 0;
+}
+
+// A seeded random source (mulberry32). The same seed gives the same sequence
+// on every machine, so a run can be repeated and checked headless. The seed
+// is a number or a string. Call the result for a number in [0, 1).
+export function createSeededRng(seed) {
+  const hash = s => {
+    if (typeof s === 'number' && Number.isFinite(s)) return Math.floor(s) >>> 0;
+    let h = 2166136261;
+    for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  };
+  let state = hash(seed === undefined ? SIM.defaultSeed : seed);
+  const rng = () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  rng.range = (a, b) => a + rng() * (b - a);
+  rng.int = (a, b) => a + Math.floor(rng() * (b - a + 1)); // both ends included
+  rng.pick = list => (list && list.length ? list[Math.floor(rng() * list.length)] : undefined);
+  rng.reset = nextSeed => { state = hash(nextSeed === undefined ? seed : nextSeed); };
+  rng.state = () => state;
+  return rng;
+}
+
+// A fixed-step clock. Simulation time moves only in whole steps, so it does
+// not depend on the wall clock or the frame rate. "alpha" is the leftover
+// share of one step, for interpolation between steps.
+export function createSimClock(opts) {
+  const cfg = simulationConfig(null, opts);
+  return {
+    time: cfg.startTime, startTime: cfg.startTime, step: cfg.step, steps: 0,
+    accumulator: 0, droppedSteps: 0, droppedTime: 0,
+    get alpha() { return this.accumulator / this.step; },
+  };
+}
+
+function simStepOnce(clock, stepFn) {
+  if (stepFn) stepFn(clock.time, clock.step, clock.steps);
+  clock.time += clock.step;
+  clock.steps++;
+}
+
+// Advance by wall seconds (already scaled by the speed). Whole steps run
+// now; the rest stays in the accumulator. When more than maxStepsPerFrame
+// steps are owed, the extra whole steps are dropped and counted, so a slow
+// frame cannot make the next frame slower. Returns the steps that ran.
+export function advanceSimClock(clock, wallDt, stepFn) {
+  if (!Number.isFinite(wallDt) || wallDt <= 0) return 0;
+  clock.accumulator += Math.min(wallDt, SIM.maxWallDt * SIM.maxSpeed);
+  let ran = 0;
+  while (clock.accumulator >= clock.step && ran < SIM.maxStepsPerFrame) {
+    simStepOnce(clock, stepFn);
+    clock.accumulator -= clock.step;
+    ran++;
+  }
+  if (clock.accumulator >= clock.step) {
+    const drop = Math.floor(clock.accumulator / clock.step);
+    clock.droppedSteps += drop;
+    clock.droppedTime += drop * clock.step;
+    clock.accumulator -= drop * clock.step;
+  }
+  return ran;
+}
+
+// The shared results shape for the efficiency card (#321) and the traffic
+// checks (#318). "counts" holds events by kind, "totals" holds sums by name
+// (for example distanceFt), "byGroup" repeats both per role or per kind, and
+// "checks" holds pass or fail lines with the value and the limit. Waits are
+// in seconds; the snapshot reports count, mean, p90 and max.
+export function createSimStats(opts) {
+  const cfg = simulationConfig(null, opts);
+  return {
+    schema: 'am-sim-stats/1', seed: cfg.seed, step: cfg.step,
+    counts: {}, totals: {}, byGroup: {}, checks: [],
+    _waits: [], _waitCount: 0, _waitSum: 0, _waitMax: null,
+  };
+}
+
+function simBucket(stats, group) {
+  if (!stats.byGroup[group]) stats.byGroup[group] = { counts: {}, totals: {} };
+  return stats.byGroup[group];
+}
+
+// Record one event: { kind, group, wait, totals: { name: value } }.
+// A bad wait or total is a programming error and throws; it is never silent.
+export function recordSimEvent(stats, event) {
+  const ev = simIsObject(event) ? event : {};
+  const kind = simText(ev.kind) || 'event';
+  stats.counts[kind] = (stats.counts[kind] || 0) + 1;
+  const bucket = simText(ev.group) ? simBucket(stats, simText(ev.group)) : null;
+  if (bucket) bucket.counts[kind] = (bucket.counts[kind] || 0) + 1;
+  if (ev.wait !== undefined) {
+    if (!Number.isFinite(ev.wait) || ev.wait < 0) throw new TypeError('wait must be a number of seconds, 0 or more.');
+    stats._waitCount++;
+    stats._waitSum += ev.wait;
+    stats._waitMax = stats._waitMax === null ? ev.wait : Math.max(stats._waitMax, ev.wait);
+    if (stats._waits.length < SIM.waitSampleCap) stats._waits.push(ev.wait);
+  }
+  if (ev.totals !== undefined) {
+    if (!simIsObject(ev.totals)) throw new TypeError('totals must be an object of name to number.');
+    for (const [name, value] of Object.entries(ev.totals)) {
+      if (!Number.isFinite(value)) throw new TypeError('total "' + name + '" must be a finite number.');
+      stats.totals[name] = (stats.totals[name] || 0) + value;
+      if (bucket) bucket.totals[name] = (bucket.totals[name] || 0) + value;
+    }
+  }
+  return stats;
+}
+
+// Add or replace one check line: { id, label, pass, value, limit, unit }.
+export function addSimCheck(stats, check) {
+  if (!simIsObject(check) || !simText(check.id) || typeof check.pass !== 'boolean') {
+    throw new TypeError('a check needs a string "id" and a boolean "pass".');
+  }
+  const entry = { id: simText(check.id), pass: check.pass };
+  if (simText(check.label)) entry.label = simText(check.label);
+  if (Number.isFinite(check.value)) entry.value = check.value;
+  if (Number.isFinite(check.limit)) entry.limit = check.limit;
+  if (simText(check.unit)) entry.unit = simText(check.unit);
+  const at = stats.checks.findIndex(c => c.id === entry.id);
+  if (at >= 0) stats.checks[at] = entry; else stats.checks.push(entry);
+  return entry;
+}
+
+// Plain-data results. Pass the clock for time and steps. The internal wait
+// samples stay out; p90 comes from the kept samples (see waitSampleCap).
+export function simStatsSnapshot(stats, clock) {
+  const sorted = stats._waits.slice().sort((a, b) => a - b);
+  const p90 = sorted.length ? sorted[Math.ceil(0.9 * sorted.length) - 1] : null;
+  return {
+    schema: stats.schema, seed: stats.seed, step: stats.step,
+    time: clock ? clock.time : null, steps: clock ? clock.steps : null,
+    counts: Object.assign({}, stats.counts),
+    totals: Object.assign({}, stats.totals),
+    waits: {
+      count: stats._waitCount,
+      mean: stats._waitCount ? stats._waitSum / stats._waitCount : null,
+      p90, max: stats._waitMax,
+    },
+    byGroup: JSON.parse(JSON.stringify(stats.byGroup)),
+    checks: stats.checks.map(c => Object.assign({}, c)),
+  };
+}
+
+// One simulation: config, valid paths, clock, seeded random source and
+// stats, with a step callback for the agents of later steps. The callback
+// gets { time, dt, stepIndex, rng, stats, paths } once per fixed step, with
+// time at the start of the step. Nothing here reads the wall clock.
+export function createSimulation(opts) {
+  const o = simIsObject(opts) ? opts : {};
+  const cfg = simulationConfig(o.data, o.config);
+  const normalized = normalizePaths(o.data);
+  const enabled = cfg.enabled !== undefined ? cfg.enabled : normalized.paths.length > 0;
+  const sim = {
+    enabled, config: cfg, paths: normalized.paths,
+    droppedPaths: normalized.dropped, pathErrors: normalized.errors,
+    clock: createSimClock(cfg), rng: createSeededRng(cfg.seed),
+    stats: createSimStats(cfg),
+  };
+  const runStep = (time, dt, stepIndex) => {
+    if (o.onStep) o.onStep({ time, dt, stepIndex, rng: sim.rng, stats: sim.stats, paths: sim.paths });
+  };
+  const stepOnce = () => simStepOnce(sim.clock, runStep);
+  sim.reset = () => {
+    sim.clock = createSimClock(cfg);
+    sim.rng.reset(cfg.seed);
+    sim.stats = createSimStats(cfg);
+    if (o.onReset) o.onReset(sim);
+    return sim.get();
+  };
+  // Advance by wall seconds at the config speed. Returns the steps that ran.
+  sim.advance = wallDt => {
+    if (!enabled || !Number.isFinite(wallDt) || wallDt <= 0) return 0;
+    return advanceSimClock(sim.clock, Math.min(wallDt, SIM.maxWallDt) * cfg.speed, runStep);
+  };
+  // Deterministic seek for tests and captures: step in whole fixed steps to
+  // time t. A t behind the clock resets and replays from the start, so the
+  // same t always gives the same state for the same seed. A t between steps
+  // stops at the last whole step at or before t.
+  sim.frame = t => {
+    if (!enabled) return sim.get();
+    if (!Number.isFinite(t) || t < cfg.startTime) {
+      throw new RangeError('frame(t) needs a finite t at or after the start time ' + cfg.startTime + '.');
+    }
+    if (t < sim.clock.time - 1e-9) sim.reset();
+    sim.clock.accumulator = 0;
+    while (sim.clock.time + sim.clock.step <= t + 1e-9) stepOnce();
+    return sim.get();
+  };
+  sim.get = () => ({
+    enabled, time: sim.clock.time, steps: sim.clock.steps, step: cfg.step,
+    seed: cfg.seed, speed: cfg.speed, alpha: sim.clock.alpha,
+    pathCount: sim.paths.length, droppedPaths: sim.droppedPaths,
+    droppedSteps: sim.clock.droppedSteps, droppedTime: sim.clock.droppedTime,
+    stats: simStatsSnapshot(sim.stats, sim.clock),
+  });
+  return sim;
+}
