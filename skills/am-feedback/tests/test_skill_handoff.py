@@ -60,3 +60,14 @@ def test_both_archive_follow_ups_run_the_check():
     assert len(refs) == 2
     # one reference sits in the fix-and-archive option, one in the archive-only option
     assert text.index("**Post, then fix, PR, merge, clean up and archive:**") < refs[0] < text.index("**Post, then archive:**") < refs[1]
+
+
+def test_pr_route_for_feedback_without_write_access():
+    text = _text()
+    assert "## PR route: feedback as a document" in text
+    for phrase in ("docs/feedback/<date>-<topic>.md",
+                   "the task, what worked, gaps and friction, proposals, "
+                   "done when",
+                   "branch from `upstream/main`",
+                   "needs no write access"):
+        assert phrase in text, phrase
