@@ -25,6 +25,7 @@ flowchart TB
     am_doctor["am-doctor"]
     am_excel_vba["am-excel-vba"]
     am_ifc_check["am-ifc-check"]
+    am_photo_plan["am-photo-plan"]
     am_pyrevit_docs["am-pyrevit-docs"]
     am_pyrevit7_setup["am-pyrevit7-setup"]
     am_revit_api_docs["am-revit-api-docs"]
@@ -152,6 +153,7 @@ flowchart TB
 | `am-naming-standards` | L3 | revit | write | findings | - | - |
 | `am-param-qa` | L2 | revit | read | - | findings | am-safe-change am-issue-board |
 | `am-pdf-set-compile` | L4 | files | write | sheet-list | - | - |
+| `am-photo-plan` | L1 | files | write | image-set | geometry | - |
 | `am-portfolio-layout` | L4 | adobe | write | image-set | - | - |
 | `am-pyrevit-docs` | L1 | revit | meta | - | - | - |
 | `am-pyrevit7-setup` | L1 | revit | meta | - | - | am-doctor |
