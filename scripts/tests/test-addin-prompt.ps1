@@ -23,7 +23,8 @@
      window of another process.
   The no-window checks (A) also cover the rules for which processes may be answered (renamed copies of cmd.exe
   play Revit.exe), `revit-auto-test.ps1 -Start -WhatIf`, and the text of the script: attach mode (-RevitPid)
-  and -Stop never call the helper. C runs Update-AddinPromptState (what -Start calls on every poll) against
+  and -Stop never call the helper (attach mode may answer only the save reminder, #590).
+  C runs Update-AddinPromptState (what -Start calls on every poll) against
   a real child dialog.
 
   In CI (GITHUB_ACTIONS=true) the GUI checks are skipped unless ARCHI_MAGIC_GUI_TESTS=1.
@@ -179,7 +180,9 @@ try {
     Assert-True 'A3: -NoDocument without -Start stops (exit 1)' ($r.Code -eq 1 -and $r.Out -match 'only for -Start') $r.Out
     $src = [IO.File]::ReadAllText($AutoTest)
     Assert-True 'A3: static: -Start sets the window style (Minimized, never Hidden) and the prompt state in the same start block' ($src -match '\$style = ''Minimized''' -and $src -match '-WindowStyle \$style' -and $src -notmatch '-WindowStyle Hidden' -and $src -match 'New-AddinPromptState -StartedPid \$proc\.Id') $null
-    Assert-True 'A3: static: the journal reader of attach mode does not skip the security dialog (attach mode answers nothing)' ($src -match 'Write-JournalDialogs \$year \$revitStart \$told \}') $null
+    # Issue #590: attach mode may answer the save reminder (state-file proof only), but the journal
+    # reader still does not skip the security dialog: attach mode never answers that dialog.
+    Assert-True 'A3: static: the journal reader of attach mode does not skip the security dialog' (($src -match 'Write-JournalDialogs \$year \$revitStart \$told') -and ($src -notmatch 'Write-JournalDialogs \$year \$revitStart \$told \$true')) $null
     $attachAt = $src.IndexOf('# ---- Argument checks (default mode and -Stop)')
     Assert-True 'A3: static: the Start block ends before the attach-mode code' ($attachAt -gt 0) $attachAt
     if ($attachAt -gt 0) {
