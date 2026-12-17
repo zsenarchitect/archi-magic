@@ -115,7 +115,13 @@ function Add-LinesBeforeHouseRules([string]$path, [int]$count) {
     foreach ($l in $lines) { if ($l.StartsWith('## House rules')) { break }; $idx++ }
     if ($idx -ge $lines.Count) { throw "no house rules marker in $path" }
     $pad = @('Filler line for the size cap test.') * $count
-    Set-Text $path ((@($lines[0..($idx - 1)]) + $pad + @($lines[$idx..($lines.Count - 1)])) -join "`r`n")
+    # Keep the one blank line before the house rules (issue #261): the filler
+    # goes before that blank line, so the line count grows by $count only.
+    $headEnd = $idx - 1
+    if ($idx -gt 0 -and $lines[$idx - 1] -eq '') { $headEnd = $idx - 2 }
+    $head = @()
+    if ($headEnd -ge 0) { $head = @($lines[0..$headEnd]) }
+    Set-Text $path (($head + $pad + @('') + @($lines[$idx..($lines.Count - 1)])) -join "`r`n")
 }
 
 try {
