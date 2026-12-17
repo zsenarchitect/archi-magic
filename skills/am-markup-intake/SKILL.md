@@ -193,6 +193,18 @@ A flattened PDF has the reviewer's marks burned into the page. `pdf_annots.py` t
 5. Tell the user the count per page, and ask them to confirm it before the hand-off. A mark found by color alone can be part of the base drawing.
 6. If the Read tool cannot show the pages, render them with `render-pdf-pages.ps1` (see "PDF pages without poppler"). Use a higher `-Dpi` to read small marks. If the script exits 3, ask the user to export the pages as PNG and read the images.
 
+## Flattened PDF: map leader tips to the live model
+
+Use this after "Flattened PDF: find marks by color" when the model changed after the print, and each mark must be checked against the live model. The work is read-only. It ends with a CSV and a sheet-to-view table.
+
+1. Read each page visually, in crops around each mark. Record one row per mark: page, x, y, text and pen colour. Ask the user what each colour means before you use it: in one field set, a highlighter slash meant "done by me" and another colour meant "done by a colleague". A colour convention is the user's, not a rule of this skill.
+2. Build the sheet-to-view table first: PDF page, sheet number from the title block, and the live view on that sheet. A page with no live view stays in the table with that fact. Do not drop it.
+3. Map the leader tip of each mark to a model point. The tip is the point the leader touches, not the centre of the text box. Take the sheet coordinate from the title block frame, then apply the inverse of the viewport projection, then the inverse of the view's model-to-projection transform. The viewport step is the "PDF point to model point" method in `am-safe-change` (recipe "detail views", "New section from a markup", step 1).
+4. Verify the mapping on one known element before you trust it: map a mark whose target is known (for example a floor drain symbol) and compare the result with that element in the live model. Report the check element and the error in inches. If the error is large, stop and fix the frame or the transform. Do not map the rest on a bad frame.
+5. Check each item against the live model, read-only (`run_query` only). At the mapped point, a `BoundingBoxIntersectsFilter` on a view collector does not return tags, text notes or dimensions. Test those three separately, or the check reports "not there" for an annotation that is there.
+6. For a judgment item, compare crops side by side: the old print crop and the live view crop of the same area. Export the sheet with `capture_view` at 2400 px. In the field set, that export mapped 1:1 to the PDF page, so the two crops lined up. Check the alignment on the title block frame before you compare details.
+7. Write the CSV with these columns: `page, sheet, text, pen mark, done flag, live-check result, evidence`. The evidence column names what the check saw (the element, the crop, or the mapping error), not only a yes or no.
+
 ## Section marks on plans
 
 A reviewer can draw new section cuts on a plan as a line with a thick bar (the head) or an arrow at one end.

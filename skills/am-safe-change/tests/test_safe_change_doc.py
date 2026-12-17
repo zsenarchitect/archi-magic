@@ -70,6 +70,11 @@ class SafeChangeDocTest(unittest.TestCase):
                       self.sync)
         self.assertIn("144", self.sync)
 
+    def test_keep_prompt_and_capture_view_name_rules(self):
+        self.assertIn("a Keep/Discard prompt will wait there", self.skill)
+        self.assertIn("`capture_view` takes a view name, not a sheet number",
+                      self.skill)
+
     def test_line_cap_and_house_rules_tail(self):
         lines = self.skill.rstrip().split("\n")
         self.assertLessEqual(len(lines) - 45, 300)

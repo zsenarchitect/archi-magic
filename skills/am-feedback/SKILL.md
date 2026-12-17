@@ -145,7 +145,7 @@ Write every issue, comment and draft in English, also when the user's language s
 10. **Post.**
    - Check your access first: `gh repo view zsenarchitect/archi-magic --json viewerPermission`. GitHub drops the labels of an account without triage rights, and `gh` shows no error (issue #273).
    - `TRIAGE`, `WRITE`, `MAINTAIN` or `ADMIN`: add `--label enhancement` for an improvement or `--label bug` for a defect, only if the label exists (`gh label list`).
-   - `READ`, or no answer: do not pass `--label`. Put `Type: bug` or `Type: enhancement` on the first line of the body instead. Do not try `gh issue edit --add-label` later: it fails with a permission error.
+   - `READ`, or no answer: do not pass `--label`. Put `Type: bug` or `Type: enhancement` on the first line of the body instead. Do not try `gh issue edit --add-label` later: it fails with a permission error. For a whole session of feedback, offer the PR route below ("PR route: feedback as a document"): it needs no write access.
    - Run `gh issue create --repo zsenarchitect/archi-magic --title "<title>" --body-file <file>`, with the label only when your access allows it. For a duplicate, run `gh issue comment <number> --repo zsenarchitect/archi-magic --body-file <file>`.
    - Read the link back from the command output. When you passed a label, read the labels back: `gh issue view <number> --repo zsenarchitect/archi-magic --json labels`. If the label is missing, tell the user. Do not try again.
    - Save the post time, so that the 2-hour scout does not read the same sessions again (issue #274). Run `powershell -NoProfile -ExecutionPolicy Bypass -File <plugin root>/hooks/feedback-scout-nudge.ps1 -MarkPost`. The plugin root is two folders above the skill folder.
@@ -209,6 +209,17 @@ After more than 10 "Post" answers, the skill stops asking and posts clean feedba
 - Keep a copy of what you posted in the scratchpad folder. Tell the user where it is.
 - Use the saved session workflow only when it is relevant to the user's request.
 - When the feedback scout agent (`am-feedback-scout`, which the agent dispatches in the background after the user accepts the offer in the 2-hour nudge from `hooks/feedback-scout-nudge.ps1`) returns drafts, start at step 9. The scout already did steps 2 and 4 to 8 and saved each draft in `%LOCALAPPDATA%\archi-magic\feedback-drafts\`. Read each draft and scan it again with the scan script before you show it (step 5). Use the terms file that the scout wrote in the same folder (`<YYYY-MM-DD>-terms.txt`), and add your own terms. Run the duplicate check again too (step 7): an issue may have been filed since the scout ran. The scout never posts. Auto-post mode does not apply to scout drafts. This skill posts a scout draft only after the user says "Post". That answer counts toward auto-post mode.
+
+## PR route: feedback as a document
+
+An issue is for one problem or idea. A whole session of feedback, or feedback that the user wants reviewed as text before it lands, goes as a pull request instead. This route needs no write access to `zsenarchitect/archi-magic`: a user with `READ` access forks the repo and opens the pull request from the fork. `CONTRIBUTING.md` ("Feedback") names the same three routes: issue, pull request, comment.
+
+1. Fork the repo (`gh repo fork --remote`). Make the branch from `upstream/main`, never from the fork's `main`: an old fork's `main` can be weeks behind, and a branch cut from it conflicts with `main`.
+2. Add one document: `docs/feedback/<date>-<topic>.md`, for example `docs/feedback/2026-10-28-detail-section-to-sheet.md`. Use these sections: the task, what worked, gaps and friction, proposals, done when. Keep the two documents already in `docs/feedback/` as the format example.
+3. Run the same private-data scan as step 5 on the document. Only `SCAN CLEAN` with exit code 0 goes in the pull request. The document is public, like an issue.
+4. Show the document to the user and ask, as in step 9. Auto-post mode does not apply to the PR route.
+5. Push the branch to the fork and open the pull request against `zsenarchitect/archi-magic` `main`. In the pull request, say what you verified and what you did not verify. A pull request from a fork can wait for maintainer approval before CI runs: then write "CI waits for approval", not "CI passed".
+6. Give the user the pull request link. If the user cannot make a fork, fall back to the issue route (steps 6 to 10) and say why.
 
 ## Saved session feedback
 

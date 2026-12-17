@@ -12,6 +12,8 @@ metadata:
 
 # am-naming-standards
 
+This skill gives the method only. The naming rules come from the user's office: ask for them, do not invent them, and do not copy one office's rules into this public repository (see "Public repository" at the end).
+
 Settle the naming rules for all categories first, then rename. A
 rename done one category at a time goes stale: each new global
 rule makes earlier renames out of date. This skill stops that.
