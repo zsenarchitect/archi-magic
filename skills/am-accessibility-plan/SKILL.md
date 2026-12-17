@@ -51,6 +51,7 @@ exec(compile(src, p, "exec"), globals())
    - **Which level first?** Start with one pilot level, usually the entrance level. Review it. Then do the other levels. Do not read or draw all levels at once.
    - **Which code and edition apply?** The user names it. If the model already has code notes, show them and ask which one is right. Do not pick one.
    - **Which room is the entrance?** Ask for the room number of the entrance room, or each entrance room. If the user does not know, use the hints in step 3 of "Steps". Never mark an entrance as accessible on your own.
+5. An outside door needs ground at floor level along its wall, and a step-free route. Before you plan an outside door, run the site check in `am-modeling-helpers` (`references/ground-against-floor.md`): prove the survey frame, then compare ground with floor along the whole wall. A door into a ground bank has no accessible route.
 
 ## Steps
 
