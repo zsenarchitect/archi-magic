@@ -35,9 +35,14 @@ Read result shape (bare, or inside the run envelope under "result"):
      "cuts": [{"name", "floor_types": [name, ...]}]}     (optional)
 """
 
+import os
 import re
+import sys
 
 from detail_views import unescape  # noqa: F401 (same ASCII escape as read_detail_views.py)
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import view_side_elements as side  # noqa: E402 (the one new-view allow-list, #593)
 
 NO_CATEGORY = "(no category)"
 SECTION_TARGETS = ("Section", "Detail", "DraftingView")
@@ -47,17 +52,15 @@ KIND_NAMES = {"section": "Reference section", "callout": "Reference callout",
               "elevation": "Reference elevation"}
 
 # Field report (issue #257): one new section view plus one viewport gave 10
-# added elements. These categories are Revit helpers of a new view.
-HELPER_CATEGORIES = {
+# added elements. Which categories are Revit helpers of a new view, and how
+# many of each pass per view, is the shared list in view_side_elements.py
+# (#593). This table only says why each one is there, in plain words.
+HELPER_WHY = {
     "views": "the new view and its section marker",
     "sun path": "the sun path of the new view",
     "work plane grid": "the work plane grid of the new view",
     "sheets": "the sheet that gets the new viewport",
 }
-# Per new view: one hidden viewport (on no sheet, SheetId -1, title "No Title")
-# and up to two uncategorized helpers (the sketch plane and the extent element).
-HIDDEN_VIEWPORTS_PER_VIEW = 1
-UNCATEGORIZED_PER_VIEW = 2
 
 
 # ---------------------------------------------------------------- read data
@@ -609,12 +612,14 @@ def classify_new_view_changes(dryrun, new_views, planned_viewports):
         return {"available": False, "rows": [], "unexpected": []}
     by_cat = _flat_by_category(changes)
     rows, unexpected = [], []
+    helpers = 0
     for cat in sorted(by_cat, key=lambda c: (-by_cat[c], c)):
         n = by_cat[cat]
         low = cat.lower()
         if low == "viewports":
             extra = n - planned_viewports
-            limit = HIDDEN_VIEWPORTS_PER_VIEW * new_views
+            limit = side.NAME_LIMITS_PER_VIEW["Viewports"] * new_views
+            helpers += max(extra, 0)
             if extra <= 0:
                 rows.append((cat, n, "planned", "the new viewports on the sheet"))
             elif extra <= limit:
@@ -626,18 +631,33 @@ def classify_new_view_changes(dryrun, new_views, planned_viewports):
                              "for each new view"))
                 unexpected.append(cat)
         elif cat == NO_CATEGORY:
-            limit = UNCATEGORIZED_PER_VIEW * new_views
+            limit = side.NAME_LIMITS_PER_VIEW[NO_CATEGORY] * new_views
+            helpers += n
             if n <= limit:
                 rows.append((cat, n, "helper", "the sketch plane and the extent element of each new view"))
             else:
                 rows.append((cat, n, "unexpected", "more than %d uncategorized elements for %d new view(s). "
                              "Read the class of each one" % (limit, new_views)))
                 unexpected.append(cat)
-        elif low in HELPER_CATEGORIES:
-            rows.append((cat, n, "helper" if low != "views" else "planned", HELPER_CATEGORIES[low]))
+        elif side.is_side_category(cat, ("Views", "Sheets")):
+            per_view = side.NAME_LIMITS_PER_VIEW.get(cat)
+            if low not in ("views", "sheets"):
+                helpers += n
+            if per_view is not None and n > per_view * new_views:
+                rows.append((cat, n, "unexpected", "more than %d for %d new view(s)"
+                             % (per_view * new_views, new_views)))
+                unexpected.append(cat)
+            else:
+                rows.append((cat, n, "helper" if low != "views" else "planned",
+                             HELPER_WHY.get(low, "a helper of a new view")))
         else:
             rows.append((cat, n, "unexpected", "not a helper of a new view"))
             unexpected.append(cat)
+    if not side.within_limit([None] * helpers, [], new_views):
+        rows.append(("helpers", helpers, "unexpected",
+                     "more than %d helper elements for %d new view(s)"
+                     % (side.ADDED_PER_VIEW * new_views, new_views)))
+        unexpected.append("helpers")
     return {"available": True, "rows": rows, "unexpected": unexpected}
 
 

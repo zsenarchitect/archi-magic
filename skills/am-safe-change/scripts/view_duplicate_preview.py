@@ -9,6 +9,8 @@ import json
 import re
 import sys
 
+import view_side_elements as side
+
 MAX_BYTES = 2 * 1024 * 1024
 MAX_VIEWS = 10000
 MAX_SOURCES = 50
@@ -16,15 +18,9 @@ MAX_FAMILY = 100
 MODES = ("plain", "detailing", "dependent")
 TEXT = (type(u""), str)
 ID = re.compile(r"^[1-9][0-9]{0,18}\Z")
-# Revit 2026 adds about nine internal elements for each new view and changes one internal element
-# (live check, #143). Each kind below has its own named test. Any other element still stops the run.
-HOUSEKEEPING_PER_VIEW = 12
-HOUSEKEEPING_MODIFIED = 2
-ELEMENT = "Autodesk.Revit.DB.Element"
-SKETCH_PLANE = "Autodesk.Revit.DB.SketchPlane"
-SUN_SETTINGS = "Autodesk.Revit.DB.SunAndShadowSettings"
-VIEWPORT = "Autodesk.Revit.DB.Viewport"
-SUN_PATH, WORK_PLANE_GRID, VIEWPORTS = "-2009609", "-2000055", "-2000510"
+# Revit 2026 adds internal elements with each new view (live check, #143).
+# The one allow-list and its bound live in view_side_elements.py (#593).
+HOUSEKEEPING_MODIFIED = side.MODIFIED_PER_BATCH
 TOKEN = re.compile(r"\{(name|index|id)\}|[{}]")
 
 
@@ -53,25 +49,15 @@ def duplicate_name(pattern, name, index, source_id):
 
 
 def is_housekeeping(fact, view_ids, modified=False):
-    """True for one internal element that Revit 2026 adds or changes with a view duplicate.
+    """True for one internal element that Revit adds or changes with a view duplicate.
 
-    fact: class (full .NET name), category_id (text or None), owner_id (text), sheet_id (viewports only)."""
-    kind, category, owner = fact["class"], fact["category_id"], fact["owner_id"]
-    if modified:
-        return kind == ELEMENT and category is None and owner == "-1"
-    if category is None:
-        return kind in (ELEMENT, SKETCH_PLANE) and (owner == "-1" or owner in view_ids)
-    if category == SUN_PATH:
-        return kind in (ELEMENT, SUN_SETTINGS) and owner in view_ids
-    if category == WORK_PLANE_GRID:
-        return kind == ELEMENT and owner == "-1"
-    if category == VIEWPORTS:
-        return kind == VIEWPORT and owner == "-1" and fact.get("sheet_id") == "-1"
-    return False
+    fact: class (full .NET name), category_id (text or None), owner_id (text), sheet_id (viewports only).
+    The rules are the shared ones in view_side_elements.py."""
+    return side.is_side_element(fact, view_ids, modified=modified)
 
 
 def housekeeping_within_limit(added, modified, view_count):
-    return len(added) <= HOUSEKEEPING_PER_VIEW * view_count and len(modified) <= HOUSEKEEPING_MODIFIED
+    return side.within_limit(added, modified, view_count)
 
 
 def stable_numbers(value):
