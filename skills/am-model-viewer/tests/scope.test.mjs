@@ -95,6 +95,18 @@ test('each function name is declared once in the core and the template together'
   assert.deepEqual(repeatedNames([...coreDecls, ...pageDecls]), []);
 });
 
+test('the live page exposes its clip range and browser-check asserts far / near under 1e6', () => {
+  // The offline tests below prove applyView; only the built page proves the fit ran on load.
+  // Guard the hook and the assertion so neither can be removed in silence.
+  const template = readFileSync(templatePath, 'utf8');
+  assert.ok(template.includes('camera: () => ({ projection: state.projection, near: activeCam.near, far: activeCam.far })'),
+    'template.html must expose __bim.camera() with the live near and far');
+  const check = readFileSync(resolve(here, 'browser-check.js'), 'utf8');
+  assert.ok(check.includes('cm.far / cm.near < 1e6'), 'browser-check.js must assert far / near < 1e6');
+  assert.ok(check.includes('results.clipRangePerspective') && check.includes('results.clipRangeParallel'),
+    'browser-check.js must check the clip range in both projections');
+});
+
 // Clip range after a fit, on the demo building and on a site-scale model (diagonal about 3,000 ft).
 const MODELS = {
   demo: { min: [0, 0, -1], max: [60, 50, 24] },
