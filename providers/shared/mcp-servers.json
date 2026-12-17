@@ -20,7 +20,7 @@
       "source": {
         "repository": "https://github.com/mcneel/RhinoAI.git",
         "path": "cc-plugin",
-        "sha": "8c9693f7b85f7fecc52f0d6c93620bcfa400909a",
+        "sha": "15822fd1944aed31090b891db7558305ae62e21d",
         "note": "Same pinned commit as the rhino-mcp entry in .claude-plugin/marketplace.json."
       },
       "install_official": "Claude Code: /plugin install rhino-mcp@archi-magic. Other tools: clone the repository above at the pinned sha, then register the command with the config of your tool.",

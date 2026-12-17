@@ -65,9 +65,9 @@
         "source": "git-subdir",
         "url": "https://github.com/mcneel/RhinoAI.git",
         "path": "cc-plugin",
-        "sha": "8c9693f7b85f7fecc52f0d6c93620bcfa400909a"
+        "sha": "15822fd1944aed31090b891db7558305ae62e21d"
       },
-      "description": "McNeel's official Rhino MCP plugin (MIT): lets Claude read and edit the open Rhino 8 document. On demand: needs Rhino 8, Node.js and the Rhino-MCP-Platform Rhino package. Run am-rhino-setup first."
+      "description": "McNeel's official Rhino MCP plugin (MIT): lets Claude read and edit the open Rhino 8 or 9 document. On demand: needs Rhino, Node.js and the Rhino-MCP-Platform Rhino package. Run am-rhino-setup first."
     },
     {
       "name": "archi-magic-revit",
