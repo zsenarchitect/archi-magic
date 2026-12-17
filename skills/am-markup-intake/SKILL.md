@@ -314,7 +314,7 @@ Example mapping for one product variant.
 }
 ```
 
-The confirmed report gives lengths as decimal strings in millimetres. It includes the PDF name and each value's page and table position. It authorizes no model writes. The [Revit qualification steps](../../docs/plans/2026-11-09-spec-family.md#rollback-only-family-geometry-probe) exercise family geometry, saved RFA readback, and placement in disposable files. Use them for rollback-only trials.
+The confirmed report gives lengths as decimal strings in millimetres. It includes the PDF name and each value's page and table position. It authorizes no model writes. The [Revit qualification steps](../../docs/plans/2026-11-09-spec-family.md#rollback-only-family-geometry-probe) exercise family geometry, saved RFA readback, and placement in disposable files. Use them for rollback-only trials. After those trials pass, `scripts/apply_spec_family.py` is the Keep/Discard step: `build_family` in the family document, then save and verify the RFA, then `load_place` in the project. It is not verified in live Revit yet. Read the plan file before you run it.
 
 ## House rules (all am-* skills)
 

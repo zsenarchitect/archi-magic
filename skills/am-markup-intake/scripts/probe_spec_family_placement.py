@@ -140,7 +140,8 @@ def load_and_place(document, path, baseline, type_name, coordinates, verified, c
             "dimensions_ft": measured_dimensions, "source_parameters": measured_source}
 
 
-def probe(document, args):
+def validate_request(document, args):
+    """Validate the fixture, verified RFA receipt and RFA bytes. No transaction."""
     if not isinstance(args, dict) or set(args) != {
             "baseline", "type_name", "rfa_path", "rfa_sha256", "placement_level_relative_ft", "verified_rfa"}:
         raise ValueError("Supply the reviewed project baseline, RFA, type and level-relative placement.")
@@ -172,6 +173,11 @@ def probe(document, args):
     data = local_rfa_bytes(args["rfa_path"])
     if hashlib.sha256(data).hexdigest() != args["rfa_sha256"]:
         raise ValueError("The RFA does not match the reviewed SHA-256.")
+    return baseline, type_name, coordinates, verified, data
+
+
+def probe(document, args):
+    baseline, type_name, coordinates, verified, data = validate_request(document, args)
     directory = tempfile.mkdtemp(prefix="archi-spec-family-probe-")
     cleanup_error = None
     try:
