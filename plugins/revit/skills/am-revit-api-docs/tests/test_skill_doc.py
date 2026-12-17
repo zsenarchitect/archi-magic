@@ -274,6 +274,9 @@ def test_no_f_strings_in_snippets():
         "NewModelCurve",
         "unexpected token",
         "Elevation Base",
+        "doc.ActiveView` is the sheet",
+        "ViewFamily.Detail",
+        "Title on Sheet",
     ],
 )
 def test_field_error_texts_are_searchable(error_text):

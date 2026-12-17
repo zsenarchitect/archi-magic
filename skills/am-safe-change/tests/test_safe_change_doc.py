@@ -70,6 +70,10 @@ class SafeChangeDocTest(unittest.TestCase):
                       self.sync)
         self.assertIn("144", self.sync)
 
+    def test_keep_prompt_and_capture_view_name_rules(self):
+        self.assertIn("a Keep/Discard prompt will wait there", self.skill)
+        self.assertIn("`capture_view` takes a view name, not a sheet number",
+                      self.skill)
     def test_house_rules_forbid_substitute_safety_script(self):
         # Issue #297: the ban is general, not ownership-only, so it lives in
         # HOUSE-RULES.md and reaches every skill through the synced tail.
