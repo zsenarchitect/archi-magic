@@ -78,6 +78,7 @@ $AmSharedFiles = @(
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-schedule-view/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-shared-text-check/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-sketchup-scripting/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-sun-study/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-workset-audit/scripts/handoff.py' },
     # Phase 3: watched runner
     # Watched child process runner (ConvertTo-ArgString, Invoke-CliWatched). Every app helper uses its own
