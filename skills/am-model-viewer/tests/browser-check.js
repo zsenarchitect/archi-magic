@@ -301,5 +301,13 @@
     && __bim.walkthrough.get().following === false;
   __bim.walkthrough.setPeople([]);
   results.walkthroughQuality = { isInfo: true, ...__bim.walkthrough.get().quality };
+  // Foot traffic (#321): the demo model has no operating plan, so the
+  // section stays hidden and the hook reports disabled. A plan page
+  // must still pass the solid-colour heat check by hand (see
+  // references/foot-traffic.md): fill the heat texture with one
+  // colour, pause, and look from a low angle.
+  results.footTrafficUnavailableOnDemo = __bim.footTraffic.get().enabled === false
+    && document.getElementById('footsec').hidden === true
+    && document.getElementById('foottools').hidden === true;
   return { pass: Object.entries(results).every(([k, v]) => v && (v === true || v.isInfo)), results };
 })();
