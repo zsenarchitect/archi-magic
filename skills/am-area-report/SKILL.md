@@ -1,6 +1,6 @@
 ---
 name: am-area-report
-description: Make a read-only room and area report from the open Revit model through the pyRevit Agent Runtime MCP tools. It totals room areas by level and by department (or another room parameter), adds gross totals from area plans when they exist, flags unplaced, not enclosed and redundant rooms, compares the result to a program table that you paste as CSV text, and can save the table as a CSV file. Use when the user asks "room areas", "area report", "area by department", "GIA", "NIA", "program comparison", "unplaced rooms", "unbounded rooms", "export rooms to CSV". NOT for showing an existing room or area schedule as Revit displays it (use am-schedule-view), NOT for worksets (use am-workset-audit), and NOT for building a Revit schedule inside the model (use pyRevit's scheduling skill).
+description: Make a read-only room and area report from the open Revit model through the pyRevit Agent Runtime MCP tools. It totals room areas by level and by department (or another room parameter), adds gross totals from area plans when they exist, flags unplaced, not enclosed and redundant rooms, compares the result to a program table that you paste as CSV text, and can save the table as a CSV file. Use when the user asks "room areas", "area report", "area by department", "GIA", "NIA", "program comparison", "program completeness", "required rooms", "unplaced rooms", "unbounded rooms", "export rooms to CSV". NOT for showing an existing room or area schedule as Revit displays it (use am-schedule-view), NOT for worksets (use am-workset-audit), and NOT for building a Revit schedule inside the model (use pyRevit's scheduling skill).
 metadata:
   layer: "L2"
   app: "revit"
@@ -89,6 +89,10 @@ Use this workflow to create presentation department diagrams with rounded-corner
 4. **Filled region creation**: generate closed `CurveLoop` boundaries with merged collinear segments. Offset and fillet corners with tangent limits capped at half the length of adjacent segments.
 5. **Detail grouping**: pass only top-level `FilledRegion` element IDs to `doc.Create.NewGroup`. Never pass IDs from `Group.UngroupMembers()` directly (avoids Revit `SEHException` on sketch members).
 6. **View deletion cleanup**: if deleting a temporary scratch view, switch the active view via `uidoc.RequestViewChange(other_view)` first before calling `doc.Delete(view.Id)`.
+
+## Program completeness: required rooms from all owner documents (issue #615)
+
+The space schedule is not the full program. Required service rooms stand in standards, memos, a corrections log, and room data sheets. Before the first layout, before the outline is fixed, and before you report a model as complete, read [references/program-completeness.md](references/program-completeness.md). Build one table of required rooms from all owner documents, with minimum size, floor, adjacency, door and plumbing rules, and source. Check it with `scripts/program_completeness.py`. Count only placed rooms with an area above zero. An unplaced room element reports unplaced, never present. Report two counts: required rooms, and placed rooms.
 
 ## Rules
 
