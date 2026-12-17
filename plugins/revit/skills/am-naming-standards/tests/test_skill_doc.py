@@ -50,6 +50,23 @@ class SkillDocTest(unittest.TestCase):
         self.assertIn("The naming rules come from the user's office",
                       self.skill)
 
+    def test_creator_handback_and_real_properties_present(self):
+        # Issue #93 rename-round cases, adopted 2026-12-17:
+        # hand a name back to its creator, and build the
+        # rename table from real properties, not the old name.
+        for phrase in (
+            "## Step 3b: Hand a name back to its creator",
+            "GetWorksharingTooltipInfo",
+            "@<creator> - rename per rule <n> - <old name>",
+            'Set "Title on Sheet" to the old name first',
+            "Build the rename table from real properties, "
+            "not from the old name",
+            "flag them as a merge candidate",
+            "Linework-tool edge overrides",
+            "list them as not checked",
+        ):
+            self.assertIn(phrase, self.skill)
+
     def test_readme_carries_the_same_rules(self):
         for phrase in (
             "do not pin the full model title, the agent policy, "

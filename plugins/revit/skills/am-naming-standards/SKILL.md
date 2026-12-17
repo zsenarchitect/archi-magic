@@ -149,6 +149,17 @@ line assignments stay the same. The rename table names this
 path per category, so a line style rename works the first
 time.
 
+Build the rename table from real properties, not from the old name. An old name can state the wrong color or weight (grey 150 in the name, RGB 128 in the element; weight 5 in the name, 6 in the element). Read each property that the new name states from the element. When two types have the same real properties, flag them as a merge candidate for Step 4. Never copy a stated value from the old name into the new name without a check.
+
+## Step 3b: Hand a name back to its creator
+
+A rule can catch a name that the agent must not decide. For example, a rule reserves a prefix for reference views, and working views by another team member also start with it. Do not choose their new names. Hand each name back to its creator:
+
+- Read the creator with `WorksharingUtils.GetWorksharingTooltipInfo(doc, id).Creator`.
+- Rename to `@<creator> - rename per rule <n> - <old name>`. The new name no longer matches the rule, it is easy to find, and the old name stays in it. Avoid the characters Revit rejects in view names (colon, semicolon, brackets, braces, pipe, angle brackets, question mark, backtick, tilde, backslash).
+- Check "Title on Sheet" before you rename a view. When a view is on a sheet and "Title on Sheet" is empty, the sheet prints the view name. Set "Title on Sheet" to the old name first, so the printed sheets do not change.
+- Report the handed-back names to the user. The rename is not done until the creator renames them.
+
 ## Step 4: Merge or delete types
 
 Count use before you delete anything:
@@ -160,7 +171,10 @@ Count use before you delete anything:
   member type cannot be changed either, so the old type had
   to stay. The inventory flags every delete while unplaced
   group types exist. Do not delete then.
-- Swap instances to the target type first.
+- Swap instances to the target type first. For a line style
+  merge, also check Linework-tool edge overrides and filled
+  region borders that use the old style. When you cannot
+  check them, list them as not checked in the report.
 - Compare the dry-run deleted list with the expected list.
   Any id the dry run would delete that you did not expect
   stops the delete. Any expected id it would not delete
@@ -264,6 +278,9 @@ workflow across categories: settle global rules first, then
 rename"). It extends issue #77 (filled regions and fill
 patterns) to all categories, and it wires the Step 6 record
 call that the standards-recheck reminder follow-up asked for.
+The creator hand-back flow (Step 3b) and the real-property
+rename table rule backfill the later rename-round cases on
+issue #93, adopted 2026-12-17.
 The saved recheck prompt rules backfill a field report on
 issue #104.
 
