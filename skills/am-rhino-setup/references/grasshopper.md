@@ -2,7 +2,7 @@
 
 Read this page before you read or change a Grasshopper definition with the rhino-mcp tools.
 
-**Status of this page.** Every point comes from the RhinoAI source; not tested live. The source is McNeel's `mcneel/RhinoAI` at the pinned commit `8c9693f` (router 0.4.0). Nobody ran these tools in Rhino for this page. Treat each point as a hint. Check it in the tool answer.
+**Status of this page.** Every point comes from the RhinoAI source; not tested live. The source is McNeel's `mcneel/RhinoAI` at the pinned commit `15822fd` (router 0.4.0). Nobody ran these tools in Rhino for this page. Treat each point as a hint. Check it in the tool answer.
 
 Adapted from mcneel/RhinoAI (MIT), `rhino/plugin/Tools/GH1/` and `rhino/plugin/Tools/GH2/` (tool names and the meaning of the options).
 

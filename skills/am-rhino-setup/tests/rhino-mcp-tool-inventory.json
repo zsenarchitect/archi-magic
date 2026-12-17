@@ -1,6 +1,6 @@
 {
   "_comment": "Test data for tests/test-rhino-setup.ps1. Classes are set by what the code does, not by the RhinoAI readOnly/destructive flags (they are inconsistent). ask = can change a file, the model, Rhino itself or the machine. view-change = changes camera, display mode or selection, not the model or a file. read-only = changes nothing. always_ask = keeps its ask rule in do-not-ask mode (-NoAsk); the list must equal $CoreTools in scripts/rhino-setup.ps1.",
-  "pinned_sha": "8c9693f7b85f7fecc52f0d6c93620bcfa400909a",
+  "pinned_sha": "15822fd1944aed31090b891db7558305ae62e21d",
   "repo": "mcneel/RhinoAI",
   "pin_bump_checklist": [
     "Set the new sha in .claude-plugin/marketplace.json.",

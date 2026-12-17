@@ -93,7 +93,7 @@ A Rhino that the user started can be missing from `list_slots`. Then you cannot 
 
 ## After a timeout or a dropped call (#293, #292)
 
-The tool timeout is 300 seconds in router 0.4.0. It is the router's own HttpClient timeout. A `TaskCanceledException ... 300 seconds` error does not stop Rhino. The script can still run, finish, or fail later. The unreleased `rhino-9.x` branch makes it 600 seconds. You set it with `RHINO_MCP_TOOL_TIMEOUT` (mcneel/RhinoAI PR 233, merged 2026-11-05, not in a release).
+The tool timeout is 300 seconds in router 0.4.0, the build the Yak package installs. It is the router's own HttpClient timeout. A `TaskCanceledException ... 300 seconds` error does not stop Rhino. The script can still run, finish, or fail later. The pinned plugin commit `15822fd` is on McNeel's `rhino-9.x` branch. That branch makes the default 600 seconds. You set it with `RHINO_MCP_TOOL_TIMEOUT` (mcneel/RhinoAI PR 233). A router built from that branch uses the new default. The Yak 0.4.0 router does not.
 
 1. Do not send a second `run_python` to the same slot at once. A second call on a busy slot can crash it (`rhino_crashed`).
 2. Read the job's own progress file from Claude's side (Read tool or PowerShell). Do not use a Rhino call for this check.
