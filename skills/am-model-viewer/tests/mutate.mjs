@@ -131,10 +131,30 @@ const MUTANTS = [
   ['walkthrough: minimap south up (cone disagrees with the view)',
     'layout.originY + (layout.bounds.max[1] - y) * layout.scale',
     'layout.originY + (y - layout.bounds.min[1]) * layout.scale'],
+  // Foot traffic mutants run the foot-traffic tests only (4th entry).
+  ['foot: no erosion, people walk on the wall line',
+    'if (ok) eroded[r * cols + c] = 1;', 'if (true) eroded[r * cols + c] = 1;',
+    ['foot-traffic.test.mjs']],
+  ['foot: BFS cuts corners diagonally',
+    'if (dc && dr && (!ftCellWalkable(grid, c + dc, r) || !ftCellWalkable(grid, c, r + dr))) continue;',
+    'if (false) continue;', ['foot-traffic.test.mjs']],
+  ['foot: dispatch skips the nearest staffed station',
+    'if (stations.length) {\n    const nearest = freeAt(stations[0].index);',
+    'if (false) {\n    const nearest = freeAt(stations[0].index);',
+    ['foot-traffic.test.mjs']],
+  ['foot: med pass spikes on the hour (no CMS spread)',
+    'const offsetMin = offsetRng.range(-cfg.tasks.medWindowMinutes,',
+    'const offsetMin = 0 * offsetRng.range(-cfg.tasks.medWindowMinutes,',
+    ['foot-traffic.test.mjs']],
+  ['foot: heat scale at the max cell, not the 98th percentile',
+    'heatPercentile: 0.98,', 'heatPercentile: 1,', ['foot-traffic.test.mjs']],
+  ['foot: avoidance keeps left, not right',
+    'const keepRight = Math.max(0, offset) * 0.8;',
+    'const keepRight = Math.max(0, -offset) * 0.8;', ['foot-traffic.test.mjs']],
 ];
-const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs', 'traffic.test.mjs', 'walkthrough.test.mjs'].map(f => join(here, f));
+const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs', 'traffic.test.mjs', 'walkthrough.test.mjs', 'foot-traffic.test.mjs'].map(f => join(here, f));
 let survivors = 0;
-for (const [name, from, to] of MUTANTS) {
+for (const [name, from, to, only] of MUTANTS) {
   let text = source;
   if (from !== null) {
     const n = source.split(from).length - 1;
@@ -143,7 +163,8 @@ for (const [name, from, to] of MUTANTS) {
   }
   const file = join(outDir, name.replace(/[^a-z0-9]+/gi, '-') + '.mjs');
   writeFileSync(file, text);
-  const run = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...tests], {
+  const runTests = only ? only.map(f => join(here, f)) : tests;
+  const run = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...runTests], {
     env: { ...process.env, AM_CORE_PATH: file }, encoding: 'utf8', cwd: resolve(here, '..'),
   });
   const pass = Number((run.stdout.match(/^# pass (\d+)/m) || [])[1]);

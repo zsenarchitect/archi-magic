@@ -122,9 +122,9 @@ when the camera is behind the wall. In plan, from above, it reads again.
 
 ## People, minimap and picking
 
-Agents that move people are later steps (#321 foot traffic, #323
-figures). This mode takes people from the page API. Call it from a
-simulation step, or by hand in the console.
+Foot traffic (#321) moves people and supplies them through the page
+API. Rigged figures are #323. Call the API from a simulation step,
+or by hand in the console. See [foot-traffic.md](foot-traffic.md).
 
 ```js
 __bim.walkthrough.setPeople([
@@ -136,9 +136,11 @@ __bim.walkthrough.follow('n1');
 
 `pos` is the feet, in feet, in the model frame. `heading` is the plan
 angle from +X toward +Y, in radians. The page draws a simple figure per
-person. Rigged figures are #323. People within 3 ft of an eye-level
-camera (walk or follow) are not drawn. The tour camera walked through
-people in the lobby in the pilot.
+person. Rigged figures are #323. A person with `hidden: true` is
+inside a room: no figure is drawn, but follow still parks at the door.
+People within 3 ft of an eye-level camera (walk or follow) are not
+drawn. The tour camera walked through people in the lobby in the pilot.
+Calls take a `kind`: `call` rings red, `alarm` rings amber.
 
 The minimap sits in the right column while following. It shows corridors
 and walls from above, north up. People are role-coloured dots. Nurse
@@ -201,10 +203,11 @@ the eye-level pixel ratio rises above the device ratio, up to 1.6x on a
 1x display. When frames get slow, it drops back to the adaptive ratio.
 Read the state with `__bim.walkthrough.get().quality`.
 
-One more pilot trap belongs to the heat map in #321, not to this mode. A
-large polygon offset (-8) pulled the heat layer in front of wall bases
-and feet. A small offset (-1 or -2) plus a 0.12 ft lift kept it on the
-floor. The recipe gives the full rule. This mode draws no heat layer.
+The heat map in #321 paints inside the floor shader. It is not a
+separate plane with a polygon offset. A heat plane vanished at an
+angle, and a larger offset drew it over walls and feet. The full rule
+is in [foot-traffic.md](foot-traffic.md) and the recipe. This mode
+draws no heat layer.
 
 ## Test hooks
 

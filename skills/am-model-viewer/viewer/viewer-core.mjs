@@ -1763,6 +1763,9 @@ export function simulationConfig(data, overrides) {
 export function hasSimulation(data, overrides) {
   const cfg = simulationConfig(data, overrides);
   if (cfg.enabled !== undefined) return cfg.enabled;
+  const foot = simIsObject(data) && simIsObject(data.simulation)
+    ? data.simulation.footTraffic : null;
+  if (simIsObject(foot) && foot.enabled !== false) return true;
   return normalizePaths(data).paths.length > 0;
 }
 
@@ -1920,7 +1923,7 @@ export function createSimulation(opts) {
   const o = simIsObject(opts) ? opts : {};
   const cfg = simulationConfig(o.data, o.config);
   const normalized = normalizePaths(o.data);
-  const enabled = cfg.enabled !== undefined ? cfg.enabled : normalized.paths.length > 0;
+  const enabled = hasSimulation(o.data, o.config);
   const sim = {
     enabled, config: cfg, paths: normalized.paths,
     droppedPaths: normalized.dropped, pathErrors: normalized.errors,
@@ -2789,8 +2792,9 @@ export function minimapDrawList(model, people, calls, camera, layout, t) {
     doors: model.doors.map(d => [proj(d.a), proj(d.b)]),
     people: (people || []).map(p => ({ id: p.id, role: p.role || 'person',
       color: roleColor(p.role), at: proj(p.pos) })),
-    calls: (calls || []).map(c => ({ id: c.id, at: proj(c.pos),
-      radius: 6 + 3 * (0.5 + 0.5 * Math.sin(time * 4)) })),
+    calls: (calls || []).map(c => ({ id: c.id, kind: c.kind || 'call',
+      color: c.color || (c.kind === 'alarm' ? '#d97706' : '#c0392b'),
+      at: proj(c.pos), radius: 6 + 3 * (0.5 + 0.5 * Math.sin(time * 4)) })),
     cone: camera ? fovConePoints(camera.pos, camera.heading, camera.fovDeg).map(proj) : [],
     camera: camera ? { at: proj(camera.pos), heading: camera.heading } : null,
   };
@@ -3691,5 +3695,1877 @@ export function createTrafficSim(opts) {
     stats: simStatsSnapshot(stats, { time: sim.time, steps: null }),
   });
   reset();
+  return sim;
+}
+
+// ---- Foot traffic (issue #321) ----
+// People walk on the walkable plan surfaces (corridor, lobby, passage).
+// No path is drawn. The grid, the doors, the role rulebooks, the operating
+// plan, the dispatch, the heat map data and the efficiency card are pure
+// data here. The page draws people through __bim.walkthrough.setPeople,
+// calls through setCalls, and paints heat inside the floor shader.
+// See references/foot-traffic.md for the contract and the limits.
+export const FOOT_TRAFFIC = {
+  cellSize: 2,          // walkable grid cell, in feet
+  erodeCells: 1,        // keep people one cell off the walls
+  doorProbeFt: 3,       // a room edge faces the corridor 3 ft out
+  clockRate: 10,        // schedule and dwell run 10x; walking is real speed
+  substep: 0.1,         // real seconds per movement step
+  avoidFanFt: 14,       // avoidance search zone reach
+  avoidPredictSec: 3,   // neighbours are predicted this far ahead
+  avoidHeadings: 11,    // headings tried in the fan
+  heatPercentile: 0.98, // heat colour scale cap
+  maxWalkers: 150,      // verified pilot scale; more is not verified
+};
+
+// The operating plan. Every number a client team can change lives here,
+// with its source. A page overrides any part: objects merge, arrays
+// replace. The rulebook text is generated from these same numbers.
+export const DEFAULT_SIM = {
+  label: 'Hospital bed floor (default plan)',
+  preset: 'hospital',
+  enabled: true,
+  startHour: 7,               // day shift start; handover and bedside report
+  clockRate: FOOT_TRAFFIC.clockRate,
+  cellSize: FOOT_TRAFFIC.cellSize,
+  occupancy: 0.87,            // about 87% on academic units (issue #321)
+  stations: null,             // null: one care team per 30 rooms; or points [[x, y], ...]
+  stationRoomsPerTeam: 30,
+  staffing: {
+    roomsPerNurseDay: 5,      // RN ratio 1:5, California Title 22 (medical-surgical)
+    roomsPerNurseNight: 6,    // leaner night roster in the pilot plan
+    patientsPerDoctor: 13,    // about 13 patients per hospitalist (Tipping 2010)
+    // Head counts by hour as [from, to, count] ranges. Nurses and doctors
+    // come from the ratios above unless a range list is given here.
+    counts: {
+      nurse: null,
+      doctor: null,
+      visitor: [[0, 10, 0], [10, 13, 8], [13, 17, 14], [17, 20, 10], [20, 24, 0]],
+      support: [[0, 6, 2], [6, 14, 6], [14, 22, 5], [22, 24, 2]],
+      wheelchair: [[0, 24, 1]],
+    },
+  },
+  calls: {
+    perPatientDay: 6.43,      // call lights per patient-day (Tzeng 2012)
+    answerMinutes: [4, 8],    // time in the room on a call
+  },
+  alarms: {
+    monitoredShare: 0.40,     // about 40% of beds are monitored
+    proneShare: 0.25,         // 25% of monitored beds give 71% of alarms
+    proneAlarmShare: 0.71,
+    perMonitoredBedDay: 6.4,  // pilot rate: 24 alarms in 2.5 h on 89 beds
+    answerMinutes: [2, 5],
+  },
+  tasks: {
+    handoverMinutes: 15,
+    bedsideReportMinutes: 3,
+    medHours: [9, 13, 17, 21],
+    medWindowMinutes: 60,     // CMS window: scheduled time +/- 1 h
+    medMinutesPerRoom: 3,
+    roundingDayMinutes: 60,   // hourly rounding by day
+    roundingNightMinutes: 120, // 2-hourly at night
+    roundingMinutesPerRoom: 2,
+    chartingMinutes: [10, 20], // Hendrich 2008: 38.6% of time at the station
+    breakMinutes: 30,
+    doctorVisitMinutes: [6, 12],
+    visitorMinutes: [30, 60],
+    supportVisitMinutes: [15, 30], // therapists, RT, case managers
+    supportRoomsPerRound: [4, 6],  // toward 5.5 room entries per patient-hour
+    trayHours: [7.5, 12, 17.5],
+    labHour: 5.5,
+    cleanMinutes: [15, 25],   // room-clean minutes in the pilot plan
+    terminalCleanMinutes: [40, 45], // after a discharge, before admission
+    restockMinutes: [10, 20],
+    patientWalkMinutes: [10, 20],
+  },
+  throughput: {
+    dischargesPerDay: 13,     // about 13 a day on an 89-bed floor
+    dischargeBeds: 89,
+    dischargeWindow: [13 + 41 / 60, 17 + 46 / 60], // 75% between 13:41 and 17:46
+    dischargeWindowShare: 0.75, // median discharge 15:50
+    admissionWindow: [17, 22],  // evening ED admissions
+    wheelchairConcurrent: 1,  // 1 trip at a time gives about 2.4 discharges/h
+    wheelchairTripMinutes: [10, 20],
+    imagingTripsPerDay: 8,
+  },
+  elevator: {
+    groupSize: [2, 5],        // arrivals step out in groups of 2-5, one car at a time
+    departureWaitSec: [15, 55], // hospital design wait about 35 s (MIL-HDBK-1191)
+    arrivalCarMinutes: [2, 5],
+  },
+  benchmark: {
+    nurseMiles12h: [3.0, 4.2], // Hendrich 2008: about 3 mi per 10 h
+  },
+  speeds: { // feet per second, real walking speed
+    nurse: 4.2, doctor: 4.0, visitor: 3.5, patient: 2.2, support: 4.0, wheelchair: 3.0,
+  },
+};
+
+// Preset shapes. The engine is generic: a preset names its roles and
+// gives one agenda function per role. Only the hospital preset has
+// content. Office, school and lab keep the shape and no content.
+export const FOOT_TRAFFIC_PRESETS = {
+  hospital: { id: 'hospital', label: 'Hospital bed floor',
+    roles: ['nurse', 'doctor', 'visitor', 'patient', 'support', 'wheelchair'] },
+  office: { id: 'office', label: 'Office', roles: [] },
+  school: { id: 'school', label: 'School', roles: [] },
+  lab: { id: 'lab', label: 'Lab', roles: [] },
+};
+
+const ftIsObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const ftClone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+// Merge an operating-plan override into a plan. Objects merge key by
+// key. Arrays and scalars replace. The base plan is not changed.
+export function mergeSimConfig(base, override) {
+  if (!ftIsObject(override)) return ftClone(base);
+  const out = ftClone(base) || {};
+  for (const [key, value] of Object.entries(override)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    out[key] = ftIsObject(value) && ftIsObject(out[key])
+      ? mergeSimConfig(out[key], value) : ftClone(value);
+  }
+  return out;
+}
+
+// The operating plan of a model file, with page overrides on top. The
+// file form is "simulation": { "footTraffic": { ... } }. Bad numbers
+// fall back to the defaults, field by field.
+export function footTrafficConfig(data, overrides) {
+  const fromFile = ftIsObject(data) && ftIsObject(data.simulation)
+    && ftIsObject(data.simulation.footTraffic) ? data.simulation.footTraffic : null;
+  const has = !!(fromFile || ftIsObject(overrides));
+  let cfg = mergeSimConfig(DEFAULT_SIM, fromFile || {});
+  cfg = mergeSimConfig(cfg, ftIsObject(overrides) ? overrides : {});
+  const num = (v, d, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  cfg.enabled = has && cfg.enabled !== false;
+  cfg.startHour = num(cfg.startHour, DEFAULT_SIM.startHour, 0, 24) % 24;
+  cfg.clockRate = num(cfg.clockRate, FOOT_TRAFFIC.clockRate, 0.1, 100);
+  cfg.cellSize = num(cfg.cellSize, FOOT_TRAFFIC.cellSize, 0.5, 8);
+  cfg.occupancy = num(cfg.occupancy, DEFAULT_SIM.occupancy, 0, 1);
+  cfg.label = simText(cfg.label) || DEFAULT_SIM.label;
+  cfg.preset = simText(cfg.preset) || 'hospital';
+  if (!Array.isArray(cfg.stations)) cfg.stations = null;
+  return cfg;
+}
+
+// Fat-line edges are not floor. LineSegments2 and Line2 objects report
+// isMesh true in three.js and pulled the floor height down in the pilot,
+// so people sank. Filter them, and LineMaterial, before rasterizing.
+export function isFootTrafficSurface(el) {
+  if (!ftIsObject(el) || !el.mesh || !Array.isArray(el.mesh.vertices)
+    || !Array.isArray(el.mesh.indices)) return false;
+  if (el.isLineSegments2 || el.isLine2 || el.isLineSegments || el.isLine) return false;
+  const mat = el.material;
+  const matType = typeof mat === 'string' ? mat : (mat && (mat.type || mat.name)) || '';
+  if (/LineMaterial|LineBasicMaterial|LineDashedMaterial/.test(String(matType))) return false;
+  if (/line/i.test(String(el.type || ''))) return false;
+  return isFlatMesh(el.mesh.vertices);
+}
+
+function ftTextOf(el) {
+  const layer = (elementLayer(el) || '').toLowerCase();
+  const leaf = layer ? layer.split('::').pop().trim() : '';
+  return { layer, leaf,
+    text: [leaf, String(el.category || '').toLowerCase(),
+      String(el.name || '').toLowerCase(), String(el.family || '').toLowerCase()].join(' ') };
+}
+
+// What one flat surface is for foot traffic, or null. Walkable layers
+// are corridor, lobby and passage. The other surfaces are destinations:
+// patient rooms, support, MEP, elevators and stairs.
+export function footSurfaceKind(el) {
+  if (!isFootTrafficSurface(el)) return null;
+  const { layer, leaf, text } = ftTextOf(el);
+  if (/\belevator\b|\blift\b/.test(text)) return 'elevator';
+  if (/\bstair/.test(text)) return 'stair';
+  if (/\bcorridor\b|\bhallway\b/.test(text) || leaf === 'circulation') return 'corridor';
+  if (/\blobby\b/.test(text)) return 'lobby';
+  if (/\bpassage\b/.test(text)) return 'passage';
+  if (/\bpartition/.test(text) || leaf === 'room walls') return 'partition';
+  if (/\bmep\b|mechanical|electrical|plumbing|\bshaft\b/.test(text)) return 'mep';
+  if (/imaging|radiology/.test(text)) return 'imaging';
+  if (/support|station|utility|clean|soiled|storage|med room|office|core/.test(text)) return 'support';
+  if (String(el.category || '').toLowerCase() === 'rooms'
+    || String(el.category || '').toLowerCase() === 'spaces'
+    || layer.startsWith('rooms::') || /\broom\b|patient|\bbed\b/.test(text)) return 'room';
+  return null;
+}
+
+const FT_WALKABLE = ['corridor', 'lobby', 'passage'];
+const FT_DESTINATIONS = ['room', 'support', 'mep', 'imaging', 'elevator', 'stair'];
+
+function ftSurfaceOf(el, kind) {
+  const edges = surfaceOutlineEdges(el);
+  if (!edges.length) return null;
+  const b = elementBounds(el);
+  return { id: el.id, kind, name: typeof el.name === 'string' ? el.name : '',
+    label: wtLabel(el), layer: elementLayer(el), z: b.max[2], z0: b.min[2],
+    edges, polygons: wtPolygons(edges),
+    bounds: { min: [b.min[0], b.min[1]], max: [b.max[0], b.max[1]] },
+    center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2] };
+}
+
+// Rasterize the walkable surfaces to a grid, then erode one cell so
+// people keep off walls. A cell is walkable when its centre is inside a
+// walkable outline. Erosion needs all four side neighbours walkable.
+export function buildWalkableGrid(surfaces, cellSize) {
+  const cell = Number.isFinite(cellSize) && cellSize > 0 ? cellSize : FOOT_TRAFFIC.cellSize;
+  const walk = (surfaces || []).filter(s => FT_WALKABLE.includes(s.kind));
+  if (!walk.length) return null;
+  const min = [Math.min(...walk.map(s => s.bounds.min[0])), Math.min(...walk.map(s => s.bounds.min[1]))];
+  const max = [Math.max(...walk.map(s => s.bounds.max[0])), Math.max(...walk.map(s => s.bounds.max[1]))];
+  const cols = Math.max(1, Math.ceil((max[0] - min[0]) / cell));
+  const rows = Math.max(1, Math.ceil((max[1] - min[1]) / cell));
+  const raw = new Uint8Array(cols * rows);
+  const kindAt = new Array(cols * rows).fill(null);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = [min[0] + (c + 0.5) * cell, min[1] + (r + 0.5) * cell];
+      const hit = walk.find(s => wtInSurface(s, p));
+      if (hit) { raw[r * cols + c] = 1; kindAt[r * cols + c] = hit.kind; }
+    }
+  }
+  const eroded = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!raw[r * cols + c]) continue;
+      const ok = c > 0 && r > 0 && c < cols - 1 && r < rows - 1
+        && raw[r * cols + c - 1] && raw[r * cols + c + 1]
+        && raw[(r - 1) * cols + c] && raw[(r + 1) * cols + c];
+      if (ok) eroded[r * cols + c] = 1;
+    }
+  }
+  // A corridor too narrow to survive erosion keeps its raw cells. The
+  // flag says so; it is not hidden.
+  const anyEroded = eroded.some(v => v === 1);
+  return { origin: min, cellSize: cell, cols, rows, raw, kindAt,
+    cells: anyEroded ? eroded : raw, eroded: anyEroded, bounds: { min, max } };
+}
+
+const ftCellIndex = (grid, c, r) => r * grid.cols + c;
+const ftCellCenter = (grid, c, r) => [grid.origin[0] + (c + 0.5) * grid.cellSize,
+  grid.origin[1] + (r + 0.5) * grid.cellSize];
+function ftCellOf(grid, p) {
+  return [Math.floor((p[0] - grid.origin[0]) / grid.cellSize),
+    Math.floor((p[1] - grid.origin[1]) / grid.cellSize)];
+}
+function ftCellWalkable(grid, c, r) {
+  return c >= 0 && r >= 0 && c < grid.cols && r < grid.rows
+    && grid.cells[ftCellIndex(grid, c, r)] === 1;
+}
+// The walkable cell nearest a point, by ring search out from its cell.
+export function nearestWalkableCell(grid, point) {
+  if (!grid || !point) return null;
+  const [c0, r0] = ftCellOf(grid, point);
+  for (let ring = 0; ring <= Math.max(grid.cols, grid.rows); ring++) {
+    let best = null;
+    for (let r = r0 - ring; r <= r0 + ring; r++) {
+      for (let c = c0 - ring; c <= c0 + ring; c++) {
+        if (Math.max(Math.abs(c - c0), Math.abs(r - r0)) !== ring) continue;
+        if (!ftCellWalkable(grid, c, r)) continue;
+        const center = ftCellCenter(grid, c, r);
+        const d = wtDist(center, point);
+        if (!best || d < best.distance) best = { c, r, center, distance: d };
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+// Breadth-first route on the grid, then line-of-sight straightening.
+// Diagonal steps need both side cells walkable: no corner cutting.
+export function routeOnGrid(grid, from, to, losTest) {
+  if (!grid || !from || !to) return null;
+  const start = nearestWalkableCell(grid, from);
+  const goal = nearestWalkableCell(grid, to);
+  if (!start || !goal) return null;
+  const prev = new Int32Array(grid.cols * grid.rows).fill(-2);
+  const queue = [ftCellIndex(grid, start.c, start.r)];
+  prev[queue[0]] = -1;
+  const goalIndex = ftCellIndex(grid, goal.c, goal.r);
+  for (let head = 0; head < queue.length; head++) {
+    const at = queue[head];
+    if (at === goalIndex) break;
+    const c = at % grid.cols, r = Math.floor(at / grid.cols);
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const nc = c + dc, nr = r + dr;
+      if (!ftCellWalkable(grid, nc, nr)) continue;
+      if (dc && dr && (!ftCellWalkable(grid, c + dc, r) || !ftCellWalkable(grid, c, r + dr))) continue;
+      const ni = ftCellIndex(grid, nc, nr);
+      if (prev[ni] !== -2) continue;
+      prev[ni] = at;
+      queue.push(ni);
+    }
+  }
+  if (prev[goalIndex] === -2) return null;
+  const cells = [];
+  for (let at = goalIndex; at !== -1; at = prev[at]) {
+    cells.push([at % grid.cols, Math.floor(at / grid.cols)]);
+  }
+  cells.reverse();
+  const points = cells.map(([c, r]) => ftCellCenter(grid, c, r));
+  const los = losTest || ((a, b) => ftGridLos(grid, a, b));
+  const straight = [];
+  let anchor = 0;
+  straight.push(points[0]);
+  for (let i = 2; i < points.length; i++) {
+    if (!los(points[anchor], points[i])) {
+      straight.push(points[i - 1]);
+      anchor = i - 1;
+    }
+  }
+  if (points.length > 1) straight.push(points[points.length - 1]);
+  let length = 0;
+  for (let i = 1; i < straight.length; i++) length += wtDist(straight[i - 1], straight[i]);
+  return { points: straight, cells, length, start, goal };
+}
+
+function ftGridLos(grid, a, b) {
+  const dist = wtDist(a, b);
+  const steps = Math.max(1, Math.ceil(dist / (grid.cellSize / 2)));
+  for (let i = 0; i <= steps; i++) {
+    const p = [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps];
+    const [c, r] = ftCellOf(grid, p);
+    if (!ftCellWalkable(grid, c, r)) return false;
+  }
+  return true;
+}
+
+// Walking distance between two points on the grid, in feet, or Infinity.
+export function gridDistance(grid, from, to) {
+  const route = routeOnGrid(grid, from, to);
+  return route ? route.length : Infinity;
+}
+
+// One door per destination, from geometry. An edge faces the corridor
+// when a point 3 ft outside its midpoint is walkable. The door sits at
+// the midpoint of the longest corridor edge. The goal for walking is
+// the walkable cell nearest the door.
+export function findFootDoor(surface, walkableSurfaces, grid) {
+  let best = null;
+  for (const e of surface.edges) {
+    const len = wtDist(e.a, e.b);
+    if (len < 1) continue;
+    const dir = wtSegDir(e.a, e.b);
+    let normal = [-dir[1], dir[0]];
+    const mid = wtMid(e.a, e.b);
+    if ((mid[0] - surface.center[0]) * normal[0]
+      + (mid[1] - surface.center[1]) * normal[1] < 0) normal = [-normal[0], -normal[1]];
+    const probe = [mid[0] + normal[0] * FOOT_TRAFFIC.doorProbeFt,
+      mid[1] + normal[1] * FOOT_TRAFFIC.doorProbeFt];
+    const faces = (walkableSurfaces || []).some(s => wtInSurface(s, probe));
+    if (faces && (!best || len > best.length)) {
+      best = { center: mid, dir, normal, length: len, probe };
+    }
+  }
+  if (!best) return null;
+  const cell = grid ? nearestWalkableCell(grid, best.center) : null;
+  return { center: best.center, dir: best.dir, normal: best.normal,
+    edgeLength: best.length, cell: cell ? cell.center : null,
+    cellIndex: cell ? [cell.c, cell.r] : null };
+}
+
+// Care teams by k-means on the room positions, seeded at the far ends
+// of the plan (farthest-point seeds, the first far from the centroid).
+// One team per wing or segment. Splitting by room number put all three
+// stations in one bend in the pilot; do not go back to that.
+export function kMeansCareTeams(rooms, k) {
+  const list = rooms || [];
+  const teams = Math.max(1, Math.min(Math.floor(k) || 1, list.length || 1));
+  if (!list.length) return [];
+  const centroid = [list.reduce((s, r) => s + r.center[0], 0) / list.length,
+    list.reduce((s, r) => s + r.center[1], 0) / list.length];
+  const seeds = [];
+  let first = list[0], bestD = -1;
+  for (const room of list) {
+    const d = wtDist(room.center, centroid);
+    if (d > bestD) { bestD = d; first = room; }
+  }
+  seeds.push(first.center.slice());
+  while (seeds.length < teams) {
+    let pick = null, pickD = -1;
+    for (const room of list) {
+      const d = Math.min(...seeds.map(s => wtDist(room.center, s)));
+      if (d > pickD) { pickD = d; pick = room; }
+    }
+    seeds.push(pick.center.slice());
+  }
+  let centers = seeds;
+  let groups = centers.map(() => []);
+  for (let iter = 0; iter < 50; iter++) {
+    groups = centers.map(() => []);
+    for (const room of list) {
+      let bi = 0, bd = Infinity;
+      centers.forEach((c, i) => {
+        const d = wtDist(room.center, c);
+        if (d < bd) { bd = d; bi = i; }
+      });
+      groups[bi].push(room);
+    }
+    const next = centers.map((c, i) => (groups[i].length
+      ? [groups[i].reduce((s, r) => s + r.center[0], 0) / groups[i].length,
+        groups[i].reduce((s, r) => s + r.center[1], 0) / groups[i].length]
+      : c));
+    const moved = next.some((c, i) => wtDist(c, centers[i]) > 1e-6);
+    centers = next;
+    if (!moved) break;
+  }
+  return centers.map((center, i) => ({ id: 'team-' + (i + 1), index: i,
+    center, seed: seeds[i], rooms: groups[i] }));
+}
+
+// Dispatch one call or alarm. Order: a nurse charting at the nearest
+// staffed station, then the room's own nurse, then the next station,
+// then any free nurse. Distances are walking distances, in feet.
+// nurses: [{ id, stationIndex, atStation, busy, assignedRoomIds }]
+// stations: [{ index, distance }] sorted by the caller or here.
+export function chooseDispatch(input) {
+  const o = ftIsObject(input) ? input : {};
+  const nurses = o.nurses || [];
+  const stations = (o.stations || []).slice()
+    .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
+  const freeAt = index => nurses.filter(n => n.atStation && !n.busy
+    && n.stationIndex === index);
+  if (stations.length) {
+    const nearest = freeAt(stations[0].index);
+    if (nearest.length) return { nurseId: nearest[0].id, source: 'nearest-station',
+      stationIndex: stations[0].index };
+  }
+  const own = nurses.find(n => !n.busy && o.roomId !== undefined
+    && (n.assignedRoomIds || []).some(id => String(id) === String(o.roomId)));
+  if (own) return { nurseId: own.id, source: 'own-nurse', stationIndex: own.stationIndex };
+  for (const station of stations.slice(1)) {
+    const free = freeAt(station.index);
+    if (free.length) return { nurseId: free[0].id, source: 'next-station',
+      stationIndex: station.index };
+  }
+  const any = nurses.find(n => !n.busy);
+  if (any) return { nurseId: any.id, source: 'any-nurse', stationIndex: any.stationIndex };
+  // Nobody free: the own nurse takes it next, else it waits in queue.
+  const ownBusy = nurses.find(n => o.roomId !== undefined
+    && (n.assignedRoomIds || []).some(id => String(id) === String(o.roomId)));
+  if (ownBusy) return { nurseId: ownBusy.id, source: 'own-nurse-queued',
+    stationIndex: ownBusy.stationIndex, queued: true };
+  return null;
+}
+
+// Avoidance by a search zone, not contact pushing. The walker looks
+// ahead in a 14 ft fan, predicts neighbours 3 s ahead from velocity,
+// tries 11 headings and takes the cheapest: closeness to predicted
+// neighbours, turn from the goal heading, keep-right, and wall.
+// walkableAtPoint(x, y) tests the floor. Returns the heading and the
+// cost parts, so a test can read why a heading won.
+export function chooseAvoidanceHeading(input) {
+  const o = ftIsObject(input) ? input : {};
+  const pos = o.pos || [0, 0];
+  const goal = Number.isFinite(o.goalHeading) ? o.goalHeading : 0;
+  const speed = Number.isFinite(o.speed) && o.speed > 0 ? o.speed : 4;
+  const neighbours = (o.neighbours || []).filter(n => {
+    const d = Math.hypot(n.pos[0] - pos[0], n.pos[1] - pos[1]);
+    if (d > FOOT_TRAFFIC.avoidFanFt || d < 1e-6) return false;
+    const ahead = ((n.pos[0] - pos[0]) * Math.cos(goal)
+      + (n.pos[1] - pos[1]) * Math.sin(goal)) / d;
+    return ahead > -0.2;
+  });
+  const count = FOOT_TRAFFIC.avoidHeadings;
+  const spread = (75 * Math.PI) / 180;
+  let best = null;
+  for (let i = 0; i < count; i++) {
+    const offset = count === 1 ? 0 : -spread + (2 * spread * i) / (count - 1);
+    const heading = goal + offset;
+    const dir = [Math.cos(heading), Math.sin(heading)];
+    let closeness = 0;
+    for (const n of neighbours) {
+      const vel = n.velocity || [0, 0];
+      for (const t of [1, 2, FOOT_TRAFFIC.avoidPredictSec]) {
+        const mine = [pos[0] + dir[0] * speed * t, pos[1] + dir[1] * speed * t];
+        const theirs = [n.pos[0] + vel[0] * t, n.pos[1] + vel[1] * t];
+        const d = Math.hypot(mine[0] - theirs[0], mine[1] - theirs[1]);
+        closeness += Math.max(0, 4 - d) ** 2 / t;
+      }
+    }
+    const turn = Math.abs(offset) * 2;
+    // Keep right: a heading left of the goal (positive offset, plan
+    // angle toward +Y) pays a small cost. Right is free.
+    const keepRight = Math.max(0, offset) * 0.8;
+    let wall = 0;
+    if (o.walkableAtPoint) {
+      for (const t of [1, 2, FOOT_TRAFFIC.avoidPredictSec]) {
+        const p = [pos[0] + dir[0] * speed * t, pos[1] + dir[1] * speed * t];
+        if (!o.walkableAtPoint(p[0], p[1])) wall += 25 / t;
+      }
+    }
+    const cost = closeness + turn + keepRight + wall;
+    if (!best || cost < best.cost) {
+      best = { heading, offset, cost, parts: { closeness, turn, keepRight, wall },
+        neighbours: neighbours.length };
+    }
+  }
+  return best;
+}
+
+// Heat colour scale: the 98th percentile of the nonzero cell times, so
+// one hot cell does not wash out the floor.
+export function heatScale(values) {
+  const nonzero = [...(values || [])].filter(v => v > 0).sort((a, b) => a - b);
+  if (!nonzero.length) return 0;
+  const at = Math.min(nonzero.length - 1,
+    Math.ceil(FOOT_TRAFFIC.heatPercentile * nonzero.length) - 1);
+  return nonzero[Math.max(0, at)];
+}
+
+// Head count of one role at one hour, from [from, to, count] ranges.
+export function countAtHour(ranges, hour) {
+  if (!Array.isArray(ranges)) return null;
+  const h = ((hour % 24) + 24) % 24;
+  for (const range of ranges) {
+    if (!Array.isArray(range) || range.length < 3) continue;
+    const [from, to, count] = range;
+    if (from <= to ? (h >= from && h < to) : (h >= from || h < to)) {
+      return Math.max(0, Math.floor(count) || 0);
+    }
+  }
+  return 0;
+}
+
+// People on the floor by hour, for the timeline bar. Patients in beds
+// count as inside; the bar shows the plan, not one run.
+export function peopleByHour(config, roomCount) {
+  const cfg = footTrafficConfig(null, config);
+  const rooms = Math.max(0, roomCount || 0);
+  const occupied = Math.round(rooms * cfg.occupancy);
+  const out = [];
+  for (let hour = 0; hour < 24; hour++) {
+    const day = hour >= 7 && hour < 19;
+    const nurses = countAtHour(cfg.staffing.counts.nurse, hour)
+      ?? Math.ceil(rooms / (day ? cfg.staffing.roomsPerNurseDay
+        : cfg.staffing.roomsPerNurseNight) || 0);
+    const doctors = countAtHour(cfg.staffing.counts.doctor, hour)
+      ?? (day ? Math.ceil(occupied / cfg.staffing.patientsPerDoctor || 0) : 0);
+    const visitors = countAtHour(cfg.staffing.counts.visitor, hour) || 0;
+    const support = countAtHour(cfg.staffing.counts.support, hour) || 0;
+    const wheelchair = countAtHour(cfg.staffing.counts.wheelchair, hour) || 0;
+    out.push({ hour, nurse: nurses, doctor: doctors, visitor: visitors,
+      support, wheelchair, patient: occupied,
+      total: nurses + doctors + visitors + support + wheelchair + occupied });
+  }
+  return out;
+}
+
+const ftHourText = h => {
+  const hh = Math.floor(((h % 24) + 24) % 24);
+  const mm = Math.round((((h % 24) + 24) % 24 - hh) * 60);
+  return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+};
+
+// The rulebook text, generated from the operating plan numbers. A new
+// plan reads right with no code change. One rule per line, numbered.
+export function rulebookText(config, roomCount) {
+  const cfg = footTrafficConfig(null, config);
+  const rooms = roomCount || 0;
+  const lines = [
+    'Plan: ' + cfg.label + ' (' + cfg.preset + ' preset).',
+    'N1 Handover and bedside report at shift start, '
+      + cfg.tasks.handoverMinutes + ' min plus '
+      + cfg.tasks.bedsideReportMinutes + ' min per assigned room.',
+    'N2 Nurse calls first: ' + cfg.calls.perPatientDay
+      + ' calls per patient-day, dispatched to the nearest staffed station, '
+      + 'then the room\'s own nurse, then the next station.',
+    'N3 Monitor alarms dispatch like calls: '
+      + Math.round(cfg.alarms.monitoredShare * 100) + '% of beds monitored, '
+      + Math.round(cfg.alarms.proneShare * 100) + '% of those give '
+      + Math.round(cfg.alarms.proneAlarmShare * 100) + '% of alarms.',
+    'N4 Med pass at ' + cfg.tasks.medHours.map(ftHourText).join(', ')
+      + ', each nurse offset inside +/-' + cfg.tasks.medWindowMinutes + ' min.',
+    'N5 Rounding every ' + cfg.tasks.roundingDayMinutes + ' min by day, every '
+      + cfg.tasks.roundingNightMinutes + ' min at night.',
+    'N6 Charting at the team station, ' + cfg.tasks.chartingMinutes[0] + '-'
+      + cfg.tasks.chartingMinutes[1] + ' min. Breaks off the floor, '
+      + cfg.tasks.breakMinutes + ' min.',
+    'S1 Staffing: 1 nurse per ' + cfg.staffing.roomsPerNurseDay
+      + ' rooms by day, 1 per ' + cfg.staffing.roomsPerNurseNight
+      + ' at night; about ' + cfg.staffing.patientsPerDoctor
+      + ' patients per doctor; occupancy '
+      + Math.round(cfg.occupancy * 100) + '%.',
+    'D1 Doctors round a patient list. Visitors see one patient for '
+      + cfg.tasks.visitorMinutes[0] + '-' + cfg.tasks.visitorMinutes[1]
+      + ' min. Patients walk out and back to bed.',
+    'D2 Support by time of day: trays at '
+      + cfg.tasks.trayHours.map(ftHourText).join(', ') + ', lab draws at '
+      + ftHourText(cfg.tasks.labHour) + ', room cleans, restocking; '
+      + 'therapists, RT and case managers visit '
+      + cfg.tasks.supportRoomsPerRound[0] + '-' + cfg.tasks.supportRoomsPerRound[1]
+      + ' rooms for ' + cfg.tasks.supportVisitMinutes[0] + '-'
+      + cfg.tasks.supportVisitMinutes[1] + ' min.',
+    'T1 Discharge: about ' + cfg.throughput.dischargesPerDay + ' a day on '
+      + cfg.throughput.dischargeBeds + ' beds, '
+      + Math.round(cfg.throughput.dischargeWindowShare * 100) + '% between '
+      + ftHourText(cfg.throughput.dischargeWindow[0]) + ' and '
+      + ftHourText(cfg.throughput.dischargeWindow[1])
+      + '; terminal clean ' + cfg.tasks.terminalCleanMinutes[0] + '-'
+      + cfg.tasks.terminalCleanMinutes[1] + ' min first, then admission.',
+    'T2 Wheelchair trips to imaging and discharge: at most '
+      + cfg.throughput.wheelchairConcurrent + ' at a time, '
+      + cfg.throughput.wheelchairTripMinutes[0] + '-'
+      + cfg.throughput.wheelchairTripMinutes[1] + ' min each.',
+    'E1 Elevators: arrivals in groups of ' + cfg.elevator.groupSize[0] + '-'
+      + cfg.elevator.groupSize[1] + ', one car at a time; departures wait '
+      + cfg.elevator.departureWaitSec[0] + '-' + cfg.elevator.departureWaitSec[1]
+      + ' s at the car door.',
+    'B1 Benchmark: nurse walking ' + cfg.benchmark.nurseMiles12h[0] + '-'
+      + cfg.benchmark.nurseMiles12h[1] + ' mi per 12 h shift.',
+  ];
+  if (rooms) lines.push('Floor: ' + rooms + ' patient rooms in this plan.');
+  return lines;
+}
+
+// Build the foot-traffic model from a model file: walkable grid,
+// destinations with doors, rooms numbered from the elevator lobby,
+// care teams and stations. Pure data in, pure data out.
+export function buildFootTrafficModel(data, overrides) {
+  const cfg = footTrafficConfig(data, overrides);
+  const elements = ftIsObject(data) && Array.isArray(data.elements) ? data.elements : [];
+  const surfaces = [];
+  let filteredLines = 0;
+  for (const el of elements) {
+    if (el && (el.isLineSegments2 || el.isLine2
+      || /LineMaterial/.test(String((el.material && el.material.type) || '')))) filteredLines++;
+    const kind = footSurfaceKind(el);
+    if (!kind || kind === 'partition') continue;
+    const surface = ftSurfaceOf(el, kind);
+    if (surface) surfaces.push(surface);
+  }
+  const walkable = surfaces.filter(s => FT_WALKABLE.includes(s.kind));
+  const empty = { available: false, config: cfg, surfaces, walkable, destinations: [],
+    rooms: [], stations: [], teams: [], grid: null, floorZ: null,
+    noDoor: [], filteredLines, lobby: null };
+  if (!walkable.length) return empty;
+  // Floor height from the top of the walkable surfaces, never from lines.
+  const floorZ = Math.max(...walkable.map(s => s.z));
+  const grid = buildWalkableGrid(walkable, cfg.cellSize);
+  if (!grid) return empty;
+  const destinations = [];
+  const noDoor = [];
+  for (const s of surfaces.filter(x => FT_DESTINATIONS.includes(x.kind))) {
+    const door = findFootDoor(s, walkable, grid);
+    if (!door || !door.cell) {
+      noDoor.push({ id: s.id, label: s.label, kind: s.kind,
+        reason: door ? 'no walkable cell near the door' : 'no corridor-facing edge' });
+      continue;
+    }
+    destinations.push({ id: String(s.id), surfaceId: s.id, kind: s.kind,
+      label: s.label, name: s.name, center: s.center, bounds: s.bounds,
+      door: door.center, doorDir: door.dir, doorNormal: door.normal,
+      cell: door.cell, teamIndex: null, number: null });
+  }
+  // Room fronts from partition strips: rooms are one zone surface split
+  // by thin partitions. The door is centred between two partition ends
+  // that face the corridor. Pair nearest plus opposite-direction
+  // nearest, as in the walk-through mode; nearest-only loses rooms.
+  const partitionEnds = [];
+  const addLine = points => {
+    if (points.length < 2) return;
+    partitionEnds.push({ point: points[0], dir: wtSegDir(points[1], points[0]) });
+    const last = points[points.length - 1];
+    partitionEnds.push({ point: last, dir: wtSegDir(points[points.length - 2], last) });
+  };
+  for (const path of normalizePaths(data).paths) {
+    if (/^partition/.test(path.kind)) addLine(path.points.map(p => [p[0], p[1]]));
+  }
+  for (const el of elements) {
+    if (footSurfaceKind(el) !== 'partition' || !isFootTrafficSurface(el)) continue;
+    const b = elementBounds(el);
+    const w = b.max[0] - b.min[0], d = b.max[1] - b.min[1];
+    if (Math.min(w, d) > 1.5) continue; // a wide strip is a zone, not a line
+    const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
+    addLine(w >= d ? [[b.min[0], c[1]], [b.max[0], c[1]]]
+      : [[c[0], b.min[1]], [c[0], b.max[1]]]);
+  }
+  const facing = partitionEnds.filter(end => [0.5, 1, 1.5].some(t =>
+    walkable.some(s => wtInSurface(s,
+      [end.point[0] + end.dir[0] * t, end.point[1] + end.dir[1] * t]))));
+  const { pairs } = pairPartitionEnds(facing, {
+    blocked: (x, y) => {
+      const mid = wtMid(x.point, y.point);
+      return walkable.some(s => wtInSurface(s, mid)
+        && Math.min(...s.edges.map(e => wtPointSegDist(mid, e.a, e.b))) > 1);
+    },
+  });
+  for (const pair of pairs) {
+    if (destinations.some(d => wtDist(d.door, pair.center) < 3)) continue;
+    const cell = nearestWalkableCell(grid, pair.center);
+    if (!cell) continue;
+    const behind = [pair.center[0] - pair.a.dir[0] * 6, pair.center[1] - pair.a.dir[1] * 6];
+    destinations.push({ id: 'front-' + destinations.length, surfaceId: null,
+      kind: 'room', label: 'Room', name: '', center: behind,
+      bounds: null, door: pair.center, doorDir: wtSegDir(pair.a.point, pair.b.point),
+      doorNormal: pair.a.dir, cell: cell.center, teamIndex: null, number: null,
+      partitionPair: [pair.a.point, pair.b.point] });
+  }
+  const rooms = destinations.filter(d => d.kind === 'room');
+  const elevators = destinations.filter(d => d.kind === 'elevator');
+  const lobbySurfaces = walkable.filter(s => s.kind === 'lobby');
+  const lobbyCenter = lobbySurfaces.length
+    ? [lobbySurfaces.reduce((s, x) => s + x.center[0], 0) / lobbySurfaces.length,
+      lobbySurfaces.reduce((s, x) => s + x.center[1], 0) / lobbySurfaces.length]
+    : (elevators.length ? elevators[0].cell : grid.bounds.min);
+  // Rooms are numbered from the elevator lobby, by walking distance.
+  const lobbyDist = new Map(rooms.map(r => [r.id, gridDistance(grid, lobbyCenter, r.cell)]));
+  const numbered = rooms.slice().sort((a, b) => lobbyDist.get(a.id) - lobbyDist.get(b.id));
+  numbered.forEach((room, i) => { room.number = 101 + i; });
+  // Care teams and stations. Config points win; else k-means teams.
+  let teams = [];
+  let stations = [];
+  if (Array.isArray(cfg.stations) && cfg.stations.length) {
+    stations = cfg.stations.map((point, i) => {
+      const cell = nearestWalkableCell(grid, point);
+      return { id: 'station-' + (i + 1), index: i, point: cell ? cell.center : point,
+        label: 'Station ' + (i + 1), surfaceId: null, rooms: [] };
+    });
+    teams = stations.map((station, i) => ({ id: 'team-' + (i + 1), index: i,
+      center: station.point, seed: station.point, rooms: [] }));
+    for (const room of rooms) {
+      let bi = 0, bd = Infinity;
+      stations.forEach((s, i) => {
+        const d = gridDistance(grid, s.point, room.cell);
+        if (d < bd) { bd = d; bi = i; }
+      });
+      room.teamIndex = bi;
+      teams[bi].rooms.push(room);
+      stations[bi].rooms.push(room);
+    }
+  } else if (rooms.length) {
+    const k = Math.max(1, Math.ceil(rooms.length / Math.max(1, cfg.stationRoomsPerTeam)));
+    teams = kMeansCareTeams(rooms, k);
+    stations = teams.map((team, i) => {
+      const cell = nearestWalkableCell(grid, team.center);
+      return { id: 'station-' + (i + 1), index: i,
+        point: cell ? cell.center : team.center, label: 'Station ' + (i + 1),
+        surfaceId: null, rooms: team.rooms };
+    });
+    teams.forEach((team, i) => team.rooms.forEach(room => { room.teamIndex = i; }));
+  }
+  // Station rooms are tinted, with an HTML tag in every view. The tint
+  // surface is the support room nearest the station point, if one is near.
+  const support = destinations.filter(d => d.kind === 'support');
+  for (const station of stations) {
+    let best = null, bd = Infinity;
+    for (const dest of support) {
+      const d = wtDist(dest.center, station.point);
+      if (d < bd) { bd = d; best = dest; }
+    }
+    if (best && bd < 40) station.surfaceId = best.surfaceId;
+    station.tag = { text: station.label, center: [station.point[0], station.point[1], floorZ + 8] };
+  }
+  return { available: rooms.length > 0 || destinations.length > 0, config: cfg,
+    surfaces, walkable, destinations, rooms, elevators, stations, teams,
+    grid, floorZ, noDoor, filteredLines,
+    lobby: { center: lobbyCenter, surfaces: lobbySurfaces.map(s => s.id) } };
+}
+
+// The foot-traffic simulation. The schedule clock runs at clockRate
+// (10x by default) for agendas and dwell. Walking is real speed, so a
+// 12 h shift takes about 72 min on the page and room time still reads
+// right: about 40% of people are inside rooms in the pilot. Agents use
+// the seeded source only, never Math.random, so a run repeats.
+export function createFootTrafficSim(opts) {
+  const o = ftIsObject(opts) ? opts : {};
+  const data = ftIsObject(o.data) ? o.data : null;
+  const cfg = footTrafficConfig(data, o.config);
+  const model = o.model || buildFootTrafficModel(data, o.config);
+  const seed = o.seed === undefined
+    ? (data && data.simulation && data.simulation.seed !== undefined
+      ? data.simulation.seed : 1) : o.seed;
+  const customPreset = ftIsObject(o.preset) ? o.preset : null;
+  const preset = customPreset || FOOT_TRAFFIC_PRESETS[cfg.preset]
+    || FOOT_TRAFFIC_PRESETS.hospital;
+  const hospital = preset.id === 'hospital' && !customPreset;
+  const enabled = cfg.enabled && model.available && !!model.grid
+    && (hospital || typeof preset.agenda === 'function');
+  const grid = model.grid;
+  const rooms = model.rooms || [];
+  const destById = new Map((model.destinations || []).map(d => [String(d.id), d]));
+  const elevators = model.elevators || [];
+  const stations = model.stations || [];
+  let rng = createSeededRng(seed);
+  let stats = createSimStats({ seed });
+  const sim = { enabled, model, config: cfg, preset, seed, time: 0,
+    clockAbs: cfg.startHour * 3600, agents: [], calls: [], heat: null,
+    card: null };
+  let nextId = 1, nextCallId = 1, accumulator = 0, runStartAbs = sim.clockAbs;
+  let heat = grid ? new Float64Array(grid.cols * grid.rows) : new Float64Array(0);
+  let roomState = new Map(), cleanQueue = [], dischargeQueue = [], imagingQueue = [];
+  let pendingArrivals = [], dischargeTimes = [], dischargeDay = -1;
+  let nextCarAbs = 0, nextImagingAbs = 0, lastMinute = -1;
+  let totals = null, sampled = { n: 0, inside: 0 };
+  const freshTotals = () => ({ distanceByRole: {}, nurseVisits: 0, nurseSeconds: 0,
+    callsMade: 0, callsAnswered: 0, alarmsMade: 0, alarmsAnswered: 0,
+    callWaitsMin: [], alarmWaitsMin: [], dispatchSources: {},
+    arrivals: 0, departures: 0, arrivalGroups: [], departureWaitsSec: [],
+    discharges: 0, admissions: 0, terminalCleans: 0, medStarts: [],
+    maxCleanWaitRooms: 0 });
+  totals = freshTotals();
+
+  const hourOf = abs => ((abs / 3600) % 24 + 24) % 24;
+  const dayOf = abs => Math.floor(abs / 86400);
+  const isDay = abs => { const h = hourOf(abs); return h >= 7 && h < 19; };
+  const range = (v, fallback) => {
+    if (Array.isArray(v) && v.length >= 2 && v.every(Number.isFinite)) {
+      return rng.range(Math.min(v[0], v[1]), Math.max(v[0], v[1]));
+    }
+    return Number.isFinite(v) ? v : fallback;
+  };
+  const inWalkable = p => (model.walkable || []).some(s =>
+    p[0] >= s.bounds.min[0] && p[0] <= s.bounds.max[0]
+    && p[1] >= s.bounds.min[1] && p[1] <= s.bounds.max[1] && wtInSurface(s, p));
+  const losWalkable = (a, b) => {
+    const dist = wtDist(a, b);
+    const steps = Math.max(1, Math.ceil(dist / 1));
+    for (let i = 0; i <= steps; i++) {
+      const p = [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps];
+      if (!inWalkable(p)) return false;
+    }
+    return true;
+  };
+  const routeTo = (from, to) => routeOnGrid(grid, from, to, losWalkable);
+  const lobbyPoint = () => {
+    const cell = nearestWalkableCell(grid, model.lobby.center);
+    return cell ? cell.center : grid.bounds.min;
+  };
+  const elevatorDest = () => elevators.length ? rng.pick(elevators) : null;
+  const stationOf = agent => stations[agent.stationIndex || 0] || stations[0] || null;
+
+  function task(placeKind, placeId, purpose, minutes, rule, extra) {
+    return Object.assign({ placeKind, placeId: placeId === undefined ? null : placeId,
+      purpose, minutes: range(minutes, 5), rule, priority: 0 }, extra || {});
+  }
+  function resolvePlace(t, agent) {
+    if (t.placeKind === 'station') {
+      const station = stations[t.placeId] || stationOf(agent);
+      return station ? { point: station.point, inside: null, label: station.label } : null;
+    }
+    if (t.placeKind === 'lobby') return { point: lobbyPoint(), inside: null, label: 'Lobby' };
+    if (t.placeKind === 'point') return { point: t.point, inside: null, label: t.purpose };
+    if (t.placeKind === 'elevator') {
+      const dest = (t.placeId !== null && destById.get(String(t.placeId))) || elevatorDest();
+      if (!dest) return { point: lobbyPoint(), inside: null, label: 'Lobby' };
+      t.placeId = dest.id;
+      return { point: dest.cell, inside: null, label: dest.label, dest };
+    }
+    const dest = destById.get(String(t.placeId));
+    if (!dest) return null;
+    return { point: dest.cell, inside: dest.center, label: dest.label, dest };
+  }
+
+  function newAgent(role, extra) {
+    const agent = Object.assign({ id: role + '-' + (nextId++), role,
+      pos: lobbyPoint().slice(), heading: 0, velocity: [0, 0],
+      speed: cfg.speeds[role] || 3.5, state: 'dwelling', hidden: false,
+      queue: [], current: null, route: [], routeIndex: 0, dwellUntil: 0,
+      place: null, teamIndex: 0, stationIndex: 0, assignedRoomIds: [],
+      homeRoomId: null, distanceFt: 0, visits: 0, exitAfter: false,
+      shiftKey: null, breakDay: -1, medDone: {}, nextRoundingAbs: 0,
+      arriveAtReal: 0, carryPatientId: null, subtype: null }, extra || {});
+    sim.agents.push(agent);
+    return agent;
+  }
+  function removeAgent(agent) {
+    agent.state = 'gone';
+    sim.agents = sim.agents.filter(a => a !== agent);
+    pendingArrivals = pendingArrivals.filter(a => a !== agent);
+  }
+  const agentsOf = role => sim.agents.filter(a => a.role === role && a.state !== 'gone');
+  const onFloor = () => sim.agents.filter(a => a.state !== 'gone' && a.state !== 'pending');
+
+  function assignNurseRooms() {
+    const nurses = agentsOf('nurse');
+    nurses.forEach((nurse, i) => {
+      const teamRooms = rooms.filter(r => r.teamIndex === nurse.teamIndex);
+      const teamNurses = nurses.filter(n => n.teamIndex === nurse.teamIndex);
+      const at = teamNurses.indexOf(nurse);
+      nurse.assignedRoomIds = teamRooms
+        .filter((_, j) => j % Math.max(1, teamNurses.length) === at)
+        .map(r => r.id);
+      if (!nurse.assignedRoomIds.length && rooms.length) {
+        nurse.assignedRoomIds = [rooms[i % rooms.length].id];
+      }
+    });
+  }
+  function desiredCounts(abs) {
+    const hour = hourOf(abs);
+    const day = isDay(abs);
+    const counts = cfg.staffing.counts;
+    const occupied = rooms.filter(r => roomState.get(r.id)?.occupied).length;
+    return {
+      nurse: countAtHour(counts.nurse, hour) ?? (rooms.length
+        ? Math.max(1, Math.ceil(rooms.length
+          / (day ? cfg.staffing.roomsPerNurseDay : cfg.staffing.roomsPerNurseNight))) : 0),
+      doctor: countAtHour(counts.doctor, hour) ?? (day && occupied
+        ? Math.max(1, Math.ceil(occupied / cfg.staffing.patientsPerDoctor)) : 0),
+      visitor: countAtHour(counts.visitor, hour) || 0,
+      support: countAtHour(counts.support, hour) || 0,
+      wheelchair: Math.max(1, Math.floor(cfg.throughput.wheelchairConcurrent) || 1),
+    };
+  }
+  function spawnAgent(role, spread) {
+    const counts = agentsOf(role).length;
+    const agent = newAgent(role);
+    if (role === 'nurse') {
+      agent.teamIndex = stations.length ? counts % stations.length : 0;
+      agent.stationIndex = agent.teamIndex;
+      assignNurseRooms();
+    }
+    if (role === 'visitor') {
+      const occupied = rooms.filter(r => roomState.get(r.id)?.occupied);
+      agent.homeRoomId = occupied.length ? rng.pick(occupied).id : null;
+    }
+    if (spread) placeSpread(agent);
+    else if (role === 'nurse' || role === 'wheelchair') {
+      const station = stationOf(agent);
+      agent.pos = (station ? station.point : lobbyPoint()).slice();
+      agent.state = 'dwelling';
+      agent.place = { kind: 'station', label: station ? station.label : 'Lobby' };
+      agent.dwellUntil = sim.clockAbs + rng.range(0, 300);
+    } else {
+      // Doctors, visitors and support ride in: groups, one car at a time.
+      agent.state = 'pending';
+      agent.hidden = true;
+      agent.pendingSinceAbs = sim.clockAbs;
+      pendingArrivals.push(agent);
+    }
+    return agent;
+  }
+  function placeSpread(agent) {
+    // A jump respawns that hour's people already spread out: some at
+    // stations, some in rooms, some in the lobby, dwell partly spent.
+    const roll = rng();
+    const occupied = rooms.filter(r => roomState.get(r.id)?.occupied);
+    if (agent.role === 'patient') {
+      const dest = destById.get(String(agent.homeRoomId));
+      agent.pos = dest ? dest.center.slice() : lobbyPoint().slice();
+      agent.hidden = true;
+      agent.state = 'dwelling';
+      agent.place = { kind: 'room', id: agent.homeRoomId, label: dest ? dest.label : 'Room' };
+      agent.dwellUntil = sim.clockAbs + rng.range(600, 7200);
+      return;
+    }
+    if (roll < 0.4 && occupied.length && agent.role !== 'wheelchair') {
+      const dest = agent.role === 'visitor' && agent.homeRoomId
+        ? destById.get(String(agent.homeRoomId)) : rng.pick(occupied);
+      agent.pos = dest.center.slice();
+      agent.hidden = true;
+      agent.state = 'dwelling';
+      agent.place = { kind: 'room', id: dest.id, label: dest.label };
+      agent.dwellUntil = sim.clockAbs + rng.range(60, 1800);
+    } else if (roll < 0.75) {
+      const station = stationOf(agent);
+      agent.pos = (station ? station.point : lobbyPoint()).slice();
+      agent.hidden = false;
+      agent.state = 'dwelling';
+      agent.place = { kind: 'station', label: station ? station.label : 'Lobby' };
+      agent.dwellUntil = sim.clockAbs + rng.range(0, 900);
+    } else {
+      agent.pos = lobbyPoint().slice();
+      agent.hidden = false;
+      agent.state = 'dwelling';
+      agent.place = { kind: 'lobby', label: 'Lobby' };
+      agent.dwellUntil = sim.clockAbs + rng.range(0, 300);
+    }
+    agent.heading = rng.range(0, Math.PI * 2);
+  }
+  function reconcile(spread) {
+    if (!hospital && typeof preset.agenda !== 'function') return;
+    const want = desiredCounts(sim.clockAbs);
+    for (const role of ['nurse', 'doctor', 'visitor', 'support', 'wheelchair']) {
+      let have = agentsOf(role).length;
+      while (have < want[role]) { spawnAgent(role, spread); have++; }
+      if (have > want[role]) {
+        const excess = agentsOf(role).slice(want[role]);
+        for (const agent of excess) {
+          if (agent.state === 'pending') removeAgent(agent);
+          else agent.exitAfter = true;
+        }
+      }
+    }
+    assignNurseRooms();
+  }
+
+  // ---- Role rulebooks: agenda tasks in priority order ----
+  // Each task is place, purpose, minutes and rule number. Calls and
+  // alarms interrupt through dispatch; the agenda below is the routine.
+  function hospitalAgenda(agent) {
+    const abs = sim.clockAbs, hour = hourOf(abs), day = isDay(abs);
+    const occupied = rooms.filter(r => roomState.get(r.id)?.occupied);
+    const assigned = agent.assignedRoomIds
+      .map(id => destById.get(String(id))).filter(Boolean)
+      .filter(r => roomState.get(r.id)?.occupied);
+    const roomTasks = (list, purpose, minutes, rule) =>
+      list.map(r => task('room', r.id, purpose, minutes, rule));
+    if (agent.role === 'nurse') {
+      const shiftStart = day ? 7 : 19;
+      const shiftKey = dayOf(abs) + ':' + shiftStart;
+      if (agent.shiftKey !== shiftKey && hour >= shiftStart && hour < shiftStart + 1) {
+        agent.shiftKey = shiftKey;
+        return [task('station', agent.stationIndex, 'handover',
+          cfg.tasks.handoverMinutes, 'N1'),
+          ...roomTasks(assigned, 'bedside report', cfg.tasks.bedsideReportMinutes, 'N1')];
+      }
+      if (agent.breakDay !== dayOf(abs) * 2 + (day ? 0 : 1)
+        && ((day && hour >= 11 && hour < 14) || (!day && hour >= 1 && hour < 4))
+        && rng() < 0.5) {
+        agent.breakDay = dayOf(abs) * 2 + (day ? 0 : 1);
+        return [task('elevator', null, 'break', cfg.tasks.breakMinutes, 'N6',
+          { leaveFloor: true, returnAfter: true })];
+      }
+      const interval = (day ? cfg.tasks.roundingDayMinutes
+        : cfg.tasks.roundingNightMinutes) * 60;
+      if (!agent.nextRoundingAbs || abs >= agent.nextRoundingAbs) {
+        agent.nextRoundingAbs = abs + interval;
+        if (assigned.length) {
+          return roomTasks(assigned, 'rounding',
+            cfg.tasks.roundingMinutesPerRoom, 'N5');
+        }
+      }
+      // Charting at the team station between rounds. Dispatch can pull
+      // a charting nurse up; that is what makes the station staffed.
+      return [task('station', agent.stationIndex, 'charting',
+        cfg.tasks.chartingMinutes, 'N6')];
+    }
+    if (agent.role === 'doctor') {
+      const list = occupied.filter((_, i) => i % Math.max(1, agentsOf('doctor').length)
+        === agentsOf('doctor').indexOf(agent));
+      return [...roomTasks(list.slice(0, 6), 'doctor round',
+        cfg.tasks.doctorVisitMinutes, 'D1'),
+        task('station', agent.stationIndex, 'charting', [5, 10], 'D1')];
+    }
+    if (agent.role === 'visitor') {
+      const roomId = agent.homeRoomId && roomState.get(agent.homeRoomId)?.occupied
+        ? agent.homeRoomId : (occupied.length ? rng.pick(occupied).id : null);
+      agent.homeRoomId = roomId;
+      if (!roomId) return [task('elevator', null, 'leave', 0, 'D1', { leaveFloor: true })];
+      return [task('room', roomId, 'visit', cfg.tasks.visitorMinutes, 'D1'),
+        task('elevator', null, 'leave', 0, 'D1', { leaveFloor: true })];
+    }
+    if (agent.role === 'patient') {
+      return [task('room', agent.homeRoomId, 'in bed', [60, 180], 'D1'),
+        task('lobby', null, 'patient walk', cfg.tasks.patientWalkMinutes, 'D1'),
+        task('room', agent.homeRoomId, 'in bed', [60, 180], 'D1')];
+    }
+    if (agent.role === 'support') {
+      // Terminal cleans first: a discharged room waits for no one.
+      const clean = cleanQueue[0];
+      if (clean && !clean.takenBy) {
+        clean.takenBy = agent.id;
+        return [task('room', clean.roomId, clean.terminal ? 'terminal clean' : 'room clean',
+          clean.terminal ? cfg.tasks.terminalCleanMinutes : cfg.tasks.cleanMinutes,
+          'T1', { cleanJob: clean })];
+      }
+      const tray = cfg.tasks.trayHours.some(h => Math.abs(hour - h) < 0.6);
+      if (tray && occupied.length) {
+        return roomTasks(occupied.slice(0, 4), 'meal tray', [2, 4], 'D2');
+      }
+      if (Math.abs(hour - cfg.tasks.labHour) < 0.6 && occupied.length) {
+        return roomTasks(occupied.slice(0, 4), 'lab draw', [3, 6], 'D2');
+      }
+      if (day && occupied.length) {
+        const n = Math.round(range(cfg.tasks.supportRoomsPerRound, 5));
+        const start = Math.floor(rng() * occupied.length);
+        const list = Array.from({ length: Math.min(n, occupied.length) },
+          (_, i) => occupied[(start + i) % occupied.length]);
+        agent.subtype = rng.pick(['therapist', 'respiratory therapy', 'case manager']);
+        return roomTasks(list, agent.subtype + ' visit',
+          cfg.tasks.supportVisitMinutes, 'D2');
+      }
+      const supportDest = (model.destinations || []).find(d => d.kind === 'support');
+      if (supportDest) {
+        return [task('support', supportDest.id, 'restocking',
+          cfg.tasks.restockMinutes, 'D2')];
+      }
+      return [task('station', agent.stationIndex, 'charting', [5, 10], 'D2')];
+    }
+    if (agent.role === 'wheelchair') {
+      const discharge = dischargeQueue.find(j => !j.takenBy);
+      if (discharge) {
+        discharge.takenBy = agent.id;
+        const trip = range(cfg.throughput.wheelchairTripMinutes, 15);
+        return [task('room', discharge.roomId, 'discharge pickup', [3, 5], 'T1',
+          { dischargeJob: discharge, tripMinutes: trip, tripStartAbs: abs }),
+          task('elevator', null, 'discharge transport', 0, 'T1',
+            { dischargeJob: discharge, tripMinutes: trip, tripStartAbs: abs,
+              leaveFloor: true })];
+      }
+      const imaging = imagingQueue.find(j => !j.takenBy);
+      const imagingDest = (model.destinations || []).find(d => d.kind === 'imaging')
+        || (model.destinations || []).find(d => d.kind === 'support');
+      if (imaging && imagingDest) {
+        imaging.takenBy = agent.id;
+        const trip = range(cfg.throughput.wheelchairTripMinutes, 15);
+        return [task('room', imaging.roomId, 'imaging pickup', [2, 4], 'T2',
+          { imagingJob: imaging, tripMinutes: trip, tripStartAbs: abs }),
+          task(imagingDest.kind, imagingDest.id, 'imaging', [5, 10], 'T2',
+            { imagingJob: imaging, tripMinutes: trip, tripStartAbs: abs }),
+          task('room', imaging.roomId, 'imaging return', [2, 3], 'T2',
+            { imagingJob: imaging })];
+      }
+      return [task('lobby', null, 'wheelchair wait', [5, 10], 'T2')];
+    }
+    return [];
+  }
+  function agendaFor(agent) {
+    if (customPreset && typeof preset.agenda === 'function') {
+      return preset.agenda(agent, { config: cfg, model, hour: hourOf(sim.clockAbs),
+        task }) || [];
+    }
+    return hospitalAgenda(agent);
+  }
+
+  // ---- Calls, alarms and dispatch ----
+  function dispatch(call) {
+    const room = destById.get(String(call.roomId));
+    if (!room) return false;
+    const nurses = agentsOf('nurse').map(n => ({
+      id: n.id, stationIndex: n.stationIndex,
+      atStation: n.state === 'dwelling' && n.place && n.place.kind === 'station'
+        && !n.current?.callId,
+      busy: !!(n.current && n.current.callId)
+        || n.queue.some(t => t.callId)
+        || (n.state === 'dwelling' && n.place && n.place.kind === 'room')
+        || n.state === 'pending' || n.state === 'gone',
+      assignedRoomIds: n.assignedRoomIds,
+    }));
+    const stationDistances = stations.map(s => ({
+      index: s.index, distance: gridDistance(grid, s.point, room.cell) }));
+    const pick = chooseDispatch({ nurses, stations: stationDistances,
+      roomId: call.roomId });
+    if (!pick) return false;
+    const nurse = sim.agents.find(a => a.id === pick.nurseId);
+    if (!nurse) return false;
+    call.assignedNurseId = nurse.id;
+    call.source = pick.source;
+    totals.dispatchSources[pick.source] = (totals.dispatchSources[pick.source] || 0) + 1;
+    const t = task('room', call.roomId, call.kind === 'alarm' ? 'monitor alarm' : 'nurse call',
+      call.kind === 'alarm' ? cfg.alarms.answerMinutes : cfg.calls.answerMinutes,
+      call.kind === 'alarm' ? 'N3' : 'N2', { callId: call.id, priority: 10 });
+    const interruptible = !nurse.current
+      || ['charting', 'rounding', 'med pass', 'restocking', 'handover']
+        .includes(nurse.current.purpose);
+    if (!pick.queued && interruptible && nurse.state !== 'pending') {
+      if (nurse.current && nurse.current.purpose !== 'charting') {
+        nurse.queue.unshift(nurse.current);
+      }
+      nurse.current = null;
+      nurse.queue.unshift(t);
+      startNext(nurse);
+    } else {
+      nurse.queue.push(t);
+      nurse.queue.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+    }
+    return true;
+  }
+  function makeCall(kind, roomId) {
+    const room = destById.get(String(roomId));
+    const call = { id: nextCallId++, kind, roomId, createdAbs: sim.clockAbs,
+      state: 'waiting', assignedNurseId: null, source: null,
+      pos: room ? room.door.slice() : lobbyPoint() };
+    sim.calls.push(call);
+    if (kind === 'alarm') totals.alarmsMade++; else totals.callsMade++;
+    recordSimEvent(stats, { kind: kind + '-made', group: 'nurse' });
+    dispatch(call);
+    return call;
+  }
+  function answerCall(call, nurse) {
+    call.state = 'answered';
+    call.answeredAbs = sim.clockAbs;
+    const waitMin = (sim.clockAbs - call.createdAbs) / 60;
+    if (call.kind === 'alarm') {
+      totals.alarmsAnswered++;
+      totals.alarmWaitsMin.push(waitMin);
+    } else {
+      totals.callsAnswered++;
+      totals.callWaitsMin.push(waitMin);
+    }
+    recordSimEvent(stats, { kind: call.kind + '-answered', group: 'nurse',
+      wait: sim.clockAbs - call.createdAbs });
+    sim.calls = sim.calls.filter(c => c !== call);
+  }
+
+  // ---- Scheduled events: meds, rounding, discharge, elevators ----
+  function scheduleDischarges(day) {
+    dischargeDay = day;
+    const scaled = cfg.throughput.dischargesPerDay * rooms.length
+      / Math.max(1, cfg.throughput.dischargeBeds);
+    const count = Math.floor(scaled) + (rng() < scaled % 1 ? 1 : 0);
+    dischargeTimes = [];
+    for (let i = 0; i < count; i++) {
+      const inWindow = rng() < cfg.throughput.dischargeWindowShare;
+      const hour = inWindow
+        ? rng.range(cfg.throughput.dischargeWindow[0], cfg.throughput.dischargeWindow[1])
+        : rng.range(10, 19);
+      dischargeTimes.push(day * 86400 + hour * 3600);
+    }
+    dischargeTimes.sort((a, b) => a - b);
+  }
+  function minuteEvents() {
+    const abs = sim.clockAbs, hour = hourOf(abs), day = dayOf(abs);
+    if (dischargeDay !== day) scheduleDischarges(day);
+    while (dischargeTimes.length && dischargeTimes[0] <= abs) {
+      dischargeTimes.shift();
+      const occupied = rooms.filter(r => roomState.get(r.id)?.occupied
+        && !dischargeQueue.some(j => j.roomId === r.id));
+      if (occupied.length) dischargeQueue.push({ roomId: rng.pick(occupied).id,
+        createdAbs: abs, takenBy: null });
+    }
+    if (abs >= nextImagingAbs) {
+      const perDay = cfg.throughput.imagingTripsPerDay * rooms.length
+        / Math.max(1, cfg.throughput.dischargeBeds);
+      nextImagingAbs = abs + (perDay > 0 ? rng.range(0.5, 1.5) * 86400 / perDay : 86400);
+      const occupied = rooms.filter(r => roomState.get(r.id)?.occupied);
+      if (occupied.length && hour >= 7 && hour < 19) {
+        imagingQueue.push({ roomId: rng.pick(occupied).id, createdAbs: abs, takenBy: null });
+      }
+    }
+    // Med pass spread over the CMS window: each RN has an own offset,
+    // so starts do not spike on the hour.
+    for (const nurse of agentsOf('nurse')) {
+      for (const medHour of cfg.tasks.medHours) {
+        const key = day + ':' + medHour;
+        if (nurse.medDone[key]) continue;
+        const offsetRng = createSeededRng(String(seed) + ':med:' + nurse.id + ':' + key);
+        const offsetMin = offsetRng.range(-cfg.tasks.medWindowMinutes,
+          cfg.tasks.medWindowMinutes);
+        const at = day * 86400 + medHour * 3600 + offsetMin * 60;
+        if (abs >= at && abs < at + 3600) {
+          nurse.medDone[key] = true;
+          totals.medStarts.push(hourOf(abs));
+          const list = nurse.assignedRoomIds
+            .map(id => destById.get(String(id))).filter(Boolean)
+            .filter(r => roomState.get(r.id)?.occupied);
+          nurse.queue.push(...list.map(r => task('room', r.id, 'med pass',
+            cfg.tasks.medMinutesPerRoom, 'N4', { priority: 5 })));
+          nurse.queue.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+        }
+      }
+    }
+    // Nurse calls per occupied room, at the cited rate.
+    for (const room of rooms) {
+      const state = roomState.get(room.id);
+      if (!state || !state.occupied) continue;
+      if (!state.nextCallAbs) {
+        state.nextCallAbs = abs + exponentialHours(cfg.calls.perPatientDay / 24) * 3600;
+      }
+      if (abs >= state.nextCallAbs) {
+        state.nextCallAbs = abs + exponentialHours(cfg.calls.perPatientDay / 24) * 3600;
+        makeCall('call', room.id);
+      }
+    }
+    // Monitor alarms concentrate on a few beds. The prone beds carry a
+    // weight that makes their share of alarms match the cited share.
+    const monitored = rooms.filter(r => roomState.get(r.id)?.occupied
+      && roomState.get(r.id)?.monitored);
+    if (monitored.length) {
+      if (!sim.nextAlarmAbs) {
+        sim.nextAlarmAbs = abs + exponentialHours(
+          cfg.alarms.perMonitoredBedDay * monitored.length / 24) * 3600;
+      }
+      if (abs >= sim.nextAlarmAbs) {
+        sim.nextAlarmAbs = abs + exponentialHours(
+          cfg.alarms.perMonitoredBedDay * monitored.length / 24) * 3600;
+        const proneShare = cfg.alarms.proneShare;
+        const weight = proneShare > 0 && proneShare < 1
+          ? (cfg.alarms.proneAlarmShare * (1 - proneShare))
+            / (proneShare * (1 - cfg.alarms.proneAlarmShare)) : 1;
+        let total = 0;
+        const weights = monitored.map(r => {
+          const w = roomState.get(r.id)?.prone ? weight : 1;
+          total += w;
+          return w;
+        });
+        let pick = rng() * total, chosen = monitored[monitored.length - 1];
+        for (let i = 0; i < monitored.length; i++) {
+          pick -= weights[i];
+          if (pick <= 0) { chosen = monitored[i]; break; }
+        }
+        makeCall('alarm', chosen.id);
+      }
+    }
+    // A terminal clean goes first: it jumps the support queue, it does
+    // not wait for a therapist round to end.
+    for (const job of cleanQueue.filter(j => !j.takenBy)) {
+      const free = agentsOf('support').find(a => a.state !== 'pending'
+        && !(a.current && a.current.cleanJob)
+        && !a.queue.some(t => t.cleanJob));
+      if (!free) break;
+      job.takenBy = free.id;
+      free.queue.unshift(task('room', job.roomId,
+        job.terminal ? 'terminal clean' : 'room clean',
+        job.terminal ? cfg.tasks.terminalCleanMinutes : cfg.tasks.cleanMinutes,
+        'T1', { cleanJob: job, priority: 8 }));
+    }
+    totals.maxCleanWaitRooms = Math.max(totals.maxCleanWaitRooms,
+      cleanQueue.filter(j => !j.takenBy).length);
+    reconcile(false);
+  }
+  function exponentialHours(ratePerHour) {
+    if (!(ratePerHour > 0)) return 24 * 365;
+    return -Math.log(1 - rng()) / ratePerHour;
+  }
+  function elevatorEvents() {
+    const abs = sim.clockAbs;
+    if (!nextCarAbs) nextCarAbs = abs + range(cfg.elevator.arrivalCarMinutes, 3) * 60;
+    const ready = pendingArrivals.filter(a => !a.readyAtAbs || a.readyAtAbs <= abs);
+    // Groups of 2-5: one waiting person holds for the next car group,
+    // unless they have waited 10 min already.
+    const groupReady = ready.length >= cfg.elevator.groupSize[0]
+      || ready.some(a => abs - (a.pendingSinceAbs || abs) > 600);
+    if (abs < nextCarAbs || !ready.length || !groupReady) return;
+    nextCarAbs = abs + range(cfg.elevator.arrivalCarMinutes, 3) * 60;
+    // One car at a time: a group of 2-5 steps out together.
+    const cap = Math.round(range(cfg.elevator.groupSize, 3));
+    const group = ready.slice(0, Math.max(1, cap));
+    pendingArrivals = pendingArrivals.filter(a => !group.includes(a));
+    totals.arrivalGroups.push(group.length);
+    group.forEach((agent, i) => {
+      const dest = elevatorDest();
+      agent.pos = dest ? dest.cell.slice() : lobbyPoint().slice();
+      agent.hidden = false;
+      agent.state = 'arriving';
+      agent.arriveAtReal = sim.time + i * 1.5;
+      agent.place = { kind: 'elevator', label: dest ? dest.label : 'Lobby' };
+      totals.arrivals++;
+      recordSimEvent(stats, { kind: 'arrival', group: agent.role });
+    });
+  }
+
+  // ---- Task execution and walking ----
+  function startNext(agent) {
+    if (agent.state === 'gone' || agent.state === 'pending'
+      || agent.state === 'arriving') return;
+    if (agent.exitAfter && !agent.queue.some(t => t.callId)) {
+      agent.exitAfter = false;
+      agent.queue = [task('elevator', null, 'leave', 0, 'D1', { leaveFloor: true })];
+    }
+    if (!agent.queue.length) {
+      // Waiting calls go to the first nurse who comes free.
+      if (agent.role === 'nurse') {
+        const waiting = sim.calls.find(c => c.state === 'waiting' && !c.assignedNurseId);
+        if (waiting && dispatch(waiting)) return;
+      }
+      agent.queue = agendaFor(agent);
+    }
+    const t = agent.queue.shift();
+    if (!t) {
+      agent.state = 'dwelling';
+      agent.dwellUntil = sim.clockAbs + 300;
+      return;
+    }
+    agent.current = t;
+    const place = resolvePlace(t, agent);
+    if (!place) { agent.current = null; startNext(agent); return; }
+    t.resolved = place;
+    if (agent.hidden && place.inside && agent.place
+      && String(agent.place.id) === String(t.placeId)) {
+      agent.state = 'dwelling';
+      agent.dwellUntil = sim.clockAbs + Math.max(0, t.minutes) * 60;
+      return;
+    }
+    const from = agent.hidden && agent.place && agent.place.id
+      && destById.get(String(agent.place.id))
+      ? destById.get(String(agent.place.id)).cell : agent.pos;
+    const route = routeTo(from, place.point);
+    agent.route = route ? route.points.slice() : [place.point.slice()];
+    // Arrivals use the lobby between the facing banks, not the
+    // corridors behind them.
+    if (agent.justArrived) {
+      agent.justArrived = false;
+      const lobby = lobbyPoint();
+      if (wtDist(agent.pos, lobby) > 4 && wtDist(place.point, lobby) > 4) {
+        const via = routeTo(lobby, place.point);
+        if (via) agent.route = [lobby, ...via.points.slice(1)];
+      }
+    }
+    const exiting = agent.hidden && from !== agent.pos;
+    if (exiting) agent.route.unshift(from.slice());
+    agent.routeIndex = 0;
+    // Hidden inside a room until the door cell: sampled visible
+    // positions stay inside the walkable outlines.
+    agent.hidden = exiting && !inWalkable(agent.pos);
+    agent.state = 'walking';
+    if (agent.route.length && wtDist(agent.pos, agent.route[0]) < 0.5) agent.routeIndex = 1;
+    if (agent.routeIndex >= agent.route.length) arrive(agent);
+  }
+  function arrive(agent) {
+    const t = agent.current;
+    if (!t) return;
+    const place = t.resolved || resolvePlace(t, agent);
+    agent.velocity = [0, 0];
+    if (t.callId) {
+      const call = sim.calls.find(c => c.id === t.callId);
+      if (call) answerCall(call, agent);
+    }
+    if (agent.role === 'nurse' && t.placeKind === 'room'
+      && ['nurse call', 'monitor alarm', 'med pass', 'rounding', 'bedside report']
+        .includes(t.purpose)) {
+      agent.visits++;
+      totals.nurseVisits++;
+      recordSimEvent(stats, { kind: 'room-visit', group: 'nurse' });
+    }
+    if (t.purpose === 'discharge pickup' || t.purpose === 'imaging pickup') {
+      const state = roomState.get(t.placeId);
+      if (state && state.patientId) agent.carryPatientId = state.patientId;
+    }
+    if (t.leaveFloor || t.purpose === 'break') {
+      // Departures wait at the car door. Without the wait, the lobby
+      // stops being a hot spot.
+      let waitSec = range(cfg.elevator.departureWaitSec, 35);
+      if (t.tripMinutes && t.tripStartAbs !== undefined) {
+        waitSec = Math.max(waitSec,
+          t.tripMinutes * 60 - (sim.clockAbs - t.tripStartAbs));
+      }
+      if (!t.dischargeJob) totals.departureWaitsSec.push(waitSec);
+      agent.state = 'waiting';
+      agent.hidden = false;
+      agent.place = { kind: 'elevator', label: place ? place.label : 'Elevator' };
+      agent.dwellUntil = sim.clockAbs + waitSec;
+      return;
+    }
+    if (place && place.inside && t.placeKind !== 'station') {
+      agent.pos = place.inside.slice();
+      agent.hidden = true;
+      agent.place = { kind: t.placeKind, id: t.placeId, label: place.label };
+    } else {
+      agent.hidden = false;
+      agent.place = { kind: t.placeKind, id: t.placeId,
+        label: place ? place.label : t.purpose };
+    }
+    agent.state = 'dwelling';
+    let minutes = t.minutes;
+    // A wheelchair trip takes its calibrated minutes in all, so the
+    // discharge rate per hour matches the source, not the head count.
+    if (t.tripMinutes && t.tripStartAbs !== undefined
+      && (t.purpose === 'imaging' || t.purpose === 'discharge transport')) {
+      const elapsedMin = (sim.clockAbs - t.tripStartAbs) / 60;
+      minutes = Math.max(minutes, t.tripMinutes - elapsedMin);
+    }
+    agent.dwellUntil = sim.clockAbs + Math.max(0, minutes) * 60;
+    if (agent.carryPatientId) {
+      const patient = sim.agents.find(a => a.id === agent.carryPatientId);
+      if (patient && t.purpose !== 'imaging return') {
+        patient.pos = agent.pos.slice();
+        patient.hidden = true;
+        patient.state = 'dwelling';
+        patient.dwellUntil = agent.dwellUntil + 60;
+      }
+    }
+  }
+  function completeTask(agent) {
+    const t = agent.current;
+    agent.current = null;
+    if (!t) { startNext(agent); return; }
+    if (t.leaveFloor || t.purpose === 'break') {
+      totals.departures++;
+      recordSimEvent(stats, { kind: 'departure', group: agent.role });
+      if (t.dischargeJob) {
+        // The patient steps in. The wheelchair stays on the floor.
+        finishDischarge(agent, t);
+        startNext(agent);
+        return;
+      }
+      if (t.returnAfter) {
+        agent.state = 'pending';
+        agent.hidden = true;
+        agent.queue = [];
+        agent.readyAtAbs = sim.clockAbs + cfg.tasks.breakMinutes * 60;
+        agent.pendingSinceAbs = agent.readyAtAbs;
+        pendingArrivals.push(agent);
+        return;
+      }
+      removeAgent(agent);
+      return;
+    }
+    if (t.cleanJob) {
+      cleanQueue = cleanQueue.filter(j => j !== t.cleanJob);
+      const state = roomState.get(t.cleanJob.roomId);
+      if (state) {
+        state.needsClean = false;
+        if (t.cleanJob.terminal) {
+          totals.terminalCleans++;
+          recordSimEvent(stats, { kind: 'terminal-clean', group: 'support' });
+          admitPatient(t.cleanJob.roomId);
+        }
+      }
+    }
+    if (t.purpose === 'imaging return' && agent.carryPatientId) {
+      const patient = sim.agents.find(a => a.id === agent.carryPatientId);
+      if (patient) {
+        patient.hidden = true;
+        patient.state = 'dwelling';
+        patient.place = { kind: 'room', id: t.placeId, label: 'Room' };
+        patient.dwellUntil = sim.clockAbs + rng.range(1800, 7200);
+      }
+      agent.carryPatientId = null;
+      if (t.imagingJob) imagingQueue = imagingQueue.filter(j => j !== t.imagingJob);
+    }
+    startNext(agent);
+  }
+  function finishDischarge(agent, t) {
+    const job = t.dischargeJob;
+    dischargeQueue = dischargeQueue.filter(j => j !== job);
+    const state = roomState.get(job.roomId);
+    if (state) {
+      state.occupied = false;
+      state.needsClean = true;
+      if (state.patientId) {
+        const patient = sim.agents.find(a => a.id === state.patientId);
+        if (patient) removeAgent(patient);
+        state.patientId = null;
+      }
+    }
+    agent.carryPatientId = null;
+    totals.discharges++;
+    recordSimEvent(stats, { kind: 'discharge', group: 'wheelchair' });
+    // A discharge flags its room. Housekeeping does the terminal
+    // clean first, before any admission.
+    cleanQueue.unshift({ roomId: job.roomId, terminal: true,
+      createdAbs: sim.clockAbs, takenBy: null });
+  }
+  function admitPatient(roomId) {
+    const state = roomState.get(roomId);
+    if (!state || state.occupied) return;
+    const hour = hourOf(sim.clockAbs);
+    const inWindow = hour >= cfg.throughput.admissionWindow[0]
+      && hour < cfg.throughput.admissionWindow[1];
+    if (!inWindow && hour >= 7 && hour < cfg.throughput.admissionWindow[0]) {
+      // Evening ED admissions: the clean room waits for the wave.
+      state.admitAtAbs = dayOf(sim.clockAbs) * 86400
+        + cfg.throughput.admissionWindow[0] * 3600 + rng.range(0, 3600);
+      return;
+    }
+    state.occupied = true;
+    state.nextCallAbs = 0;
+    const patient = newAgent('patient', { homeRoomId: roomId });
+    state.patientId = patient.id;
+    patient.state = 'pending';
+    patient.hidden = true;
+    patient.queue = [task('room', roomId, 'admission', [30, 60], 'T1')];
+    patient.pendingSinceAbs = sim.clockAbs;
+    pendingArrivals.push(patient);
+    totals.admissions++;
+    recordSimEvent(stats, { kind: 'admission', group: 'patient' });
+  }
+
+  function moveAgent(agent, dtReal, neighbours) {
+    if (agent.state !== 'walking') { agent.velocity = [0, 0]; return; }
+    const target = agent.route[agent.routeIndex];
+    if (!target) { arrive(agent); return; }
+    const to = [target[0] - agent.pos[0], target[1] - agent.pos[1]];
+    const dist = Math.hypot(to[0], to[1]);
+    if (dist < Math.max(0.6, agent.speed * dtReal)) {
+      agent.pos = target.slice();
+      if (agent.hidden && inWalkable(agent.pos)) agent.hidden = false;
+      agent.routeIndex++;
+      if (agent.routeIndex >= agent.route.length) arrive(agent);
+      return;
+    }
+    const goalHeading = Math.atan2(to[1], to[0]);
+    const near = (neighbours || []).filter(n =>
+      Math.hypot(n.pos[0] - agent.pos[0], n.pos[1] - agent.pos[1])
+        <= FOOT_TRAFFIC.avoidFanFt);
+    const headings = near.length
+      ? [chooseAvoidanceHeading({ pos: agent.pos, goalHeading,
+          speed: agent.speed, neighbours: near,
+          walkableAtPoint: (x, y) => inWalkable([x, y]) }).heading, goalHeading]
+      : [goalHeading];
+    let moved = false;
+    for (const heading of headings) {
+      const step = [Math.cos(heading) * agent.speed * dtReal,
+        Math.sin(heading) * agent.speed * dtReal];
+      const next = [agent.pos[0] + step[0], agent.pos[1] + step[1]];
+      // Leaving a room: the hidden segment to the door cell crosses
+      // the room, not the corridor. Allow it toward the target.
+      const exiting = agent.hidden && !inWalkable(agent.pos)
+        && Math.hypot(target[0] - next[0], target[1] - next[1]) < dist;
+      if (inWalkable(next) || exiting) {
+        agent.distanceFt += Math.hypot(step[0], step[1]);
+        totals.distanceByRole[agent.role] = (totals.distanceByRole[agent.role] || 0)
+          + Math.hypot(step[0], step[1]);
+        agent.pos = next;
+        if (agent.hidden && inWalkable(next)) agent.hidden = false;
+        agent.heading = heading;
+        agent.velocity = [Math.cos(heading) * agent.speed,
+          Math.sin(heading) * agent.speed];
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) agent.velocity = [0, 0];
+    if (agent.carryPatientId) {
+      const patient = sim.agents.find(a => a.id === agent.carryPatientId);
+      if (patient) {
+        patient.pos = agent.pos.slice();
+        patient.hidden = true;
+        patient.state = 'dwelling';
+        patient.dwellUntil = sim.clockAbs + 3600;
+      }
+    }
+  }
+  function substep(dtReal) {
+    const dtSched = dtReal * cfg.clockRate;
+    sim.time += dtReal;
+    sim.clockAbs += dtSched;
+    const minute = Math.floor(sim.clockAbs / 60);
+    if (minute !== lastMinute) { lastMinute = minute; minuteEvents(); }
+    elevatorEvents();
+    for (const agent of sim.agents.slice()) {
+      if (agent.state === 'arriving' && sim.time >= agent.arriveAtReal) {
+        agent.state = 'dwelling';
+        agent.justArrived = true;
+        agent.dwellUntil = sim.clockAbs;
+        startNext(agent);
+      } else if ((agent.state === 'dwelling' || agent.state === 'waiting')
+        && sim.clockAbs >= agent.dwellUntil) {
+        if (agent.current) completeTask(agent);
+        else startNext(agent);
+      }
+    }
+    const visible = onFloor().filter(a => !a.hidden);
+    const neighboursOf = agent => visible.filter(other => other !== agent)
+      .map(other => ({ pos: other.pos, velocity: other.velocity }));
+    for (const agent of sim.agents.slice()) moveAgent(agent, dtReal, neighboursOf(agent));
+    // Heat: time spent per cell, visible people only. The lobby cells
+    // are measured where people actually stand.
+    for (const agent of onFloor()) {
+      if (agent.hidden) continue;
+      sampled.n++;
+      if (inWalkable(agent.pos)) sampled.inside++;
+      const [c, r] = ftCellOf(grid, agent.pos);
+      if (c >= 0 && r >= 0 && c < grid.cols && r < grid.rows) {
+        heat[ftCellIndex(grid, c, r)] += dtSched;
+      }
+    }
+    totals.nurseSeconds += agentsOf('nurse')
+      .filter(a => a.state !== 'pending').length * dtSched;
+    for (const room of rooms) {
+      const state = roomState.get(room.id);
+      if (state && state.admitAtAbs && sim.clockAbs >= state.admitAtAbs
+        && !state.occupied && !state.needsClean) {
+        state.admitAtAbs = 0;
+        admitPatient(room.id);
+      }
+    }
+  }
+
+  // ---- Reset, jump, step and plain-data results ----
+  function initRooms() {
+    roomState = new Map();
+    const order = rooms.slice();
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    const occupiedCount = Math.round(rooms.length * cfg.occupancy);
+    const monitoredCount = Math.round(rooms.length * cfg.alarms.monitoredShare);
+    const proneCount = Math.round(monitoredCount * cfg.alarms.proneShare);
+    order.forEach((room, i) => {
+      roomState.set(room.id, { occupied: i < occupiedCount,
+        monitored: i < monitoredCount, prone: i < proneCount,
+        patientId: null, needsClean: false, nextCallAbs: 0, admitAtAbs: 0 });
+    });
+    for (const room of rooms) {
+      const state = roomState.get(room.id);
+      if (!state.occupied) continue;
+      const patient = newAgent('patient', { homeRoomId: room.id });
+      state.patientId = patient.id;
+      patient.pos = room.center.slice();
+      patient.hidden = true;
+      patient.state = 'dwelling';
+      patient.place = { kind: 'room', id: room.id, label: room.label };
+      patient.dwellUntil = sim.clockAbs + rng.range(600, 7200);
+    }
+  }
+  function resetInternal(spread) {
+    sim.agents = [];
+    sim.calls = [];
+    sim.time = 0;
+    sim.nextAlarmAbs = 0;
+    nextId = 1;
+    nextCallId = 1;
+    accumulator = 0;
+    runStartAbs = sim.clockAbs;
+    heat = grid ? new Float64Array(grid.cols * grid.rows) : new Float64Array(0);
+    sim.heat = heat;
+    cleanQueue = [];
+    dischargeQueue = [];
+    imagingQueue = [];
+    pendingArrivals = [];
+    dischargeTimes = [];
+    dischargeDay = -1;
+    nextCarAbs = 0;
+    nextImagingAbs = 0;
+    lastMinute = -1;
+    totals = freshTotals();
+    sampled = { n: 0, inside: 0 };
+    stats = createSimStats({ seed });
+    sim.stats = stats;
+    if (!enabled) return;
+    initRooms();
+    reconcile(spread);
+    for (const agent of sim.agents) {
+      if (agent.state === 'dwelling' && agent.role !== 'patient' && !spread) {
+        agent.dwellUntil = sim.clockAbs + rng.range(0, 120);
+      }
+    }
+  }
+  sim.reset = nextSeed => {
+    rng = createSeededRng(nextSeed === undefined ? seed : nextSeed);
+    sim.clockAbs = cfg.startHour * 3600;
+    resetInternal(false);
+    return sim.get();
+  };
+  // Drag the timeline: jump to an hour. That hour's people respawn
+  // already spread out. Heat and the card start again at the jump.
+  sim.jumpTo = hour => {
+    const h = ((Number.isFinite(hour) ? hour : cfg.startHour) % 24 + 24) % 24;
+    rng = createSeededRng(String(seed) + ':jump:' + h);
+    sim.clockAbs = h * 3600;
+    resetInternal(true);
+    return sim.get();
+  };
+  sim.step = dtReal => {
+    if (!enabled || !Number.isFinite(dtReal) || dtReal <= 0) return sim.get();
+    accumulator += dtReal;
+    const sub = FOOT_TRAFFIC.substep;
+    while (accumulator >= sub - 1e-9) {
+      substep(sub);
+      accumulator -= sub;
+    }
+    return sim.get();
+  };
+  sim.people = () => onFloor().map(a => ({ id: a.id, role: a.role,
+    pos: [a.pos[0], a.pos[1], model.floorZ || 0], heading: a.heading,
+    hidden: !!a.hidden, state: a.state,
+    purpose: a.current ? a.current.purpose : null,
+    place: a.place ? a.place.label : null }));
+  sim.callsList = () => sim.calls.map(c => ({ id: c.id, kind: c.kind,
+    roomId: c.roomId, pos: [c.pos[0], c.pos[1], model.floorZ || 0],
+    state: c.state, source: c.source, assignedNurseId: c.assignedNurseId,
+    color: c.kind === 'alarm' ? '#d97706' : '#c0392b' }));
+  function heatSummary() {
+    if (!grid) return { scale: 0, lobbyAvg: 0, corridorAvg: 0, hottest: null };
+    let lobbySum = 0, lobbyN = 0, corrSum = 0, corrN = 0;
+    for (let i = 0; i < heat.length; i++) {
+      if (!grid.cells[i]) continue;
+      if (grid.kindAt[i] === 'lobby') { lobbySum += heat[i]; lobbyN++; }
+      else { corrSum += heat[i]; corrN++; }
+    }
+    const lobbyAvg = lobbyN ? lobbySum / lobbyN : 0;
+    const corridorAvg = corrN ? corrSum / corrN : 0;
+    return { scale: heatScale(heat), lobbyAvg, corridorAvg,
+      lobbyCells: lobbyN, corridorCells: corrN,
+      hottest: lobbyN && lobbyAvg >= corridorAvg ? 'lobby' : 'corridor' };
+  }
+  sim.heatData = () => {
+    const summary = heatSummary();
+    const scale = summary.scale || 1;
+    return { cols: grid ? grid.cols : 0, rows: grid ? grid.rows : 0,
+      bounds: grid ? grid.bounds : null, cellSize: grid ? grid.cellSize : 0,
+      scale: summary.scale, lobbyAvg: summary.lobbyAvg,
+      corridorAvg: summary.corridorAvg, hottest: summary.hottest,
+      values: [...heat].map(v => Math.min(1, v / scale)) };
+  };
+  const p90 = list => {
+    if (!list.length) return null;
+    const sorted = list.slice().sort((a, b) => a - b);
+    return sorted[Math.ceil(0.9 * sorted.length) - 1];
+  };
+  const mean = list => (list.length
+    ? list.reduce((s, v) => s + v, 0) / list.length : null);
+  sim.card = () => {
+    const elapsedSec = Math.max(1, sim.clockAbs - runStartAbs);
+    const elapsedHours = elapsedSec / 3600;
+    const nurses = agentsOf('nurse').filter(a => a.state !== 'pending').length;
+    const avgNurses = Math.max(1, totals.nurseSeconds / elapsedSec || nurses || 1);
+    const nurseFt = totals.distanceByRole.nurse || 0;
+    const heatNow = heatSummary();
+    const floor = onFloor();
+    const nonPatient = floor.filter(a => a.role !== 'patient');
+    const inside = nonPatient.filter(a => a.hidden).length;
+    return {
+      label: cfg.label, preset: preset.id,
+      clock: ftHourText(hourOf(sim.clockAbs)), hour: hourOf(sim.clockAbs),
+      dayNight: isDay(sim.clockAbs) ? 'day' : 'night',
+      elapsedHours,
+      nurseMiles12h: (nurseFt / 5280) / avgNurses / elapsedHours * 12,
+      benchmarkMiles12h: cfg.benchmark.nurseMiles12h.slice(),
+      visitsPerShift: totals.nurseVisits / avgNurses / elapsedHours * 12,
+      roomsPerRN: nurses ? rooms.length / nurses : null,
+      nurses, rooms: rooms.length,
+      callWaitAvgMin: mean(totals.callWaitsMin),
+      callWaitP90Min: p90(totals.callWaitsMin),
+      alarmWaitAvgMin: mean(totals.alarmWaitsMin),
+      callsMade: totals.callsMade, callsAnswered: totals.callsAnswered,
+      callsWaiting: sim.calls.filter(c => c.kind === 'call').length,
+      alarmsMade: totals.alarmsMade, alarmsAnswered: totals.alarmsAnswered,
+      alarmsWaiting: sim.calls.filter(c => c.kind === 'alarm').length,
+      dispatchSources: Object.assign({}, totals.dispatchSources),
+      discharges: totals.discharges,
+      dischargesPerHour: totals.discharges / elapsedHours,
+      admissions: totals.admissions, terminalCleans: totals.terminalCleans,
+      roomsWaitingClean: cleanQueue.filter(j => !j.takenBy).length,
+      maxRoomsWaitingClean: totals.maxCleanWaitRooms,
+      arrivals: totals.arrivals, departures: totals.departures,
+      arrivalGroups: totals.arrivalGroups.slice(),
+      departureWaitAvgSec: mean(totals.departureWaitsSec),
+      medStarts: totals.medStarts.slice(),
+      peopleOnFloor: floor.length,
+      peopleVisible: floor.filter(a => !a.hidden).length,
+      insideShare: nonPatient.length ? inside / nonPatient.length : 0,
+      sampledInsideShare: sampled.n ? sampled.inside / sampled.n : 1,
+      sampledPositions: sampled.n,
+      heat: heatNow,
+    };
+  };
+  sim.statsSnapshot = () => {
+    const card = sim.card();
+    addSimCheck(stats, { id: 'inside-corridor', label: 'Sampled positions inside walkable outlines',
+      pass: card.sampledInsideShare >= 0.99, value: card.sampledInsideShare,
+      limit: 0.99, unit: 'share' });
+    addSimCheck(stats, { id: 'lobby-hottest', label: 'Lobby heat above corridor heat',
+      pass: card.heat.lobbyAvg > card.heat.corridorAvg,
+      value: card.heat.lobbyAvg, limit: card.heat.corridorAvg, unit: 's/cell' });
+    addSimCheck(stats, { id: 'call-wait-p90', label: 'Nurse-call wait p90',
+      pass: card.callWaitP90Min === null || card.callWaitP90Min <= 20,
+      value: card.callWaitP90Min === null ? 0 : card.callWaitP90Min,
+      limit: 20, unit: 'min' });
+    const snap = simStatsSnapshot(stats, { time: sim.time,
+      steps: Math.round(sim.time / FOOT_TRAFFIC.substep) });
+    snap.totals.distanceFt = Object.values(totals.distanceByRole)
+      .reduce((s, v) => s + v, 0);
+    for (const [role, ft] of Object.entries(totals.distanceByRole)) {
+      if (!snap.byGroup[role]) snap.byGroup[role] = { counts: {}, totals: {} };
+      snap.byGroup[role].totals.distanceFt = ft;
+    }
+    snap.card = card;
+    return snap;
+  };
+  sim.rulebook = () => rulebookText(cfg, rooms.length);
+  sim.timeline = () => peopleByHour(cfg, rooms.length);
+  sim.get = () => {
+    const card = sim.card();
+    const byRole = {};
+    for (const a of onFloor()) byRole[a.role] = (byRole[a.role] || 0) + 1;
+    return { enabled, preset: preset.id, label: cfg.label,
+      clock: card.clock, hour: card.hour, dayNight: card.dayNight,
+      time: sim.time, people: card.peopleOnFloor, visible: card.peopleVisible,
+      byRole, calls: sim.callsList(), card,
+      stations: stations.map(s => ({ id: s.id, label: s.label, point: s.point,
+        surfaceId: s.surfaceId, rooms: s.rooms.map(r => r.number) })),
+      teams: (model.teams || []).map(t => ({ id: t.id, center: t.center,
+        rooms: t.rooms.map(r => r.number) })),
+      noDoor: model.noDoor || [], filteredLines: model.filteredLines || 0,
+      stats: sim.statsSnapshot() };
+  };
+  resetInternal(false);
   return sim;
 }
