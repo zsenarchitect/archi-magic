@@ -17,17 +17,35 @@ Compare model elements across dates, syncs, or milestones to identify added, del
 
 ## Team recipe library and proven fast path (issue #179)
 
-Teams can save successful agent modifications as reusable, versioned recipes.
+Teams save successful agent runs as reusable, versioned recipes. After a
+kept change, am-safe-change step 8 offers "Save as recipe".
 
+- **Store folder**: `python skills/am-safe-change/scripts/recipe_library.py dir`
+  prints it. `set-dir <folder>` saves the choice as `recipe_dir` in
+  `%LOCALAPPDATA%\archi-magic\settings.json`. Point it at a shared team
+  folder (repo or project folder) so the team shares one library. With no
+  setting, recipes go to `%LOCALAPPDATA%\archi-magic\recipes`, never inside
+  the installed skill folder.
 - **Save a recipe**:
-  `python skills/am-safe-change/scripts/recipe_library.py save --name "<name>" --desc "<description>" --script <path> --run-id <id>`
-- **List team recipes**:
+  `python skills/am-safe-change/scripts/recipe_library.py save --name "<name>" --desc "<description>" --script <path> --author <owner> --years <years it ran on> --inputs-schema <json|@file> --preview-format "<preview shape>" --stale-guard "<guard>" --run-id <id> --matched`
+  Add `--matched` only when the dry run matched the preview; a run id alone
+  does not count as a clean run. Name only the years the recipe ran on. An
+  update bumps the version (1.0.0, then 1.0.1).
+- **List team recipes** (keyword search in chat):
   `python skills/am-safe-change/scripts/recipe_library.py list [--keyword <text>]`
+- **Run a recipe in a new session**:
+  `python skills/am-safe-change/scripts/recipe_library.py run "<name>" --inputs <json|@file> --baseline-hash <h> --current-hash <h> --out <work folder>`
+  The runner checks the inputs against the schema and the stale guard, then
+  writes the script and `recipe-run.json`. Run that plan through this skill's
+  gate: preview, dry run, Keep/Discard. A hash mismatch stops with "Model
+  changed since the preview".
+- **Record the run** after the gate:
+  `python skills/am-safe-change/scripts/recipe_library.py record "<name>" --run-id <id> --matched|--mismatch [--warnings-differ] [--baseline-hash <h> --current-hash <h>]`
 - **Fast path for proven recipes**:
-  - A recipe earns `[PROVEN]` status after 3 consecutive clean runs where the dry run matches the preview without warnings.
-  - A proven recipe skips chat confirmation questions and runs straight to the dry run.
-  - The Revit Keep/Discard prompt always stays.
-  - Any stale-guard failure (model changed since preview) or new warning resets the recipe to normal mode.
+  - A recipe earns `[PROVEN]` status after 3 consecutive clean runs where the dry run matches the preview, with no new warnings and the stale guard held.
+  - `check-fast-path "<name>" --baseline-hash <h> --current-hash <h>` says if the fast path is open.
+  - A proven recipe skips chat confirmation questions and runs straight to the dry run. The Revit Keep/Discard prompt always stays.
+  - Any stale-guard failure, mismatch or new warning resets the recipe to normal mode.
 
 ## Recipe: join geometry by category rules with preview (issue #130)
 

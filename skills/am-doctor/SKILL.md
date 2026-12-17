@@ -136,12 +136,26 @@ The commands in the next three sections start with `python`. If `python` is only
 
 ## Time-saved log and ROI report (issue #184)
 
-archi-magic logs estimated manual minutes saved after each kept change or completed audit to `%LOCALAPPDATA%\archi-magic\telemetry\time-saved.jsonl`. All data stays local.
+Estimated manual minutes saved go to
+`%LOCALAPPDATA%\archi-magic\telemetry\time-saved.jsonl`. All data stays
+local. am-safe-change step 8 writes one line after each kept change, and
+audit skills write one line after a completed audit. Nobody passes a model
+name: the log holds skill, element count and estimated minutes only, no
+project data. The numbers are estimates from the stated minutes, not
+measured time.
 
-- **Record a run**: `python skills/am-doctor/scripts/time_log.py log --skill <name> --elements <n>`
+- **Record a run** (the skills above do this; by hand only to repair a gap):
+  `python skills/am-doctor/scripts/time_log.py log --skill <name> --elements <n>`
+- **Settings**: `python skills/am-doctor/scripts/time_log.py settings` shows
+  the minutes per skill and the hourly cost. Set them with
+  `settings --rate <n>` and `settings --skill <name> --minutes <n>`. They
+  save as `hourly_cost` and `time_log_minutes` in
+  `%LOCALAPPDATA%\archi-magic\settings.json`, kept local. A `--rate` or
+  `--minutes` flag overrides the setting for one run.
 - **Monthly summary**: `python skills/am-doctor/scripts/time_log.py report`
-- **ROI financial calculation**: `python skills/am-doctor/scripts/time_log.py roi --rate 120`
-- **What-if projection**: `python skills/am-doctor/scripts/time_log.py what-if --skill <name> --freq <n> --rate 120`
+- **ROI report** (hours and cost by month, by skill and by year, with the
+  assumptions): `python skills/am-doctor/scripts/time_log.py roi`
+- **What-if projection**: `python skills/am-doctor/scripts/time_log.py what-if --skill <name> --freq <n>`
 
 ## Revit backup file cleanup (issue #176)
 

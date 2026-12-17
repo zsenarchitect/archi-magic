@@ -36,3 +36,12 @@ When the confirmed source includes all six clearances, the constrained probe bui
 ## Verify the saved RFA before project placement
 
 Reopen the saved local RFA with the reviewed type current. Run `read_verified_spec_family_rfa.py` via `run_query` with the reviewed `family_name`, `type_name`, `specification_json` and `specification_sha256`. The query verifies the native family category and placement type, dimensions, PDF text, equipment bounds and expected clearance bounds. It compares the Revit document version and save count with the file's version, and rehashes the file after readback. Pass the complete verified result as `verified_rfa` to the project placement probe. The probe checks the exact file bytes, family and type names, Revit build, and the PDF digest reread from the loaded type.
+
+## Keep/Discard build and placement
+
+This step is not verified in live Revit yet. Qualify it in disposable files after the rollback probes pass there. Keep the runtime in ask policy for both runs.
+
+1. In the blank Generic Model family, run `scripts/apply_spec_family.py` with `run_modify` (not dry run). Pass `mode: "build_family"`, the reviewed `baseline`, `specification_json`, `specification_sha256`, and the `constraint_view`. The constraint view is required here: the Keep run always builds the parameters, the clearance zone when the table has one, and the PDF source parameters. The script flexes each dimension, reads the box back against the confirmed table, and hands the transaction group to the Revit Keep/Discard prompt. The result status is `awaiting_bridge_decision`.
+2. After Keep, save the family as a new local RFA yourself. Do not overwrite an existing file. Then verify the saved RFA as above.
+3. In the project, run the same script with `run_modify`. Pass `mode: "load_place"`, the placement probe inputs, and the confirmed `specification_json` and `specification_sha256`. The script stops if the verified receipt covers a different table. It loads the exact type, places one instance, reads the dimensions and PDF parameters back against the table, and hands the group to Keep/Discard.
+4. After Keep, read the project again before you report the result. A failure in either run rolls its group back and stops the run. Discard must leave the family or project unchanged; check that in the disposable qualification.
