@@ -95,8 +95,21 @@ const MUTANTS = [
   ['offset: one shared rank for every category', 'return { factor: 1 - rank, units: 1 - rank };', 'return { factor: 1, units: 1 };'],
   ['offset: thin finishes behind thick ones (rank sign flipped)', 'return { factor: 1 - rank, units: 1 - rank };', 'return { factor: 1 + rank, units: 1 + rank };'],
   ['source: Rhino models treated as Revit (Revit hand-off stays shown)', "return sourceApp(data) === 'revit';", 'return true;'],
+  ['sim: invalid paths kept instead of dropped and counted',
+    'if (r.path) paths.push(r.path);\n    else { dropped++; errors.push({ index, reason: r.error }); }',
+    'paths.push(r.path || entry); if (!r.path) { dropped++; errors.push({ index, reason: r.error }); }'],
+  ['sim: simulation.enabled false ignored when paths exist',
+    'if (cfg.enabled !== undefined) return cfg.enabled;', 'if (cfg.enabled) return true;'],
+  ['sim: seeded RNG ignores the seed',
+    'let state = hash(seed === undefined ? SIM.defaultSeed : seed);', 'let state = 1;'],
+  ['sim: frame(t) seek back does not reset and replay',
+    'if (t < sim.clock.time - 1e-9) sim.reset();', 'if (false) sim.reset();'],
+  ['sim: accumulator remainder dropped each frame',
+    'clock.accumulator -= clock.step;\n    ran++;', 'clock.accumulator = 0;\n    ran++;'],
+  ['sim: wait p90 reads the max instead',
+    'sorted[Math.ceil(0.9 * sorted.length) - 1]', 'sorted[sorted.length - 1]'],
 ];
-const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs'].map(f => join(here, f));
+const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs'].map(f => join(here, f));
 let survivors = 0;
 for (const [name, from, to] of MUTANTS) {
   let text = source;

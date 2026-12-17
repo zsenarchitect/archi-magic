@@ -705,6 +705,7 @@ function showProps(el) {
     ]) + '</div>' +
     '<div class="grp"><div class="lbl">location</div>' + rows([
       ['Level', escHtml(el.level || '')],
+      ...(elementLayer(el) ? [['Layer', escHtml(elementLayer(el))]] : []),
       ['Size X (E-W)', lengthHtml(b.max[0] - b.min[0])], ['Size Y (N-S)', lengthHtml(b.max[1] - b.min[1])], ['Size Z', lengthHtml(b.max[2] - b.min[2])],
       ['Center X, Y, Z', escHtml(c.map(fmtNum).join(', ')) + ' <span class="u">ft</span>'],
     ]) + '</div>' +
@@ -950,6 +951,40 @@ function render() {
   updatePins();
 }
 new ResizeObserver(requestRender).observe(vp);
+
+// ---------- Simulation loop (issue #324) ----------
+// Only a file with a simulation (valid paths, or simulation.enabled) runs a
+// continuous loop. Every other file keeps the on-demand render above. The
+// clock steps in fixed steps (createSimulation in the core), so simulation
+// time does not follow the frame rate. Later steps register agent updates
+// with __bim.sim.onStep; this foundation only advances time and renders.
+// Frame gaps feed the adaptive resolution, which then gets steady samples.
+const simStepFns = [];
+const simResetFns = [];
+const simulation = createSimulation({
+  data: DATA,
+  onStep: ctx => { for (const fn of simStepFns) fn(ctx); },
+  onReset: () => { for (const fn of simResetFns) fn(); },
+});
+if (simulation.droppedPaths) {
+  console.warn('am-model-viewer: dropped ' + simulation.droppedPaths + ' invalid path(s).', simulation.pathErrors);
+}
+let simRaf = 0, simLast = 0, simFrozen = false;
+function simTick(now) {
+  simRaf = requestAnimationFrame(simTick);
+  const dt = simLast ? (now - simLast) / 1000 : 0;
+  simLast = now;
+  perf.gap(now);
+  simulation.advance(dt);
+  render();
+}
+function startSimLoop() {
+  if (!simulation.enabled || simFrozen || simRaf) return;
+  simLast = 0;
+  simRaf = requestAnimationFrame(simTick);
+}
+function stopSimLoop() { cancelAnimationFrame(simRaf); simRaf = 0; simLast = 0; }
+startSimLoop();
 
 // ---------- Architectural Visualization: Explode, Peel, Ghost Context, Pins ----------
 const levelZMap = {};
@@ -1815,6 +1850,18 @@ window.__bim = {
   gridOnly: on => { for (const m of meshes) m.visible = on ? false : chipFor[m.userData.el.category || 'Generic'].getAttribute('aria-pressed') === 'true'; grid.visible = true; render(); },
   gridDensityFade: on => { grid.material.uniforms.uDensityFade.value = on ? 1 : 0; render(); },
   renderNow: () => render(),
+  sim: {
+    get: () => simulation.get(),
+    paths: () => simulation.paths,
+    frame: t => { const r = simulation.frame(t); render(); return r; },
+    step: dt => { const n = simulation.advance(dt); render(); return n; },
+    freeze: on => { simFrozen = !!on; if (simFrozen) stopSimLoop(); else startSimLoop(); },
+    onStep: fn => { simStepFns.push(fn); },
+    onReset: fn => { simResetFns.push(fn); },
+    reset: () => { const r = simulation.reset(); render(); return r; },
+  },
+  // Deterministic capture hook: draw the simulation at time t (whole steps).
+  debug: { frame: t => { const r = simulation.frame(t); render(); return r; } },
   // Live clip range of the active camera (issue #288): a fit that never ran leaves the
   // constructor range, and far / near stays huge. browser-check.js asserts the ratio.
   camera: () => ({ projection: state.projection, near: activeCam.near, far: activeCam.far }),

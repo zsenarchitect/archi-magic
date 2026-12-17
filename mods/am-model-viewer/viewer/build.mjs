@@ -14,6 +14,9 @@ export function validateData(data) {
     data.elements.forEach((el, i) => {
       const where = 'elements[' + i + ']';
       if (el.id === undefined) problems.push(where + ': no "id".');
+      if (el.layer !== undefined && typeof el.layer !== 'string') {
+        problems.push(where + ': "layer" must be a string when present.');
+      }
       if (!el.mesh || !Array.isArray(el.mesh.vertices) || !Array.isArray(el.mesh.indices)) {
         problems.push(where + ': "mesh" needs "vertices" and "indices" arrays.');
       } else {
@@ -23,6 +26,13 @@ export function validateData(data) {
         if (el.mesh.indices.some(k => k < 0 || k >= n)) problems.push(where + ': an index is out of range.');
       }
     });
+  }
+  // Optional simulation fields (issue #324). The build checks only the outer
+  // shape. Invalid path entries are dropped and counted at load time by
+  // normalizePaths in the core, so one bad path cannot block the model.
+  if (data.paths !== undefined && !Array.isArray(data.paths)) problems.push('"paths" must be an array when present.');
+  if (data.simulation !== undefined && (!data.simulation || typeof data.simulation !== 'object' || Array.isArray(data.simulation))) {
+    problems.push('"simulation" must be an object when present.');
   }
   return problems.slice(0, 20);
 }

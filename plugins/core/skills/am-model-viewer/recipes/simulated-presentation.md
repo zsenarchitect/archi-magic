@@ -1,8 +1,8 @@
 # Recipe: simulated presentation page (issues #324, #325)
 
-Use this recipe when the user wants a live page that shows a model with life in it: people on a floor plan, traffic on a site, a walk-through, a guided tour or a video. It is the working method and the list of known traps. It is not a feature of the viewer page in this skill yet. Build the simulation in a custom page, and follow these steps.
+Use this recipe when the user wants a live page that shows a model with life in it: people on a floor plan, traffic on a site, a walk-through, a guided tour or a video. It is the working method and the list of known traps. The schema and loop foundation is in the viewer page; the agents are not. Build on the foundation, and follow these steps.
 
-Status: the viewer in this skill has no people, traffic, ambient occlusion or post-processing. The follow-up work is in #318 (site traffic), #321 (foot traffic), #322 (walk-through) and #323 (figures). Each of them needs layer or room data that the `am-model-viewer/1` schema does not carry yet.
+Status: the viewer in this skill has no people, traffic, ambient occlusion or post-processing yet. The foundation is in: the schema carries an element `layer`, top-level `paths` and a `simulation` config, and the page runs a deterministic fixed-step loop with `debug.frame(t)` when a simulation is present (see `references/simulation.md`). The follow-up work is in #318 (site traffic), #321 (foot traffic), #322 (walk-through) and #323 (figures), in that dependency order: #322, then #321, then #323, with #318 in parallel.
 
 ## 1. Organise the work
 
