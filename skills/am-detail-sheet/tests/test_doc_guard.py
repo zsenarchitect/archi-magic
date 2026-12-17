@@ -45,4 +45,4 @@ def test_no_private_or_namespaced_text():
         for name in files:
             if name.endswith((".md", ".py")) and name != "test_doc_guard.py":
                 text = read(os.path.join(base, name))
-                assert "archi-magic:am-" not in text, name
+                assert ("archi-magic:" + "am-") not in text, name

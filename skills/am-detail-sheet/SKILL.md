@@ -1,6 +1,6 @@
 ---
 name: am-detail-sheet
-description: "Use to make new Detail-family section views from plan marks and put them on a NEW sheet like the neighbouring detail sheets (for example \"make a section detail here and put it on a new sheet\", \"new detail sheet like the others\", \"detail views on a new sheet from these marks\"). Asks four questions first, learns the template and sheet setup from the model, snaps cuts to model edges, numbers viewports by the row scheme, and writes through am-safe-change. NOT for adding details to an existing sheet (use the am-safe-change detail-views recipe), NOT for reading markup files (use am-markup-intake first). Not verified on a live Revit yet."
+description: Use to make new Detail-family section views from plan marks and put them on a NEW sheet like the neighbouring detail sheets (for example "make a section detail here and put it on a new sheet", "new detail sheet like the others", "detail views on a new sheet from these marks"). Asks four questions first, learns the template and sheet setup from the model, snaps cuts to model edges, numbers viewports by the row scheme, and writes through am-safe-change. NOT for adding details to an existing sheet (use the am-safe-change detail-views recipe), NOT for reading markup files (use am-markup-intake first). Not verified on a live Revit yet.
 metadata:
   layer: "L3"
   app: "revit"
