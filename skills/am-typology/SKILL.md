@@ -170,6 +170,12 @@ Rules for the report:
 - `tests/`: pytest and unittest coverage for both scripts and for
   profile, data, and document agreement.
 
+Before you draw a layout for a type, read the layout first pass
+in `am-design-principles` (`references/layout-first-pass.md`):
+rank the rooms, name what must not change, confirm the zoning
+before dimensions. The profile gives the must-have spaces. The
+first pass gives the order of work.
+
 ## Change rules for this skill
 
 - Edit `data/typologies.json` and the matching profile together. A
