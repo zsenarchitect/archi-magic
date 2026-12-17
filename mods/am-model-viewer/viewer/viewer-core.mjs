@@ -2846,3 +2846,850 @@ export function followPixelRatio(devicePixelRatio, scale, gpuMs) {
   const dpr = devicePixelRatio || 1;
   return Math.min(ADAPT.maxRatio, Math.max(base, Math.min(WALKTHROUGH.supersampleCap, dpr * WALKTHROUGH.supersampleCap)));
 }
+
+// ---- Site traffic (issue #318) ----
+// Rhino curves and points on "...::Car Paths::<kind>" layers drive cars.
+// The exporter writes each one as a path: kind is the layer kind, points are
+// in feet, and a public export names the layer "Car Path - <kind>". The
+// viewer never draws the paths. Each curve is a one-way lane in its drawn
+// direction. A point path is a stop point, a parked car, or the helipad.
+// See references/site-traffic.md for the convention and the checks.
+export const CAR_PATH_KINDS = [
+  'City Road', 'Site Road', 'Parking', 'Drop-off', 'EM Self-drive',
+  'Ambulance', 'Loading', 'Parked', 'Parked Truck', 'Helipad',
+];
+export const CAR_LANE_KINDS = [
+  'City Road', 'Site Road', 'Parking', 'Drop-off', 'EM Self-drive',
+  'Ambulance', 'Loading',
+];
+export const TRAFFIC = {
+  linkToleranceFt: 8,     // a lane end this near a curve links to it
+  maxTurnDeg: 100,        // a link that turns more than this is refused
+  queueCap: 3,            // at most this many cars wait before one stop
+  maxCars: 80,
+  minorWeight: 3,         // through traffic pays this per foot on minor roads
+  speeds: {               // feet per second, by lane kind
+    'City Road': 35, 'Site Road': 20, Parking: 10, 'Drop-off': 12,
+    'EM Self-drive': 14, Ambulance: 16, Loading: 10, link: 12, manoeuvre: 6,
+  },
+  intervals: {            // seconds between spawn tries, by trip kind
+    through: 4, 'drop-off': 40, em: 80, parking: 70,
+    ambulance: 130, delivery: 100, helicopter: 200,
+  },
+  dwells: {               // seconds at the stop, by trip kind
+    'drop-off': 6, em: 20, ambulance: 25, delivery: 30, helicopter: 30,
+  },
+  parkingDwell: [90, 240],
+};
+// Clay colour per trip kind. The page uses these for the box vehicles.
+export const TRIP_COLORS = {
+  through: '#9a9a96', 'drop-off': '#c9a227', em: '#3a7ca5', parking: '#6b8e5a',
+  ambulance: '#f4f4f1', delivery: '#b5651d', helicopter: '#5a5a8e',
+  'parked-truck': '#7a6a53',
+};
+// Real vehicle size in feet [length, width, height]. The CC0 Kenney Car Kit
+// models are not in this repository. A page that supplies them scales each
+// model per axis to this size (the kit is toy-proportioned). Without models
+// the page draws box cars and warns on the console. See site-traffic.md.
+export const VEHICLE_SIZES = {
+  through: [15, 6, 5], 'drop-off': [15, 6, 5], em: [15, 6, 5],
+  parking: [15, 6, 5], ambulance: [20, 8, 9], delivery: [26, 8.5, 11],
+  helicopter: [36, 8, 10], 'parked-truck': [26, 8.5, 11],
+};
+export const KENNEY_HANDOFF = {
+  kit: 'Kenney Car Kit (CC0)', bundled: false,
+  models: { through: 'sedan', 'drop-off': 'sedan', em: 'suv', parking: 'sedan',
+    ambulance: 'ambulance', delivery: 'truck', 'parked-truck': 'truck' },
+  rule: 'Scale each model per axis to VEHICLE_SIZES. Merge per model into one instanced mesh. Box cars are the fallback, with a console warning.',
+};
+// Per-axis scale that takes a supplied model to real size.
+export function vehicleModelScale(modelSize, tripKind) {
+  const want = VEHICLE_SIZES[tripKind] || VEHICLE_SIZES.through;
+  if (!Array.isArray(modelSize) || modelSize.length < 3) return null;
+  return want.map((w, i) => (Number.isFinite(modelSize[i]) && modelSize[i] > 0 ? w / modelSize[i] : 1));
+}
+
+// The kind in a "...::Car Paths::<kind>" layer path, or in a public
+// "Car Path - <kind>" layer name. Returns { kind } for a known kind,
+// { unknown } for a Car Paths layer with a kind that is not on the list,
+// and null when the layer is not a car path layer at all.
+export function parseCarPathLayer(layer) {
+  const text = simText(layer);
+  if (!text) return null;
+  const pub = /^Car Path - (.+)$/.exec(text);
+  if (pub) {
+    const kind = pub[1].trim();
+    return CAR_PATH_KINDS.includes(kind) ? { kind } : { unknown: kind };
+  }
+  const parts = text.split('::').map(p => p.trim()).filter(Boolean);
+  const at = parts.lastIndexOf('Car Paths');
+  if (at < 0) return null;
+  const kind = parts[at + 1];
+  if (!kind) return { unknown: '' };
+  return CAR_PATH_KINDS.includes(kind) ? { kind } : { unknown: kind };
+}
+
+// The car path kind of one exported path, or null. The kind field wins;
+// the layer name is the fallback for hand-written files.
+export function carPathKind(path) {
+  if (!simIsObject(path)) return null;
+  if (CAR_PATH_KINDS.includes(path.kind)) return path.kind;
+  const parsed = parseCarPathLayer(path.layer);
+  return parsed && parsed.kind ? parsed.kind : null;
+}
+
+const tSub = (a, b) => [a[0] - b[0], a[1] - b[1], (a[2] || 0) - (b[2] || 0)];
+const tAdd = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, (a[2] || 0) + (b[2] || 0) * k];
+const tLen = a => Math.hypot(a[0], a[1], a[2] || 0);
+const tUnit = a => { const n = tLen(a) || 1; return [a[0] / n, a[1] / n, (a[2] || 0) / n]; };
+const tDot = (a, b) => a[0] * b[0] + a[1] * b[1] + (a[2] || 0) * (b[2] || 0);
+const tLeft = d => [-d[1], d[0], 0]; // left of a plan direction
+
+function polylineCum(points) {
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + tLen(tSub(points[i], points[i - 1])));
+  return cum;
+}
+function pointAtS(points, cum, s) {
+  const total = cum[cum.length - 1];
+  const at = Math.max(0, Math.min(total, s));
+  let i = 1;
+  while (i < cum.length - 1 && cum[i] < at) i++;
+  const seg = cum[i] - cum[i - 1] || 1;
+  const f = (at - cum[i - 1]) / seg;
+  return {
+    point: tAdd(points[i - 1], tSub(points[i], points[i - 1]), f),
+    dir: tUnit(tSub(points[i], points[i - 1])),
+  };
+}
+function slicePoints(points, cum, fromS, toS) {
+  const out = [pointAtS(points, cum, fromS).point];
+  for (let i = 0; i < points.length; i++) {
+    if (cum[i] > fromS + 1e-9 && cum[i] < toS - 1e-9) out.push(points[i].slice());
+  }
+  out.push(pointAtS(points, cum, toS).point);
+  return out;
+}
+// Project a point onto a lane polyline. The stop point lands on the segment,
+// not on the nearest vertex.
+export function projectOnLane(lane, point) {
+  let best = null;
+  for (let i = 1; i < lane.points.length; i++) {
+    const a = lane.points[i - 1], b = lane.points[i];
+    const ab = tSub(b, a);
+    const len2 = tDot(ab, ab) || 1;
+    const f = Math.max(0, Math.min(1, tDot(tSub(point, a), ab) / len2));
+    const proj = tAdd(a, ab, f);
+    const dist = tLen(tSub(point, proj));
+    if (!best || dist < best.dist) {
+      best = { s: lane.cum[i - 1] + Math.sqrt(len2) * f, point: proj, dist, dir: tUnit(ab) };
+    }
+  }
+  return best;
+}
+// A smooth cubic turn from one lane end onto the next curve.
+export function cubicLinkPoints(p0, dir0, p1, dir1, samples = 8) {
+  const dist = tLen(tSub(p1, p0));
+  if (dist < 0.5) return [p0.slice(), p1.slice()]; // snapped curves: no loop
+  const reach = dist * 0.75;
+  const c0 = tAdd(p0, dir0, reach), c1 = tAdd(p1, dir1, -reach);
+  const out = [];
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples, u = 1 - t;
+    out.push([0, 1, 2].map(k =>
+      u * u * u * p0[k] + 3 * u * u * t * c0[k] + 3 * u * t * t * c1[k] + t * t * t * p1[k]));
+  }
+  return out;
+}
+function turnDeg(dirA, dirB) {
+  const cos = Math.max(-1, Math.min(1, tDot(tUnit(dirA), tUnit(dirB))));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+// Fillet drawn corners so a car turns in an arc, not on a point. Endpoints
+// and the start and end directions stay as drawn.
+function filletLanePoints(points, radius = 14) {
+  if (points.length < 3) return points;
+  const out = [points[0].slice()];
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1], at = points[i], next = points[i + 1];
+    const inDir = tUnit(tSub(at, prev)), outDir = tUnit(tSub(next, at));
+    if (tDot(inDir, outDir) > 0.999) { out.push(at.slice()); continue; }
+    const trim = Math.min(radius, tLen(tSub(at, prev)) / 3, tLen(tSub(next, at)) / 3);
+    const a = tAdd(at, inDir, -trim), b = tAdd(at, outDir, trim);
+    out.push(a);
+    for (let k = 1; k < 6; k++) {
+      const f = k / 6, u = 1 - f;
+      out.push([0, 1, 2].map(axis =>
+        u * u * a[axis] + 2 * u * f * at[axis] + f * f * b[axis]));
+    }
+    out.push(b);
+  }
+  out.push(points[points.length - 1].slice());
+  return out;
+}
+
+// Build the lane network from exported paths. Lanes are the drivable kinds
+// with 2 or more points. A link joins a lane end to a curve within the
+// tolerance; a link that turns more than the limit is refused, with the
+// turn measured on the lanes. Entries have nothing feeding them. Exits
+// lead nowhere. Cars appear and leave only at those edges.
+export function buildTrafficNetwork(paths, opts) {
+  const o = simIsObject(opts) ? opts : {};
+  const tol = Number.isFinite(o.linkToleranceFt) ? o.linkToleranceFt : TRAFFIC.linkToleranceFt;
+  const maxTurn = Number.isFinite(o.maxTurnDeg) ? o.maxTurnDeg : TRAFFIC.maxTurnDeg;
+  const lanes = [], stops = [], stalls = [], helipads = [], parkedTrucks = [];
+  for (const path of normalizePaths(paths).paths) {
+    const kind = carPathKind(path);
+    if (!kind) continue;
+    if (CAR_LANE_KINDS.includes(kind) && path.points.length >= 2) {
+      const points = filletLanePoints(path.points);
+      const cum = polylineCum(points);
+      if (cum[cum.length - 1] < 1) continue;
+      lanes.push({
+        id: path.id !== undefined ? String(path.id) : 'lane-' + lanes.length,
+        index: lanes.length, kind, points, cum,
+        length: cum[cum.length - 1],
+        start: points[0], end: points[points.length - 1],
+        startDir: pointAtS(points, cum, 0).dir,
+        endDir: pointAtS(points, cum, cum[cum.length - 1]).dir,
+      });
+    } else if (kind === 'Helipad') {
+      helipads.push({ point: path.points[0] });
+    } else if (kind === 'Parked' || kind === 'Parked Truck') {
+      const heading = Number.isFinite(path.heading) ? path.heading
+        : path.points.length >= 2
+          ? (Math.atan2(path.points[1][1] - path.points[0][1], path.points[1][0] - path.points[0][0]) * 180) / Math.PI
+          : null;
+      const rec = { id: path.id !== undefined ? String(path.id) : kind + '-' + stalls.length,
+        kind, point: path.points[0], heading, stall: path.stall || null };
+      if (kind === 'Parked') stalls.push(rec); else parkedTrucks.push(rec);
+    } else if (path.points.length === 1) {
+      stops.push({ id: path.id !== undefined ? String(path.id) : 'stop-' + stops.length,
+        kind, point: path.points[0] });
+    }
+  }
+  const links = [], refused = [], linkKeys = new Set();
+  const addLink = (from, fromS, fromPoint, fromDir, to, atS, toPoint, toDir) => {
+    const turn = turnDeg(fromDir, toDir); // measured on the lanes
+    if (turn > maxTurn) { refused.push({ from: from.id, to: to.id, turnDeg: turn }); return; }
+    const key = [from.id, Math.round(fromS), to.id, Math.round(atS)].join('|');
+    if (linkKeys.has(key)) return;
+    linkKeys.add(key);
+    const points = cubicLinkPoints(fromPoint, fromDir, toPoint, toDir);
+    links.push({ from: from.id, fromS, to: to.id, atS, point: toPoint,
+      points, length: polylineCum(points).pop(), turnDeg: turn });
+  };
+  for (const lane of lanes) {
+    for (const other of lanes) {
+      if (other === lane) continue;
+      // A lane that ends on another curve links onto it.
+      const endProj = projectOnLane(other, lane.end);
+      if (endProj.dist <= tol && endProj.s < other.length - 0.5) {
+        addLink(lane, lane.length, lane.end, lane.endDir,
+          other, endProj.s, endProj.point, endProj.dir);
+      }
+      // A lane that starts on another curve is fed by that curve.
+      const startProj = projectOnLane(other, lane.start);
+      if (startProj.dist <= tol && startProj.s < other.length - 0.5) {
+        addLink(other, startProj.s, startProj.point, startProj.dir,
+          lane, 0, lane.start, lane.startDir);
+      }
+    }
+  }
+  // An entry has nothing feeding its start. An exit leads nowhere at its end.
+  const entries = lanes.filter(l =>
+    !links.some(link => link.to === l.id && link.atS < 1)).map(l => l.id);
+  const exits = lanes.filter(l =>
+    !links.some(link => link.from === l.id && link.fromS > l.length - 1)).map(l => l.id);
+  // A stop point projects onto the nearest lane of its own kind. The
+  // fallback is the nearest lane of any kind.
+  for (const stop of stops) {
+    let best = null;
+    for (const lane of lanes) {
+      const proj = projectOnLane(lane, stop.point);
+      const score = proj.dist + (lane.kind === stop.kind ? 0 : 10000);
+      if (!best || score < best.score) best = { score, lane, proj };
+    }
+    if (best) {
+      stop.laneId = best.lane.id; stop.s = best.proj.s;
+      stop.projPoint = best.proj.point; stop.dir = best.proj.dir;
+    }
+  }
+  for (const stall of stalls) {
+    let best = null;
+    for (const lane of lanes) {
+      if (lane.kind !== 'Parking') continue;
+      const proj = projectOnLane(lane, stall.point);
+      if (!best || proj.dist < best.proj.dist) best = { lane, proj };
+    }
+    if (best) {
+      stall.laneId = best.lane.id; stall.s = best.proj.s;
+      stall.projPoint = best.proj.point; stall.aisleDir = best.proj.dir;
+      if (stall.heading === null) {
+        const side = Math.sign(tDot(tSub(stall.point, best.proj.point), tLeft(best.proj.dir))) || 1;
+        const nose = tAdd([0, 0, 0], tLeft(best.proj.dir), -side);
+        stall.heading = (Math.atan2(nose[1], nose[0]) * 180) / Math.PI;
+      }
+    }
+  }
+  return { lanes, links, refused, entries, exits, stops, stalls, helipads, parkedTrucks,
+    laneById: Object.fromEntries(lanes.map(l => [l.id, l])) };
+}
+
+function laneWeight(kind, tripKind, minorWeight) {
+  if (kind === 'City Road') return 1;
+  if (kind === 'Site Road') return minorWeight;
+  const own = { 'drop-off': 'Drop-off', em: 'EM Self-drive', ambulance: 'Ambulance',
+    delivery: 'Loading', parking: 'Parking' }[tripKind];
+  return kind === own ? 1.2 : 8; // other special lanes are not shortcuts
+}
+// Shortest route over the network. from and to are { laneId, s }; to can
+// also be { exit: true } for the nearest network exit. Minor roads carry
+// a weight, so through traffic prefers the main road.
+export function findTrafficRoute(network, from, to, opts) {
+  const o = simIsObject(opts) ? opts : {};
+  const minorWeight = Number.isFinite(o.minorWeight) ? o.minorWeight : TRAFFIC.minorWeight;
+  const splits = new Map();
+  const addSplit = (laneId, s) => {
+    if (!splits.has(laneId)) splits.set(laneId, new Set());
+    splits.get(laneId).add(Math.round(s * 100) / 100);
+  };
+  for (const lane of network.lanes) { addSplit(lane.id, 0); addSplit(lane.id, lane.length); }
+  for (const link of network.links) { addSplit(link.to, link.atS); addSplit(link.from, link.fromS); }
+  addSplit(from.laneId, from.s);
+  if (to.laneId) addSplit(to.laneId, to.s);
+  const key = (laneId, s) => laneId + '@' + (Math.round(s * 100) / 100);
+  const edges = new Map();
+  const addEdge = (a, b, cost, seg) => {
+    if (!edges.has(a)) edges.set(a, []);
+    edges.get(a).push({ to: b, cost, seg });
+  };
+  for (const lane of network.lanes) {
+    const ss = [...splits.get(lane.id)].sort((a, b) => a - b);
+    for (let i = 1; i < ss.length; i++) {
+      const len = ss[i] - ss[i - 1];
+      if (len < 1e-6) continue;
+      addEdge(key(lane.id, ss[i - 1]), key(lane.id, ss[i]),
+        len * laneWeight(lane.kind, o.tripKind, minorWeight),
+        { type: 'lane', laneId: lane.id, kind: lane.kind, fromS: ss[i - 1], toS: ss[i],
+          points: slicePoints(lane.points, lane.cum, ss[i - 1], ss[i]), length: len });
+    }
+  }
+  for (const link of network.links) {
+    addEdge(key(link.from, link.fromS), key(link.to, link.atS),
+      Math.max(link.length, 1) * 1.2,
+      { type: 'link', laneId: link.from, kind: 'link', fromS: link.fromS,
+        toS: link.atS, points: link.points, length: Math.max(link.length, 0.01) });
+  }
+  const start = key(from.laneId, from.s);
+  const goals = new Set(to.exit
+    ? network.exits.map(id => key(id, network.laneById[id].length))
+    : [key(to.laneId, to.s)]);
+  if (goals.has(start)) return { segments: [], length: 0, cost: 0 };
+  const dist = new Map([[start, 0]]), prev = new Map(), done = new Set();
+  for (;;) {
+    let node = null, best = Infinity;
+    for (const [n, d] of dist) if (!done.has(n) && d < best) { best = d; node = n; }
+    if (node === null) return null;
+    if (goals.has(node)) {
+      const segments = [];
+      for (let n = node; prev.has(n); n = prev.get(n).from) segments.unshift(prev.get(n).seg);
+      return { segments, length: segments.reduce((a, s) => a + s.length, 0), cost: best,
+        endLaneId: node.slice(0, node.lastIndexOf('@')) };
+    }
+    done.add(node);
+    for (const edge of edges.get(node) || []) {
+      const d = best + edge.cost;
+      if (d < (dist.get(edge.to) ?? Infinity)) {
+        dist.set(edge.to, d);
+        prev.set(edge.to, { from: node, seg: edge.seg });
+      }
+    }
+  }
+}
+
+// ---- Stall rows from site geometry (issue #318, point 6) ----
+// Least squares spine through trace points (total least squares in plan).
+export function leastSquaresSpine(points) {
+  const n = points.length;
+  const cx = points.reduce((a, p) => a + p[0], 0) / n;
+  const cy = points.reduce((a, p) => a + p[1], 0) / n;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const p of points) {
+    const dx = p[0] - cx, dy = p[1] - cy;
+    sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+  }
+  const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  let dir = [Math.cos(theta), Math.sin(theta), 0];
+  const along = tDot(tSub(points[n - 1], points[0]), dir);
+  if (along < 0) dir = tAdd([0, 0, 0], dir, -1);
+  return { center: [cx, cy, points[0][2] || 0], dir };
+}
+function pointInPolygon(point, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i], b = polygon[j];
+    if ((a[1] > point[1]) !== (b[1] > point[1]) &&
+        point[0] < ((b[0] - a[0]) * (point[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+function segmentsCross(a, b, c, d) {
+  const r = tSub(b, a), s = tSub(d, c);
+  const den = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(den) < 1e-12) return false;
+  const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den;
+  const u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+  return t > 0 && t < 1 && u > 0 && u < 1;
+}
+// Trace stall rows along walks and islands. Each trace is { points, width,
+// side }: the walk centre line, its measured width, and the side the stalls
+// sit on (1 is left of the drawn direction, -1 is right). The spine is the
+// least squares line through the trace points, offset by half the walk
+// width plus half a car. Only stalls fully on pavement and off sidewalks
+// stay. Pavement and sidewalks are plan polygons; either can be empty.
+export function generateStallRows(input) {
+  const o = simIsObject(input) ? input : {};
+  const traces = o.traces || o.walks || o.islands || [];
+  const pavement = o.pavement || [], sidewalks = o.sidewalks || [];
+  const stallWidth = o.stallWidth || 9, stallDepth = o.stallDepth || 18;
+  const carWidth = o.carWidth || 6, parallel = o.orientation === 'parallel';
+  const stalls = [];
+  for (const trace of traces) {
+    if (!trace.points || trace.points.length < 2) continue;
+    const spine = leastSquaresSpine(trace.points);
+    const side = trace.side === -1 ? -1 : 1;
+    const normal = tAdd([0, 0, 0], tLeft(spine.dir), side);
+    const offset = (trace.width || 6) / 2 + (parallel ? carWidth : stallDepth) / 2;
+    const along = trace.points.map(p => tDot(tSub(p, spine.center), spine.dir));
+    const lo = Math.min(...along), hi = Math.max(...along);
+    const step = parallel ? stallDepth + 4 : stallWidth;
+    for (let s = lo + step / 2; s + step / 2 <= hi + 1e-9; s += step) {
+      const center = tAdd(tAdd(spine.center, spine.dir, s), normal, offset);
+      const halfAlong = (parallel ? stallDepth : stallWidth) / 2;
+      const halfAcross = (parallel ? carWidth + 2 : stallDepth) / 2;
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) =>
+        tAdd(tAdd(center, spine.dir, a * halfAlong), normal, b * halfAcross));
+      if (pavement.length &&
+          !corners.every(c => pavement.some(poly => pointInPolygon(c, poly)))) continue;
+      const onSidewalk = sidewalks.some(poly =>
+        corners.some(c => pointInPolygon(c, poly)) || pointInPolygon(center, poly) ||
+        corners.some((c, i) => poly.some((p, j) =>
+          segmentsCross(c, corners[(i + 1) % 4], p, poly[(j + 1) % poly.length]))));
+      if (onSidewalk) continue;
+      const nose = parallel ? spine.dir : tAdd([0, 0, 0], normal, -1);
+      stalls.push({ center, corners, heading: (Math.atan2(nose[1], nose[0]) * 180) / Math.PI });
+    }
+  }
+  return stalls;
+}
+// Companion output in exporter shape. The designer Imports the companion
+// file once; Rhino merges layers by full path. Nothing rewrites their file.
+export function stallCompanionPaths(stalls, layerPath) {
+  return (stalls || []).map((stall, i) => ({
+    id: 'stall-' + i, kind: 'Parked',
+    layer: layerPath || 'Car Path - Parked',
+    points: [stall.center], heading: stall.heading, stall: stall.corners,
+  }));
+}
+
+// ---- The traffic simulation ----
+// One leg is one polyline a car drives, forward or in reverse, with an
+// optional dwell at its end. Manoeuvres are short scripted legs.
+function arcPoints(p0, dir0, p1, dir1, samples = 10) {
+  return cubicLinkPoints(p0, dir0, p1, dir1, samples);
+}
+export function trafficConfig(data, overrides) {
+  const fromFile = simIsObject(data) && simIsObject(data.simulation) &&
+    simIsObject(data.simulation.traffic) ? data.simulation.traffic : {};
+  const cfg = Object.assign({}, fromFile, simIsObject(overrides) ? overrides : {});
+  const num = (v, d) => (Number.isFinite(v) && v > 0 ? v : d);
+  return {
+    enabled: cfg.enabled !== false,
+    maxCars: Math.floor(num(cfg.maxCars, TRAFFIC.maxCars)),
+    queueCap: Math.floor(num(cfg.queueCap, TRAFFIC.queueCap)),
+    linkToleranceFt: num(cfg.linkToleranceFt, TRAFFIC.linkToleranceFt),
+    maxTurnDeg: num(cfg.maxTurnDeg, TRAFFIC.maxTurnDeg),
+    minorWeight: num(cfg.minorWeight, TRAFFIC.minorWeight),
+    intervals: Object.assign({}, TRAFFIC.intervals, simIsObject(cfg.intervals) ? cfg.intervals : {}),
+    dwells: Object.assign({}, TRAFFIC.dwells, simIsObject(cfg.dwells) ? cfg.dwells : {}),
+    speeds: Object.assign({}, TRAFFIC.speeds, simIsObject(cfg.speeds) ? cfg.speeds : {}),
+    parkingDwell: Array.isArray(cfg.parkingDwell) ? cfg.parkingDwell : TRAFFIC.parkingDwell,
+    models: simIsObject(cfg.models) ? cfg.models : null,
+  };
+}
+
+export function createTrafficSim(opts) {
+  const o = simIsObject(opts) ? opts : {};
+  const data = simIsObject(o.data) ? o.data : null;
+  const cfg = trafficConfig(data, o.config);
+  const paths = o.paths || (data ? normalizePaths(data).paths : []);
+  const network = buildTrafficNetwork(paths, cfg);
+  const seed = o.seed === undefined ? 1 : o.seed;
+  let rng = o.rng || createSeededRng(seed);
+  let stats = createSimStats({ seed });
+  const sim = {
+    network, config: cfg, stats, time: 0, cars: [], heli: null,
+    enabled: cfg.enabled && network.lanes.length > 0,
+    nextSpawn: {}, nextId: 1, occupiedStalls: new Set(),
+    badExits: 0, exits: 0, maxStuck: 0, maxQueue: 0, badHeadingSteps: 0, badHeadingSamples: [],
+    carSeconds: { main: 0, minor: 0, other: 0 },
+  };
+  const speedOf = kind => cfg.speeds[kind] || cfg.speeds['Site Road'];
+  const legOf = (seg, extra) => Object.assign({
+    points: seg.points, cum: polylineCum(seg.points), length: seg.length,
+    kind: seg.kind, laneId: seg.type === 'lane' ? seg.laneId : null,
+    laneFromS: seg.type === 'lane' ? seg.fromS : null,
+    speed: speedOf(seg.kind), reverse: false, dwellAfter: 0, flashing: false,
+  }, extra || {});
+  const routeLegs = (route, extra) => route.segments.map(seg => legOf(seg, extra));
+  const manoeuvreLeg = (points, extra) => Object.assign({
+    points, cum: polylineCum(points), length: polylineCum(points).pop(),
+    kind: 'manoeuvre', laneId: null, laneFromS: null,
+    speed: speedOf('manoeuvre'), reverse: false, dwellAfter: 0, flashing: false,
+  }, extra || {});
+
+  function entryRouteTo(to, tripKind) {
+    const entries = network.entries.slice();
+    for (let i = entries.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [entries[i], entries[j]] = [entries[j], entries[i]];
+    }
+    for (const entryId of entries) {
+      const route = findTrafficRoute(network, { laneId: entryId, s: 0 }, to,
+        { tripKind, minorWeight: cfg.minorWeight });
+      if (route && route.length > 1) return route;
+    }
+    return null;
+  }
+  function exitRouteFrom(from, tripKind) {
+    return findTrafficRoute(network, from, { exit: true },
+      { tripKind, minorWeight: cfg.minorWeight });
+  }
+  function spawn(tripKind, legs, extra) {
+    if (!legs.length || sim.cars.length >= cfg.maxCars) return null;
+    // A car appears only at a network edge, and only into a clear gap.
+    const first = legs[0];
+    if (first.laneId && network.entries.includes(first.laneId) && first.laneFromS === 0) {
+      const blocked = sim.cars.some(c => c.laneId === first.laneId && c.laneS < 32);
+      if (blocked) return null;
+    }
+    const car = Object.assign({
+      id: sim.nextId++, trip: tripKind, legs, legIndex: 0, s: 0, speed: 0,
+      state: 'driving', dwellT: 0, flashing: false, stopId: null, stallId: null,
+      pos: legs[0].points[0].slice(), heading: [1, 0, 0], laneId: null, laneS: 0,
+      laneKind: null, stuckT: 0, dwellDone: false,
+    }, extra || {});
+    placeCar(car);
+    sim.cars.push(car);
+    recordSimEvent(stats, { kind: 'spawn', group: tripKind });
+    return car;
+  }
+  function placeCar(car) {
+    const leg = car.legs[car.legIndex];
+    if (!leg) return;
+    const at = pointAtS(leg.points, leg.cum, car.s);
+    car.pos = at.point;
+    if (leg.length > 0.01) {
+      // Heading reads the chord a car length ahead and behind, so a sharp
+      // drawn corner turns the car instead of snapping it sideways.
+      const ahead = pointAtS(leg.points, leg.cum, car.s + 3).point;
+      const behind = pointAtS(leg.points, leg.cum, car.s - 3).point;
+      const chord = tSub(ahead, behind);
+      const dir = tLen(chord) > 0.01 ? tUnit(chord) : at.dir;
+      car.heading = leg.reverse ? tAdd([0, 0, 0], dir, -1) : dir;
+    }
+    car.laneId = leg.laneId;
+    car.laneS = leg.laneId ? leg.laneFromS + car.s : 0;
+    car.laneKind = leg.kind;
+    car.flashing = car.state === 'dwell' && leg.flashing;
+  }
+  function assignedTo(stopId) {
+    return sim.cars.filter(c => c.stopId === stopId && !c.dwellDone).length;
+  }
+  function trySpawn(tripKind) {
+    if (tripKind === 'through') {
+      const route = entryRouteTo({ exit: true }, tripKind);
+      if (route && route.length > 60) return spawn(tripKind, routeLegs(route));
+      return null;
+    }
+    if (tripKind === 'parking') {
+      const free = network.stalls.filter(s => s.laneId && !sim.occupiedStalls.has(s.id));
+      if (!free.length) return null;
+      const stall = rng.pick(free);
+      const aisle = { laneId: stall.laneId, s: stall.s };
+      const inRoute = entryRouteTo(aisle, tripKind);
+      const outRoute = exitRouteFrom(aisle, tripKind);
+      if (!inRoute || !outRoute) return null;
+      const nose = [Math.cos((stall.heading * Math.PI) / 180),
+        Math.sin((stall.heading * Math.PI) / 180), 0];
+      const pullIn = manoeuvreLeg(arcPoints(stall.projPoint, stall.aisleDir, stall.point, nose));
+      pullIn.dwellAfter = rng.range(cfg.parkingDwell[0], cfg.parkingDwell[1]);
+      pullIn.parked = true;
+      const backOut = manoeuvreLeg(
+        arcPoints(stall.point, tAdd([0, 0, 0], nose, -1), stall.projPoint, stall.aisleDir),
+        { reverse: true });
+      const car = spawn(tripKind,
+        [...routeLegs(inRoute), pullIn, backOut, ...routeLegs(outRoute)],
+        { stallId: stall.id });
+      if (car) sim.occupiedStalls.add(stall.id);
+      return car;
+    }
+    const stopKind = { 'drop-off': 'Drop-off', em: 'EM Self-drive',
+      ambulance: 'Ambulance', delivery: 'Loading' }[tripKind];
+    const stops = network.stops.filter(s => s.kind === stopKind && s.laneId &&
+      assignedTo(s.id) < cfg.queueCap); // the queue cap gates the spawn
+    if (!stops.length) return null;
+    const stop = rng.pick(stops);
+    const at = { laneId: stop.laneId, s: stop.s };
+    const inRoute = entryRouteTo(at, tripKind);
+    if (!inRoute) return null;
+    const lane = network.laneById[stop.laneId];
+    // Resume ahead of the stop, but before the next drawn corner.
+    const nextVertex = lane.cum.find(c => c > stop.s + 8);
+    const resumeS = Math.min(lane.length, stop.s + 25,
+      nextVertex === undefined ? lane.length : Math.max(stop.s + 8, nextVertex - 2));
+    const outRoute = exitRouteFrom({ laneId: stop.laneId, s: resumeS }, tripKind);
+    const plainOut = exitRouteFrom(at, tripKind);
+    if (!plainOut) return null;
+    const legs = routeLegs(inRoute);
+    const last = legs[legs.length - 1];
+    if (tripKind === 'ambulance') {
+      // Drive in, back into the bay, wait with flashing lights, drive out
+      // onto the exit curve.
+      const side = tLeft(stop.dir);
+      const bay = tAdd(tAdd(stop.projPoint, side, 14), stop.dir, -6);
+      const backIn = manoeuvreLeg(
+        arcPoints(stop.projPoint, tAdd([0, 0, 0], stop.dir, -1), bay,
+          tAdd([0, 0, 0], stop.dir, -1)), { reverse: true });
+      backIn.dwellAfter = cfg.dwells.ambulance;
+      backIn.flashing = true;
+      const driveOut = manoeuvreLeg(arcPoints(bay, stop.dir,
+        pointAtS(lane.points, lane.cum, resumeS).point, stop.dir));
+      legs.push(backIn, driveOut, ...routeLegs(outRoute || plainOut));
+    } else if (tripKind === 'delivery') {
+      // Unload at the dock, back out in a swing, leave.
+      last.dwellAfter = cfg.dwells.delivery;
+      const side = tLeft(stop.dir);
+      const swing = tAdd(tAdd(stop.projPoint, side, 16), stop.dir, -22);
+      const backOut = manoeuvreLeg(
+        arcPoints(stop.projPoint, tAdd([0, 0, 0], stop.dir, -1), swing,
+          tAdd([0, 0, 0], stop.dir, -1)), { reverse: true });
+      const driveOut = manoeuvreLeg(arcPoints(swing, stop.dir,
+        pointAtS(lane.points, lane.cum, resumeS).point, stop.dir));
+      legs.push(backOut, driveOut, ...routeLegs(outRoute || plainOut));
+    } else {
+      last.dwellAfter = cfg.dwells[tripKind] || 10;
+      legs.push(...routeLegs(plainOut));
+    }
+    return spawn(tripKind, legs, { stopId: stop.id });
+  }
+  function spawnParked() {
+    // Some stalls start full. Those cars back out into the aisle and leave.
+    network.stalls.forEach((stall, i) => {
+      if (!stall.laneId || i % 2 === 1) return;
+      const outRoute = exitRouteFrom({ laneId: stall.laneId, s: stall.s }, 'parking');
+      if (!outRoute) return;
+      const nose = [Math.cos((stall.heading * Math.PI) / 180),
+        Math.sin((stall.heading * Math.PI) / 180), 0];
+      const wait = manoeuvreLeg([stall.point, stall.point]);
+      wait.dwellAfter = 45 + i * 40;
+      wait.parked = true;
+      const backOut = manoeuvreLeg(
+        arcPoints(stall.point, tAdd([0, 0, 0], nose, -1), stall.projPoint, stall.aisleDir),
+        { reverse: true });
+      const car = spawn('parking', [wait, backOut, ...routeLegs(outRoute)],
+        { stallId: stall.id, parkedStart: true, heading: nose });
+      if (car) {
+        car.state = 'dwell';
+        car.dwellT = wait.dwellAfter;
+        car.dwellDone = false;
+        sim.occupiedStalls.add(stall.id);
+      }
+    });
+  }
+  function reset() {
+    if (!o.rng) rng = createSeededRng(seed);
+    stats = createSimStats({ seed });
+    sim.stats = stats;
+    sim.time = 0; sim.cars = []; sim.heli = null; sim.nextId = 1;
+    sim.occupiedStalls = new Set();
+    sim.badExits = 0; sim.exits = 0; sim.maxStuck = 0; sim.maxQueue = 0;
+    sim.badHeadingSteps = 0; sim.badHeadingSamples = [];
+    sim.carSeconds = { main: 0, minor: 0, other: 0 };
+    sim.nextSpawn = { through: 0, 'drop-off': 12, em: 30, parking: 20,
+      ambulance: 40, delivery: 55, helicopter: 15 };
+    spawnParked();
+  }
+  sim.reset = reset;
+
+  function stepCar(car, dt) {
+    const leg = car.legs[car.legIndex];
+    if (!leg) { car.state = 'done'; return; }
+    if (car.state === 'dwell') {
+      car.speed = 0;
+      car.dwellT -= dt;
+      placeCar(car);
+      if (car.dwellT <= 0) {
+        car.dwellDone = true;
+        car.legIndex++;
+        car.s = 0;
+        car.state = car.legIndex < car.legs.length ? 'driving' : 'done';
+        if (car.state === 'driving') placeCar(car);
+      }
+      return;
+    }
+    // Car following is per lane. Merges do not yield.
+    let target = leg.speed;
+    if (leg.laneId) {
+      let gap = Infinity;
+      for (const other of sim.cars) {
+        if (other === car || other.laneId !== leg.laneId) continue;
+        const d = other.laneS - car.laneS;
+        if (d > 0 && d < gap) gap = d;
+      }
+      if (gap < 42) target = Math.min(target, Math.max(0, (gap - 20) * 0.9));
+    }
+    const accel = target > car.speed ? 9 : 22;
+    car.speed += Math.max(-accel * dt, Math.min(accel * dt, target - car.speed));
+    if (car.speed < 0.05 && target < 0.05) car.speed = 0;
+    const before = car.pos.slice();
+    car.s += car.speed * dt;
+    if (car.s >= leg.length) {
+      car.s = leg.length;
+      placeCar(car);
+      if (leg.dwellAfter > 0) {
+        car.state = 'dwell';
+        car.dwellT = leg.dwellAfter;
+        car.speed = 0;
+        recordSimEvent(stats, { kind: 'dwell', group: car.trip, wait: leg.dwellAfter });
+      } else {
+        car.legIndex++;
+        car.s = 0;
+        if (car.legIndex >= car.legs.length) car.state = 'done';
+        else placeCar(car);
+      }
+    } else {
+      placeCar(car);
+    }
+    const moved = tSub(car.pos, before);
+    if (tLen(moved) > 0.01) {
+      const dot = Math.abs(tDot(tUnit(moved), car.heading));
+      if (dot < 0.7) {
+        sim.badHeadingSteps++;
+        if (sim.badHeadingSamples.length < 10) {
+          sim.badHeadingSamples.push({ trip: car.trip, kind: leg.kind,
+            reverse: leg.reverse, dot: Math.round(dot * 100) / 100,
+            pos: car.pos.map(v => Math.round(v)) });
+        }
+      }
+    }
+    if (car.speed < 0.5 && car.state === 'driving') {
+      car.stuckT += dt;
+      if (car.stuckT > sim.maxStuck) sim.maxStuck = car.stuckT;
+    } else {
+      car.stuckT = 0;
+    }
+    const group = leg.kind === 'City Road' ? 'main'
+      : leg.kind === 'Site Road' ? 'minor' : 'other';
+    sim.carSeconds[group] += dt;
+  }
+  function stepHeli(dt) {
+    const pad = network.helipads[0];
+    if (!pad) return;
+    if (!sim.heli) {
+      if (sim.time < sim.nextSpawn.helicopter) return;
+      sim.heli = { trip: 'helicopter', phase: 'in', t: 0,
+        from: tAdd(pad.point, [-320, -220, 190]), pad: pad.point,
+        pos: tAdd(pad.point, [-320, -220, 190]), heading: [1, 0, 0], flashing: false };
+      recordSimEvent(stats, { kind: 'spawn', group: 'helicopter' });
+    }
+    const heli = sim.heli;
+    heli.t += dt;
+    const fly = 22;
+    if (heli.phase === 'in' || heli.phase === 'out') {
+      const f = Math.min(1, heli.t / fly);
+      const ease = f * f * (3 - 2 * f);
+      const a = heli.phase === 'in' ? heli.from : heli.pad;
+      const b = heli.phase === 'in' ? heli.pad : heli.from;
+      heli.pos = tAdd(a, tSub(b, a), ease);
+      heli.pos[2] = a[2] + (b[2] - a[2]) * ease + Math.sin(f * Math.PI) * 25;
+      if (f >= 1) {
+        heli.t = 0;
+        heli.phase = heli.phase === 'in' ? 'wait' : 'gone';
+        if (heli.phase === 'gone') {
+          sim.heli = null;
+          sim.nextSpawn.helicopter = sim.time + cfg.intervals.helicopter;
+          recordSimEvent(stats, { kind: 'exit', group: 'helicopter' });
+        }
+      }
+    } else if (heli.phase === 'wait') {
+      heli.pos = heli.pad.slice();
+      if (heli.t >= cfg.dwells.helicopter) { heli.phase = 'out'; heli.t = 0; }
+    }
+  }
+  sim.step = dt => {
+    if (!sim.enabled || !Number.isFinite(dt) || dt <= 0) return;
+    sim.time += dt;
+    for (const tripKind of Object.keys(cfg.intervals)) {
+      if (tripKind === 'helicopter') continue;
+      if (sim.time >= (sim.nextSpawn[tripKind] ?? 0)) {
+        const car = trySpawn(tripKind);
+        sim.nextSpawn[tripKind] = sim.time +
+          (car ? cfg.intervals[tripKind] * rng.range(0.75, 1.25) : 3);
+      }
+    }
+    stepHeli(dt);
+    for (const car of sim.cars.slice()) stepCar(car, dt);
+    for (const stop of network.stops) {
+      const queued = sim.cars.filter(c => c.stopId === stop.id && !c.dwellDone &&
+        c.state === 'driving' && c.speed < 1).length;
+      if (queued > sim.maxQueue) sim.maxQueue = queued;
+    }
+    sim.cars = sim.cars.filter(car => {
+      if (car.state !== 'done') return true;
+      const lastLeg = car.legs[car.legs.length - 1];
+      const atExit = lastLeg.laneId && network.exits.includes(lastLeg.laneId);
+      const atAisle = lastLeg.kind === 'Parking';
+      if (atExit || atAisle) sim.exits++; else sim.badExits++;
+      if (car.stallId) sim.occupiedStalls.delete(car.stallId);
+      recordSimEvent(stats, { kind: 'exit', group: car.trip });
+      return false;
+    });
+  };
+  // The five headless checks, each with a number, in am-sim-stats/1 shape.
+  sim.checks = () => {
+    addSimCheck(stats, { id: 'exits-only', label: 'Cars leave only at network exits or lot aisles',
+      pass: sim.badExits === 0, value: sim.badExits, limit: 0, unit: 'cars' });
+    addSimCheck(stats, { id: 'no-stuck', label: 'No car stuck for more than 30 s',
+      pass: sim.maxStuck <= 30, value: Math.round(sim.maxStuck * 10) / 10, limit: 30, unit: 's' });
+    addSimCheck(stats, { id: 'queue-bounded', label: 'Stop queues stay bounded',
+      pass: sim.maxQueue <= cfg.queueCap, value: sim.maxQueue, limit: cfg.queueCap, unit: 'cars' });
+    addSimCheck(stats, { id: 'main-road', label: 'Main road carries more car-seconds than minor roads',
+      pass: sim.carSeconds.main > sim.carSeconds.minor,
+      value: Math.round(sim.carSeconds.main), limit: Math.round(sim.carSeconds.minor),
+      unit: 'car-s' });
+    addSimCheck(stats, { id: 'heading', label: 'Heading faces or backs along movement',
+      pass: sim.badHeadingSteps === 0, value: sim.badHeadingSteps, limit: 0, unit: 'steps' });
+    return stats.checks.map(c => Object.assign({}, c));
+  };
+  sim.get = () => ({
+    enabled: sim.enabled, time: sim.time,
+    lanes: network.lanes.length, links: network.links.length,
+    entries: network.entries, exits: network.exits,
+    cars: sim.cars.map(car => ({
+      id: car.id, trip: car.trip, pos: car.pos.slice(),
+      headingDeg: (Math.atan2(car.heading[1], car.heading[0]) * 180) / Math.PI,
+      speed: car.speed, state: car.state, flashing: car.flashing,
+      laneKind: car.laneKind,
+    })),
+    helicopter: sim.heli ? { pos: sim.heli.pos.slice(), phase: sim.heli.phase } : null,
+    parkedTrucks: network.parkedTrucks.map(t => ({ pos: t.point.slice(), heading: t.heading })),
+    carSeconds: Object.assign({}, sim.carSeconds),
+    checks: sim.checks(),
+    stats: simStatsSnapshot(stats, { time: sim.time, steps: null }),
+  });
+  reset();
+  return sim;
+}
