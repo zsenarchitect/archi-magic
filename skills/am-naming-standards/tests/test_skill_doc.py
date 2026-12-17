@@ -45,6 +45,11 @@ class SkillDocTest(unittest.TestCase):
         ):
             self.assertIn(phrase, self.skill)
 
+    def test_method_only_principle_at_the_top(self):
+        self.assertIn("This skill gives the method only", self.skill)
+        self.assertIn("The naming rules come from the user's office",
+                      self.skill)
+
     def test_readme_carries_the_same_rules(self):
         for phrase in (
             "do not pin the full model title, the agent policy, "

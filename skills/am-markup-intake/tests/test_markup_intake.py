@@ -307,6 +307,21 @@ def test_no_model_no_unmatched_key():
     check("unmatched" not in t, "without --model there is no unmatched list")
 
 
+def test_flattened_pdf_live_model_recipe_in_skill():
+    with open(os.path.join(HERE, "..", "SKILL.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    section = text.index("## Flattened PDF: map leader tips to the live model")
+    assert text.index("## Flattened PDF: find marks by color") < section
+    assert section < text.index("## Section marks on plans")
+    for phrase in ("leader tip", "check element and the error in inches",
+                   "page, sheet, text, pen mark, done flag, "
+                   "live-check result, evidence",
+                   "BoundingBoxIntersectsFilter",
+                   "does not return tags, text notes or dimensions",
+                   "sheet-to-view table"):
+        assert phrase in text, phrase
+
+
 def run_all(verbose=True):
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     CHECKS[0] = 0
