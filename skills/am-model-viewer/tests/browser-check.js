@@ -18,7 +18,17 @@
   }
   const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
   const results = {};
-  __bim.setView('top'); await wait(50);
+  // Clip range of the live camera after load (issue #288, follow-up item 1): a repeated
+  // function name once disabled the fit, so the camera kept its constructor range
+  // (near 0.1, far 1,000,000) and flat surfaces flickered. The fit must keep far / near
+  // under 1e6 in both projections. The offline twin is tests/scope.test.mjs.
+  const clipOk = () => { const cm = __bim.camera(); return cm.near > 0 && cm.far / cm.near < 1e6; };
+  __bim.setView('perspective'); __bim.renderNow(); await wait(30);
+  results.clipRangePerspective = clipOk();
+  results.clipPerspective = { ...__bim.camera(), isInfo: true };
+  __bim.setView('top'); __bim.renderNow(); await wait(30);
+  results.clipRangeParallel = clipOk();
+  results.clipParallel = { ...__bim.camera(), isInfo: true };
   let p = __bim.project(60, 50, 24); click(p.x, p.y); await wait(30);
   results.clickSelectsColumn = __bim.selectedId() === 310009 && document.querySelector('.sel-name').textContent === 'NE corner column';
   p = __bim.project(20, 10, 0); click(p.x, p.y); await wait(30);

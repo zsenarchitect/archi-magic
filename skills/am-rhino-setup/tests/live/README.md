@@ -14,6 +14,9 @@ You can set `AM_RHINO_LIVE=1` in place of `--run`. Set `RHINO_EXE` to use a Rhin
 
 - It starts its own Rhino process with an empty new document (`/notemplate`). It never uses a Rhino that you opened. It never opens or saves a file.
 - It runs the checks with the RhinoCode fallback route of am-rhino-setup: the Rhino command `_-RunPythonScript` and the file contract of `scripts/rhinocode_job.py`.
+- Order in that one Rhino: the probe and the template job on the empty document, then `fixture.py` builds known geometry, then `skill_runner.py` runs each read-only skill script and captures its `AM_RESULT` line.
+- The fixture, in meters: layers `AMLive`, `AMLive::Areas`, `AMLive::Empty`, `AMLive::Dup-A`, `AMLive::Dup_A` (current layer `AMLive::Areas`); a closed 10 x 5 rectangle curve and a planar 4 x 3 surface on `AMLive::Areas`; one point on `Default`.
+- The skill scripts are `am-rhino-model-health` (`rhino_health.py`), `am-rhino-area-report` (`rhino_area_report.py`) and `am-rhino-layer-cleanup` (`rhino_layer_plan.py`, the read-only plan step). The harness checks their results against the fixture: object count and layers, the empty-layer and Default-layer findings, the total area (62 m2), the empty-layer plan, the duplicate names and the Default objects.
 - It prints PASS or FAIL for each check. Exit code 0 means all passed or skipped. Exit code 1 means a failure.
 - If Rhino is still open after 180 seconds, it ends only its own process.
 
@@ -23,8 +26,9 @@ It exits 0 with one line that starts with `skipped:` when you did not opt in, wh
 
 ## Not done yet
 
+- The live run itself: the skill-script checks above are wired and tested offline (fake results, fake skill script), but nobody has run them in a real Rhino on Windows yet. That run is the open tail of issue #381. When you run it, record the Rhino build and the result on the issue.
 - The MCP route (router, `spawn_slot`, `run_python`) is not covered. It needs Node.js and the pinned plugin.
-- The skill scripts (model health, area report, layer cleanup, revit2rhino, rhino2revit) are not run yet.
+- The Rhino side of `am-revit2rhino` and `am-rhino2revit` is not run yet.
 - CI wiring needs the repo owner.
 
-Offline tests for the skip paths: `python -m pytest skills/am-rhino-setup/tests`.
+Offline tests for the skip paths, the `AM_RESULT` parser and the expected-value checks: `python -m pytest skills/am-rhino-setup/tests`.

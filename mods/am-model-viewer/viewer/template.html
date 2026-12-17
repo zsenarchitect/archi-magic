@@ -1815,6 +1815,9 @@ window.__bim = {
   gridOnly: on => { for (const m of meshes) m.visible = on ? false : chipFor[m.userData.el.category || 'Generic'].getAttribute('aria-pressed') === 'true'; grid.visible = true; render(); },
   gridDensityFade: on => { grid.material.uniforms.uDensityFade.value = on ? 1 : 0; render(); },
   renderNow: () => render(),
+  // Live clip range of the active camera (issue #288): a fit that never ran leaves the
+  // constructor range, and far / near stays huge. browser-check.js asserts the ratio.
+  camera: () => ({ projection: state.projection, near: activeCam.near, far: activeCam.far }),
   colorMode: { set: setColorMode, get: () => colorMode, available: () => materialAvailable, hexOf: id => { const m = meshes.find(x => x.userData.el.id === id); return m ? hex(m.material.color) : null; } },
   cursor: { svg: cursorSvg, names: Object.keys(CURSOR_SHAPES), current: () => vp.style.cursor },
   sceneColors: () => ({
