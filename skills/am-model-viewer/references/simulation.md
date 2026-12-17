@@ -2,7 +2,9 @@
 
 The schema fields, the fixed-step loop, and the shared results shape that
 #318 (site traffic), #321 (foot traffic and the efficiency card), #322
-(walk-through) and #323 (figures) build on. The method and the traps for a
+(walk-through) and #323 (figures) build on. The walk-through mode (#322)
+is built on this foundation. Its contract is in
+[walkthrough.md](walkthrough.md). The method and the traps for a
 simulated page stay in [recipes/simulated-presentation.md](../recipes/simulated-presentation.md).
 This page is the contract. The code is the simulation section at the end of
 `viewer/viewer-core.mjs`, tested by `tests/simulation.test.mjs`.
@@ -83,6 +85,10 @@ One optional config object. Every field is optional:
   simulation seconds (default 0). Bad values fall back to the defaults.
 - Exporters pass the config through: Rhino `INPUTS["simulation"]`, Revit
   the `SIMULATION` setting.
+- One optional sub-object, `simulation.walkthrough`, holds the walk-through
+  config: clear height, door size, chase distance and the layer map. See
+  [walkthrough.md](walkthrough.md). The build check rejects only a
+  `walkthrough` value that is not an object.
 
 ## Loop mode
 

@@ -207,6 +207,17 @@
   #labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
   .tag { position: absolute; transform: translate(-50%, -50%); padding: 1px 7px; background: var(--bg); color: var(--ink);
     border: var(--hair) solid var(--line-strong); font-size: var(--fs-micro); white-space: nowrap; }
+  /* Door signs: HTML tags at wall-mounted sign planes, projected each frame.
+     They keep their size in plan and in perspective; sprites do not. */
+  .tag.doorsign { display: none; }
+  /* Minimap: right column, only while following a person. */
+  #minimapsec[hidden] { display: none; }
+  #minimap { display: block; width: 100%; height: 220px; background: var(--bg);
+    border: var(--hair) solid var(--line-strong); cursor: pointer; }
+  #minimaplegend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin-top: var(--space-2);
+    font-size: var(--fs-micro); color: var(--ink-2); text-transform: lowercase; }
+  #minimaplegend .dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--round);
+    border: var(--hair) solid var(--line-strong); vertical-align: -1px; margin-right: 4px; }
   #viewname { position: absolute; left: var(--space-4); top: var(--space-3); z-index: 2; pointer-events: none; }
   /* Walk readout (bottom left) */
   #walkinfo { position: absolute; left: 14px; bottom: 14px; z-index: 4; display: none; padding: 4px 8px; background: var(--bg);
@@ -396,6 +407,7 @@
         <button data-proj="perspective">perspective</button>
         <button data-proj="parallel">parallel</button>
         <button id="walkbtn" aria-pressed="false" title="First-person walk (G)">walk</button>
+        <button id="followbtn" aria-pressed="false" title="Follow a person through the plan (F)">follow</button>
         <button id="petbtn" aria-pressed="false" title="Pet mode (P): click a floor to send the pet there">pet</button>
       </div>
       <div class="seg" role="group" aria-label="Color mode" id="colormodes">
@@ -444,6 +456,11 @@
     </div>
   </div>
   <aside>
+    <section class="sec" id="minimapsec" hidden>
+      <div class="head"><span class="am-micro">minimap</span><span class="r"><span class="am-index" id="followidx">--</span></span></div>
+      <canvas id="minimap" width="612" height="440" aria-label="Minimap: corridors, walls, people, calls and the camera cone. Click a dot to follow that person."></canvas>
+      <div id="minimaplegend"></div>
+    </section>
     <section class="sec">
       <div class="head"><span class="am-micro">selected</span><span class="r"><span class="am-index" id="selidx">--</span><button class="link" id="clear" hidden>clear</button></span></div>
       <div id="props"></div>
@@ -502,6 +519,7 @@ function currentTheme() {
 let pal = scenePalette(currentTheme(), readTokens());
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.shadowMap.enabled = false; // no wall or ceiling shadows at eye level (issue #322)
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.setClearColor(0x000000, 0); // transparent over the flat --bg of the viewport
 vp.prepend(renderer.domElement);
@@ -539,6 +557,10 @@ const state = createViewState();
 let viewName = 'perspective';
 let walk = null, walkDrag = null, walkClick = null; // first-person walk state (see the Walk section)
 let petMode = false, pet = null, petModel = null, petRaf = 0, petLast = 0; // pet mode (see the Pet section)
+let wtModel = null, wtGroup = null, wtSignTags = [], wtPeople = [], wtCalls = []; // walk-through (issue #322, see its section)
+let wtFollow = null, wtFollowRaf = 0, wtFollowLast = 0, wtFrozen = false, wtSavedView = null, wtDebugAim = null;
+const wtPersonMeshes = new Map(), wtCallMeshes = new Map(), wtElevatorPanels = [];
+let wtMaterials = null;
 const SELECTED = toColor(pal.selected, '#f4f4f1');
 const OUTLINE = toColor(pal.outline, '#0a0a0a');
 const EDGE = toColor(pal.edge, '#0a0a0a');
@@ -774,7 +796,9 @@ canvas.addEventListener('pointermove', e => {
 canvas.addEventListener('pointerup', e => {
   if (walk) { walkPointerUp(e); return; }
   if (drag && drag.action === 'select' && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) {
-    if (catHit(e.clientX, e.clientY)) petThePet(); else if (petMode) petClick(e.clientX, e.clientY);
+    const person = wtPeople.length && !petMode ? wtPickAt(e.clientX, e.clientY) : null;
+    if (person) wtFollowPerson(person.id);
+    else if (catHit(e.clientX, e.clientY)) petThePet(); else if (petMode) petClick(e.clientX, e.clientY);
     else if (!carClick(e.clientX, e.clientY)) select(pick(e.clientX, e.clientY));
   }
   drag = null;
@@ -883,6 +907,7 @@ function helpRows() {
     [['Enter'], 'apply the typed value'], [['Tab'], 'apply, then the next axis'],
     [['P'], 'pet mode: click a floor to send the pet there'], [['M'], 'mute or unmute the cat sound'], [['Click cat'], 'pet the cat'], [['G'], 'walk in first person (esc exits)'], [['W', 'A', 'S', 'D'], 'walk: move'], [['Q', 'E'], 'walk: lower / raise the eye'],
     [['Shift'], 'walk: run'], [['C'], 'walk: collision on / off'], [['Click'], 'walk: select an element; on empty space, look with the mouse (right drag if no lock)'],
+    [['F'], 'follow a person through the plan (esc stops)'], [['Click person'], 'follow that person; click a minimap dot too'],
   ]).concat((DATA.paths || []).some(path => carPathKind(path))
     ? [[['Click car'], 'follow the car'], [['Double-click car'], "driver's seat"],
        [['Pause'], 'pause or play the traffic'], [['Cars'], 'cars on or off']]
@@ -940,11 +965,15 @@ function requestRender() { if (!pending) { pending = true; requestAnimationFrame
 function render() {
   const w = vp.clientWidth, h = vp.clientHeight;
   perf.poll();
-  const pr = perf.pixelRatio(performance.now());
+  perf.pixelRatio(performance.now()); // run the adaptive check; the ratio below reads its scale
+  const pr = (wtFollow || walk)
+    ? followPixelRatio(window.devicePixelRatio || 1, perf.a.scale, perf.a.lastGpuMs)
+    : adaptPixelRatio(window.devicePixelRatio || 1, perf.a.scale);
   if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   state.aspect = w / Math.max(1, h);
   activeCam = applyView(THREE, state, cams, state.aspect);
+  wtBeforeRender();
   const isTimed = perf.begin();
   renderer.render(scene, activeCam);
   perf.end(isTimed);
@@ -955,6 +984,7 @@ function render() {
     d.style.left = ((v.x + 1) / 2) * w + 'px';
     d.style.top = ((1 - v.y) / 2) * h + 'px';
   }
+  wtRenderFrame(w, h);
   drawCube();
   drawGumball();
   updatePins();
@@ -1648,6 +1678,7 @@ function walkStepOnce(dt) {
 }
 function enterWalkMode() {
   if (walk) return;
+  if (wtFollow) wtStopFollow(false);
   if (petMode) setPetMode(false);
   if (anim) { cancelAnimationFrame(anim); anim = null; }
   select(null); setHover(null);
@@ -1690,6 +1721,8 @@ function walkPointerUp(e) {
   const c = walkClick; walkClick = null;
   if (!c || e.button !== 0 || Math.hypot(e.clientX - c.x, e.clientY - c.y) >= 5) return;
   const at = walkPickPoint(c.locked, e.clientX, e.clientY, canvas.getBoundingClientRect());
+  const person = wtPeople.length ? wtPickAt(at.x, at.y) : null;
+  if (person) { exitWalkMode(); wtFollowPerson(person.id); return; }
   const m = pick(at.x, at.y);
   select(m);
   if (!m && !c.locked) requestWalkLook();
@@ -1706,6 +1739,8 @@ window.addEventListener('keydown', e => {
   if (e.target && e.target.closest && e.target.closest('input')) return; // typing a value
   const k = e.key.toLowerCase();
   if (k === 'g' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (walk) exitWalkMode(); else enterWalkMode(); return; }
+  if (k === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (wtFollow) wtStopFollow(true); else wtFollowFirst(); return; }
+  if (k === 'escape' && wtFollow) { e.preventDefault(); wtStopFollow(true); return; }
   if (k === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey && !gdrag) { e.preventDefault(); setPetMode(!petMode); return; }
   if (k === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && pet) { e.preventDefault(); petMuted = !petMuted; toast(petMuted ? 'cat sound off' : 'cat sound on'); return; }
   if (!walk) return;
@@ -1907,6 +1942,382 @@ function setPetMode(on) {
   if (on) { select(null); setHover(null); toast(pet ? 'pet mode: click a floor' : 'pet mode: click a floor to place the pet'); }
 }
 petBtn.addEventListener('click', () => setPetMode(!petMode));
+// ---------- Walk-through from plan surfaces (issue #322) ----------
+// Walls, doors, cores, ceiling and door signs are built from the flat plan
+// surfaces by buildWalkthrough in the core. They show only while following a
+// person. People come from the agent steps through setPeople; this page
+// draws a simple figure per person (rigged figures are #323), role dots and
+// nurse-call rings on a minimap in the right column, and a smoothed follow
+// camera. No shadow maps and no ambient occlusion run at eye level.
+const followBtn = document.getElementById('followbtn');
+const minimapSec = document.getElementById('minimapsec');
+const minimapCanvas = document.getElementById('minimap');
+const minimapLegend = document.getElementById('minimaplegend');
+
+function wtGeometryFromQuads(quads) {
+  const pos = [];
+  for (const q of quads) for (const i of [0, 1, 2, 0, 2, 3]) pos.push(q[i][0], q[i][1], q[i][2]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function wtBuildScene() {
+  wtModel = buildWalkthrough(DATA);
+  if (!wtModel.available) return;
+  if (wtModel.noDoorRooms.length) {
+    console.warn('am-model-viewer: rooms with no door:', wtModel.noDoorRooms);
+  }
+  wtMaterials = {
+    wall: new THREE.MeshLambertMaterial({ color: toColor(pal.steps[6], '#e7e7e3'), side: THREE.DoubleSide }),
+    ceiling: new THREE.MeshLambertMaterial({ color: toColor(pal.selected, '#f4f4f1'), side: THREE.DoubleSide }),
+    steel: new THREE.MeshLambertMaterial({ color: toColor(pal.steps[3], '#6b6b68'), side: THREE.DoubleSide }),
+    sign: new THREE.MeshLambertMaterial({ color: toColor(pal.selected, '#f4f4f1'), side: THREE.DoubleSide }),
+    step: new THREE.MeshLambertMaterial({ color: toColor(pal.steps[5], '#c9c9c4'), side: THREE.DoubleSide }),
+  };
+  wtGroup = new THREE.Group();
+  const wallQuads = [];
+  for (const piece of wallPieces(wtModel)) {
+    const box = wallBoxCorners(piece);
+    for (const face of box.faces) wallQuads.push(face.map(i => box.corners[i]));
+  }
+  wtGroup.add(new THREE.Mesh(wtGeometryFromQuads(wallQuads), wtMaterials.wall));
+  const ceilingQuads = wtModel.ceiling.triangles.map(t => [t[0], t[1], t[2], t[2]]);
+  wtGroup.add(new THREE.Mesh(wtGeometryFromQuads(ceilingQuads), wtMaterials.ceiling));
+  const signQuads = wtModel.signs.map(s => {
+    const a = [s.center[0] - s.dir[0] * s.width / 2, s.center[1] - s.dir[1] * s.width / 2];
+    const b = [s.center[0] + s.dir[0] * s.width / 2, s.center[1] + s.dir[1] * s.width / 2];
+    const z0 = s.center[2] - s.height / 2, z1 = s.center[2] + s.height / 2;
+    return [[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]];
+  });
+  wtGroup.add(new THREE.Mesh(wtGeometryFromQuads(signQuads), wtMaterials.sign));
+  const stepQuads = [];
+  for (const stair of wtModel.stairs) {
+    for (const flight of stair.flights) {
+      for (const step of flight.steps) {
+        const piece = { a: [step.center[0] - step.size[0] / 2, step.center[1]],
+          b: [step.center[0] + step.size[0] / 2, step.center[1]],
+          z0: step.z0, z1: step.z1, thickness: step.size[1] };
+        const box = wallBoxCorners(piece);
+        for (const face of box.faces) stepQuads.push(face.map(i => box.corners[i]));
+      }
+    }
+  }
+  if (stepQuads.length) wtGroup.add(new THREE.Mesh(wtGeometryFromQuads(stepQuads), wtMaterials.step));
+  wtModel.elevators.forEach((car, carIndex) => {
+    for (const panel of car.panels) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(panel.width, 0.12, car.height), wtMaterials.steel);
+      mesh.rotation.z = Math.atan2(car.dir[1], car.dir[0]);
+      mesh.position.set(panel.center[0], panel.center[1], car.z + car.height / 2);
+      mesh.userData.wtPanel = { base: panel.center.slice(), dir: car.dir, side: panel.side,
+        width: panel.width, carIndex };
+      wtElevatorPanels.push(mesh);
+      wtGroup.add(mesh);
+    }
+  });
+  wtGroup.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
+  wtGroup.visible = false; // shown only while following
+  scene.add(wtGroup);
+  for (const sign of wtModel.signs) {
+    const d = document.createElement('div');
+    d.className = 'tag doorsign';
+    d.textContent = sign.text;
+    labelsEl.append(d);
+    wtSignTags.push({ sign, d });
+  }
+}
+
+function wtPersonMesh(person) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(roleColor(person.role)) });
+  const bodyGeo = new THREE.CylinderGeometry(0.5, 0.55, 4.2, 12);
+  bodyGeo.rotateX(Math.PI / 2);
+  const body = new THREE.Mesh(bodyGeo, mat);
+  body.position.z = 2.1;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), mat);
+  head.position.z = 4.9;
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.18), mat);
+  nose.position.set(0.55, 0, 4.9);
+  group.add(body, head, nose);
+  group.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
+  return group;
+}
+
+function wtSetPeople(list) {
+  wtPeople = (Array.isArray(list) ? list : []).filter(p => p && p.pos).map(p => ({
+    id: p.id, role: p.role || 'person',
+    pos: [p.pos[0], p.pos[1], Number.isFinite(p.pos[2]) ? p.pos[2] : (wtModel ? wtModel.floorZ : 0)],
+    heading: Number.isFinite(p.heading) ? p.heading : 0,
+  }));
+  const seen = new Set();
+  for (const person of wtPeople) {
+    seen.add(String(person.id));
+    let mesh = wtPersonMeshes.get(String(person.id));
+    if (!mesh) { mesh = wtPersonMesh(person); wtPersonMeshes.set(String(person.id), mesh); scene.add(mesh); }
+    mesh.position.set(person.pos[0], person.pos[1], person.pos[2]);
+    mesh.rotation.z = person.heading;
+  }
+  for (const [id, mesh] of wtPersonMeshes) {
+    if (!seen.has(id)) { scene.remove(mesh); wtPersonMeshes.delete(id); }
+  }
+  wtLegend();
+  requestRender();
+  return wtPeople.length;
+}
+
+function wtSetCalls(list) {
+  wtCalls = (Array.isArray(list) ? list : []).filter(c => c && c.pos).map(c => ({
+    id: c.id, pos: [c.pos[0], c.pos[1], Number.isFinite(c.pos[2]) ? c.pos[2] : (wtModel ? wtModel.floorZ : 0)],
+  }));
+  const seen = new Set();
+  for (const call of wtCalls) {
+    seen.add(String(call.id));
+    let mesh = wtCallMeshes.get(String(call.id));
+    if (!mesh) {
+      mesh = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 32),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color('#c0392b'), side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+      mesh.castShadow = false; mesh.receiveShadow = false;
+      wtCallMeshes.set(String(call.id), mesh);
+      scene.add(mesh);
+    }
+    mesh.position.set(call.pos[0], call.pos[1], call.pos[2] + 0.15);
+  }
+  for (const [id, mesh] of wtCallMeshes) {
+    if (!seen.has(id)) { scene.remove(mesh); wtCallMeshes.delete(id); }
+  }
+  wtLegend();
+  requestRender();
+  return wtCalls.length;
+}
+
+function wtLegend() {
+  const roles = [...new Set(wtPeople.map(p => p.role))];
+  minimapLegend.innerHTML = roles.map(role =>
+    '<span><span class="dot" style="background:' + roleColor(role) + '"></span>' + escHtml(role) + '</span>').join('')
+    + (wtCalls.length ? '<span><span class="dot" style="background:#c0392b"></span>nurse call</span>' : '')
+    + '<span>cone: camera view</span>';
+}
+
+function wtPersonById(id) { return wtPeople.find(p => String(p.id) === String(id)) || null; }
+
+function wtApplyCamera(pos, target) {
+  const d = [pos[0] - target[0], pos[1] - target[1], pos[2] - target[2]];
+  const dist = Math.max(0.1, Math.hypot(d[0], d[1], d[2]));
+  state.projection = 'perspective';
+  state.fov = WALK.fov;
+  state.target = target.slice();
+  state.distance = dist;
+  state.azimuth = Math.atan2(d[1], d[0]);
+  state.elevation = Math.asin(Math.max(-1, Math.min(1, d[2] / dist)));
+}
+
+function wtFollowStepOnce(dt) {
+  if (!wtFollow) return;
+  const person = wtPersonById(wtFollow.personId);
+  if (person) followStep(wtFollow, person, dt, wtModel);
+  if (wtDebugAim) wtApplyCamera(wtDebugAim.pos, wtDebugAim.target);
+  else if (wtFollow.pos) wtApplyCamera(wtFollow.pos, wtFollow.target);
+  render();
+}
+
+function wtFollowTick(now) {
+  if (!wtFollow) return;
+  const dt = Math.min(0.1, Math.max(0, (now - wtFollowLast) / 1000));
+  wtFollowLast = now;
+  perf.gap(now);
+  if (!wtFrozen) wtFollowStepOnce(dt);
+  wtFollowRaf = requestAnimationFrame(wtFollowTick);
+}
+
+function wtFollowPerson(id) {
+  if (!wtModel || !wtModel.available) { toast('no plan surfaces in this file: no walk-through'); return false; }
+  const person = wtPersonById(id);
+  if (!person) { toast('no person to follow yet'); return false; }
+  if (walk) exitWalkMode();
+  if (petMode) setPetMode(false);
+  if (!wtFollow) wtSavedView = { ...state, target: state.target.slice(), viewName };
+  select(null); setHover(null);
+  wtFollow = createFollow(person, wtModel);
+  followBtn.setAttribute('aria-pressed', 'true');
+  minimapSec.hidden = false;
+  document.getElementById('followidx').textContent = String(person.role || person.id);
+  setViewName('follow');
+  cancelAnimationFrame(wtFollowRaf);
+  wtFollowLast = performance.now();
+  wtFollowRaf = requestAnimationFrame(wtFollowTick);
+  wtFollowStepOnce(0);
+  toast('following ' + (person.role || person.id) + ' (esc stops)');
+  return true;
+}
+
+function wtFollowFirst() {
+  if (!wtPeople.length) {
+    toast(wtModel && wtModel.available
+      ? 'no people yet: the simulation step supplies them'
+      : 'no plan surfaces in this file: no walk-through');
+    return false;
+  }
+  return wtFollowPerson(wtPeople[0].id);
+}
+
+function wtStopFollow(restore) {
+  if (!wtFollow) return;
+  cancelAnimationFrame(wtFollowRaf);
+  wtFollow = null;
+  followBtn.setAttribute('aria-pressed', 'false');
+  minimapSec.hidden = true;
+  for (const { d } of wtSignTags) d.style.display = 'none';
+  if (restore && wtSavedView) { state.projection = wtSavedView.projection; setViewName(wtSavedView.viewName || 'perspective'); frameTo(wtSavedView); }
+  wtSavedView = null;
+  requestRender();
+}
+
+function wtPickAt(px, py) {
+  raycaster.setFromCamera(ndcAt(px, py), activeCam);
+  const hit = pickPerson(wtPeople, raycaster.ray.origin.toArray(), raycaster.ray.direction.toArray(), {
+    viewportHeightPx: canvas.clientHeight, fovDeg: state.fov,
+    worldPerPixel: state.projection === 'parallel' ? state.viewHeight / Math.max(1, canvas.clientHeight) : undefined,
+  });
+  return hit ? hit.person : null;
+}
+
+// Before the draw: walls only while following, elevator panels from the
+// simulation clock, call rings pulse, and people within 3 ft of an
+// eye-level camera (walk or follow) are not drawn.
+function wtBeforeRender() {
+  if (wtDebugAim) { wtApplyCamera(wtDebugAim.pos, wtDebugAim.target); activeCam = applyView(THREE, state, cams, state.aspect); }
+  if (wtGroup) wtGroup.visible = !!wtFollow && !(wtDebugAim && wtDebugAim.hideWalls);
+  const t = simulation.enabled ? simulation.clock.time : performance.now() / 1000;
+  const seed = simulation.config ? simulation.config.seed : 1;
+  for (const mesh of wtElevatorPanels) {
+    const p = mesh.userData.wtPanel;
+    const open = elevatorDoorState(t, p.carIndex, seed).open;
+    mesh.position.x = p.base[0] + p.dir[0] * p.side * open * p.width;
+    mesh.position.y = p.base[1] + p.dir[1] * p.side * open * p.width;
+  }
+  for (const mesh of wtCallMeshes.values()) {
+    const s = 1 + 0.25 * Math.sin(performance.now() / 250);
+    mesh.scale.set(s, s, 1);
+  }
+  const eyeLevel = !!wtFollow || !!walk;
+  const visible = eyeLevel ? new Set(visiblePeople(wtPeople, activeCam.position.toArray()).map(p => String(p.id))) : null;
+  for (const person of wtPeople) {
+    const mesh = wtPersonMeshes.get(String(person.id));
+    if (mesh) mesh.visible = !visible || visible.has(String(person.id));
+  }
+}
+
+// After the draw: door sign HTML tags at their wall planes, and the minimap.
+function wtRenderFrame(w, h) {
+  const v = new THREE.Vector3();
+  const camPos = activeCam.position.toArray();
+  const viewDir = new THREE.Vector3();
+  activeCam.getWorldDirection(viewDir);
+  for (const { sign, d } of wtSignTags) {
+    if (!wtFollow) { d.style.display = 'none'; continue; }
+    v.fromArray(sign.center).project(activeCam);
+    const show = v.z > -1 && v.z < 1
+      && signVisible(sign, camPos, viewDir.toArray(), state.projection === 'parallel');
+    d.style.display = show ? 'block' : 'none';
+    d.style.left = ((v.x + 1) / 2) * w + 'px';
+    d.style.top = ((1 - v.y) / 2) * h + 'px';
+  }
+  if (wtFollow) wtDrawMinimap();
+}
+
+function wtMinimapList() {
+  if (!wtModel || !wtModel.available) return null;
+  const layout = minimapLayout(wtModel.bounds, minimapCanvas.width, minimapCanvas.height, 16);
+  const heading = wtFollow && wtFollow.pos && wtFollow.target
+    ? Math.atan2(wtFollow.target[1] - wtFollow.pos[1], wtFollow.target[0] - wtFollow.pos[0]) : 0;
+  const camera = wtFollow && wtFollow.pos ? { pos: wtFollow.pos, heading, fovDeg: WALK.fov } : null;
+  return minimapDrawList(wtModel, wtPeople, wtCalls, camera, layout, performance.now() / 1000);
+}
+
+function wtDrawMinimap() {
+  const list = wtMinimapList();
+  if (!list) return;
+  const ctx = minimapCanvas.getContext('2d');
+  const W = minimapCanvas.width, H = minimapCanvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = css('--v6') || '#e7e7e3';
+  for (const surface of list.corridors) {
+    for (const poly of surface) {
+      ctx.beginPath();
+      poly.forEach((p, i) => { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  if (list.cone.length) {
+    ctx.beginPath();
+    list.cone.forEach((p, i) => { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
+    ctx.closePath();
+    ctx.globalAlpha = 0.18; ctx.fillStyle = css('--ink') || '#0a0a0a'; ctx.fill(); ctx.globalAlpha = 1;
+  }
+  ctx.strokeStyle = css('--ink') || '#0a0a0a';
+  ctx.lineWidth = 2;
+  for (const [a, b] of list.walls) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  ctx.lineWidth = 3;
+  for (const [a, b] of list.doors) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  for (const call of list.calls) {
+    ctx.beginPath(); ctx.arc(call.at[0], call.at[1], call.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 3; ctx.stroke();
+  }
+  for (const person of list.people) {
+    ctx.beginPath(); ctx.arc(person.at[0], person.at[1], 7, 0, Math.PI * 2);
+    ctx.fillStyle = person.color; ctx.fill();
+    ctx.strokeStyle = css('--bg') || '#f4f4f1'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  if (list.camera) {
+    ctx.beginPath(); ctx.arc(list.camera.at[0], list.camera.at[1], 5, 0, Math.PI * 2);
+    ctx.fillStyle = css('--ink') || '#0a0a0a'; ctx.fill();
+  }
+}
+
+minimapCanvas.addEventListener('click', e => {
+  const list = wtMinimapList();
+  if (!list || !list.people.length) return;
+  const r = minimapCanvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * minimapCanvas.width / Math.max(1, r.width);
+  const y = (e.clientY - r.top) * minimapCanvas.height / Math.max(1, r.height);
+  let best = null;
+  for (const person of list.people) {
+    const d = Math.hypot(person.at[0] - x, person.at[1] - y);
+    if (!best || d < best.d) best = { person, d };
+  }
+  const pickInternalPx = 18 * minimapCanvas.width / Math.max(1, r.width);
+  if (best && best.d <= pickInternalPx) wtFollowPerson(best.person.id);
+});
+
+followBtn.addEventListener('click', () => { if (wtFollow) wtStopFollow(true); else wtFollowFirst(); });
+wtBuildScene();
+
+function wtGet() {
+  return {
+    available: !!(wtModel && wtModel.available),
+    following: !!wtFollow,
+    personId: wtFollow ? wtFollow.personId : null,
+    parked: wtFollow ? wtFollow.parked : false,
+    doorId: wtFollow ? wtFollow.doorId : null,
+    pos: wtFollow && wtFollow.pos ? wtFollow.pos.slice() : null,
+    target: wtFollow && wtFollow.target ? wtFollow.target.slice() : null,
+    heading: wtFollow ? wtFollow.heading : null,
+    wallsVisible: !!(wtGroup && wtGroup.visible),
+    minimapVisible: !minimapSec.hidden,
+    people: wtPeople.length, calls: wtCalls.length,
+    counts: wtModel ? { surfaces: wtModel.surfaces.length, walls: wtModel.walls.length,
+      doors: wtModel.doors.length, signs: wtModel.signs.length,
+      elevators: wtModel.elevators.length, stairs: wtModel.stairs.length } : null,
+    noDoorRooms: wtModel ? wtModel.noDoorRooms : [],
+    quality: walkthroughQuality(),
+    pixelRatio: renderer.getPixelRatio(),
+    debugAim: wtDebugAim ? { pos: wtDebugAim.pos.slice(), target: wtDebugAim.target.slice(),
+      hideWalls: !!wtDebugAim.hideWalls } : null,
+  };
+}
+
 // ---------- Theme: follow am-theme (time of day, or a manual switch) ----------
 // On each am-theme-change, re-read the tokens and recolor the scene: category values,
 // selection, outline, edges, grid and gizmo. The flat backdrop is CSS (--bg).
@@ -1925,6 +2336,13 @@ function applyTheme() {
   }
   for (const cat of Object.keys(chipFor)) paintSwatch(chipFor[cat].querySelector('.sw'), cat);
   for (const g of Object.values(ghosts)) g.material.color.copy(toColor(css('--line-strong'), '#9a9a96'));
+  if (wtMaterials) {
+    wtMaterials.wall.color.copy(toColor(pal.steps[6], '#e7e7e3'));
+    wtMaterials.ceiling.color.copy(toColor(pal.selected, '#f4f4f1'));
+    wtMaterials.steel.color.copy(toColor(pal.steps[3], '#6b6b68'));
+    wtMaterials.sign.color.copy(toColor(pal.selected, '#f4f4f1'));
+    wtMaterials.step.color.copy(toColor(pal.steps[5], '#c9c9c4'));
+  }
   setCursor(cursorName || 'idle');
   requestRender();
 }
@@ -2014,6 +2432,23 @@ window.__bim = {
   gridOnly: on => { for (const m of meshes) m.visible = on ? false : chipFor[m.userData.el.category || 'Generic'].getAttribute('aria-pressed') === 'true'; grid.visible = true; render(); },
   gridDensityFade: on => { grid.material.uniforms.uDensityFade.value = on ? 1 : 0; render(); },
   renderNow: () => render(),
+  walkthrough: {
+    get: () => wtGet(),
+    model: () => wtModel,
+    follow: id => wtFollowPerson(id),
+    stop: () => wtStopFollow(true),
+    setPeople: list => wtSetPeople(list),
+    people: () => wtPeople.map(p => ({ ...p, pos: p.pos.slice() })),
+    setCalls: list => wtSetCalls(list),
+    calls: () => wtCalls.map(c => ({ ...c, pos: c.pos.slice() })),
+    pick: (x, y) => { const p = wtPickAt(x, y); return p ? p.id : null; },
+    minimap: () => wtMinimapList(),
+    step: dt => { wtFollowStepOnce(dt); return wtGet(); },
+    freeze: on => { wtFrozen = !!on; },
+    // Test camera trick: aim the follow camera from a fixed pose for a
+    // capture, with the generated walls hidden if asked. Pass null to clear.
+    debugAim: aim => { wtDebugAim = aim ? { pos: aim.pos.slice(), target: aim.target.slice(), hideWalls: !!aim.hideWalls } : null; render(); return wtGet(); },
+  },
   sim: {
     get: () => simulation.get(),
     paths: () => simulation.paths,

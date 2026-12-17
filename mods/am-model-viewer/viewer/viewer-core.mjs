@@ -1967,6 +1967,886 @@ export function createSimulation(opts) {
   return sim;
 }
 
+// ---- Walk-through from plan surfaces (issue #322) ----
+// A plan model holds flat surfaces only: rooms, corridors, cores, elevator
+// shafts, stairs, an exterior outline and partition lines. This section
+// builds the eye-level model from those surfaces as plain data: thick walls,
+// one door per room, elevator door pairs, stair flights, a ceiling, door
+// signs, a minimap draw list and a follow camera that does not jump. The
+// page draws the data. Agents that move people are a later step (#321 and
+// #323); the page takes people through __bim.walkthrough.setPeople.
+// Walls, ceiling and signs show only while the page follows a person.
+// See references/walkthrough.md for the input rules and the limits.
+export const WALKTHROUGH = {
+  wallThickness: 5 / 12, // about 5 in: two faces, a top and end caps
+  clearHeight: 12,       // ceiling height above the floor surface, in feet
+  floorToFloor: 15,      // stair rise for two flights, in feet
+  doorWidth: 3, doorHead: 7.5,
+  elevatorDoorWidth: 3.5, elevatorDoorHeight: 7,
+  elevatorOpen: 1.2, elevatorHold: [4, 7], elevatorClose: 1.2, elevatorAway: [15, 40],
+  eye: 5.5, chaseDistance: 8, minChaseDistance: 2, parkDistance: 4, lookAhead: 3,
+  poseRate: 4, targetRate: 6, headingRate: 3, turnRateCap: 1.6, // radians per second
+  pickPx: 18, hideNearFt: 3, cellSize: 1, signHeight: 0.8, supersampleCap: 1.6,
+};
+
+const wtIsObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const wtNum = (v, fallback, min, max) => (Number.isFinite(v) && v > 0 ? Math.min(max, Math.max(min, v)) : fallback);
+const wtKey = p => Math.round(p[0] * 1000) + ',' + Math.round(p[1] * 1000);
+const wtDist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const wtMid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+function wtUnit(v) { const n = Math.hypot(v[0], v[1]); return n > 1e-9 ? [v[0] / n, v[1] / n] : [1, 0]; }
+function wtSegDir(a, b) { return wtUnit([b[0] - a[0], b[1] - a[1]]); }
+
+// The walk-through config of a model file, with page overrides on top. The
+// file form is "simulation": { "walkthrough": { "clearHeight": 12, ... } }.
+// Bad values fall back to the WALKTHROUGH defaults. "layers" maps a kind to
+// layer leaf names or full layer paths, for a layer whose name does not say
+// what it holds. Check what a layer holds before you map it: a layer called
+// "room walls" can hold the partitions, not the rooms.
+export function walkthroughConfig(data, overrides) {
+  const fromFile = wtIsObject(data) && wtIsObject(data.simulation) && wtIsObject(data.simulation.walkthrough)
+    ? data.simulation.walkthrough : {};
+  const cfg = Object.assign({}, fromFile, wtIsObject(overrides) ? overrides : {});
+  const layers = {};
+  if (wtIsObject(cfg.layers)) {
+    for (const kind of ['room', 'corridor', 'core', 'elevator', 'stair', 'exterior', 'partition']) {
+      const list = cfg.layers[kind];
+      if (Array.isArray(list)) layers[kind] = list.filter(s => typeof s === 'string' && s.trim()).map(s => s.trim().toLowerCase());
+    }
+  }
+  return {
+    wallThickness: wtNum(cfg.wallThickness, WALKTHROUGH.wallThickness, 0.05, 3),
+    clearHeight: wtNum(cfg.clearHeight, WALKTHROUGH.clearHeight, 6, 60),
+    floorToFloor: wtNum(cfg.floorToFloor, WALKTHROUGH.floorToFloor, 6, 60),
+    doorWidth: wtNum(cfg.doorWidth, WALKTHROUGH.doorWidth, 1.5, 8),
+    doorHead: wtNum(cfg.doorHead, WALKTHROUGH.doorHead, 5, 20),
+    elevatorDoorWidth: wtNum(cfg.elevatorDoorWidth, WALKTHROUGH.elevatorDoorWidth, 2, 10),
+    chaseDistance: wtNum(cfg.chaseDistance, WALKTHROUGH.chaseDistance, 2, 40),
+    cellSize: wtNum(cfg.cellSize, WALKTHROUGH.cellSize, 0.25, 5),
+    layers,
+  };
+}
+
+// What one element is in the plan, or null when it is not a plan surface.
+// The config layer map wins. Then the layer leaf, the category and the name
+// decide, in this order, so "room walls" reads as partitions, not rooms.
+export function planSurfaceKind(el, config) {
+  if (!wtIsObject(el)) return null;
+  const cfg = config && config.layers ? config : walkthroughConfig(null, config);
+  const layer = (elementLayer(el) || '').toLowerCase();
+  const leaf = layer ? layer.split('::').pop().trim() : '';
+  for (const [kind, names] of Object.entries(cfg.layers)) {
+    if (names.includes(layer) || names.includes(leaf)) return kind;
+  }
+  const cat = String(el.category || '').toLowerCase();
+  const text = [leaf, cat, String(el.name || '').toLowerCase(), String(el.family || '').toLowerCase()].join(' ');
+  if (/\bpartition/.test(text) || leaf === 'room walls' || /\broom walls\b/.test(text)) return 'partition';
+  if (/\belevator\b|\blift\b/.test(text)) return 'elevator';
+  if (/\bstair/.test(text)) return 'stair';
+  if (/\bcorridor\b|\bhallway\b/.test(text) || leaf === 'circulation') return 'corridor';
+  if (/\bcore\b|\bshaft\b/.test(text)) return 'core';
+  if (/\bexterior\b/.test(text) && /\bwall|outline|envelope|footprint/.test(text)) return 'exterior';
+  if (cat === 'rooms' || cat === 'spaces' || layer.startsWith('rooms::') || /\broom\b/.test(text)) return 'room';
+  return null;
+}
+
+function wtLabel(el) {
+  const p = wtIsObject(el.params) ? el.params : {};
+  for (const k of ['Number', 'Room Number', 'Mark']) {
+    const v = p[k] && typeof p[k] === 'object' ? p[k].v : p[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    if (Number.isFinite(v)) return String(v);
+  }
+  const name = typeof el.name === 'string' ? el.name.trim() : '';
+  if (name) return name;
+  const layer = elementLayer(el) || '';
+  return layer ? layer.split('::').pop().trim() : String(el.id);
+}
+
+// Merge segments that lie on one line and overlap or touch. A triangulated
+// outline gives many short boundary segments; a door needs the long edge.
+function wtMergeCollinear(segs) {
+  const groups = new Map();
+  for (const s of segs) {
+    let d = wtSegDir(s.a, s.b);
+    if (d[0] < -1e-9 || (Math.abs(d[0]) <= 1e-9 && d[1] < 0)) d = [-d[0], -d[1]];
+    const off = d[0] * s.a[1] - d[1] * s.a[0]; // signed distance from the origin line
+    const key = d.map(v => Math.round(v * 1000)).join(',') + '|' + Math.round(off * 100);
+    if (!groups.has(key)) groups.set(key, { d, off, spans: [] });
+    const g = groups.get(key);
+    const t0 = s.a[0] * d[0] + s.a[1] * d[1], t1 = s.b[0] * d[0] + s.b[1] * d[1];
+    g.spans.push([Math.min(t0, t1), Math.max(t0, t1)]);
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    g.spans.sort((x, y) => x[0] - y[0]);
+    const merged = [];
+    for (const span of g.spans) {
+      const last = merged[merged.length - 1];
+      if (last && span[0] <= last[1] + 0.02) last[1] = Math.max(last[1], span[1]);
+      else merged.push(span.slice());
+    }
+    // A point on the line: the foot of the perpendicular from the origin.
+    const base = [-g.d[1] * g.off, g.d[0] * g.off];
+    for (const [t0, t1] of merged) {
+      if (t1 - t0 < 0.05) continue;
+      out.push({ a: [base[0] + g.d[0] * t0, base[1] + g.d[1] * t0], b: [base[0] + g.d[0] * t1, base[1] + g.d[1] * t1] });
+    }
+  }
+  return out;
+}
+
+// The outline edges of one flat element: mesh edges that one triangle uses,
+// with collinear pieces merged into long edges. Interior triangulation
+// edges drop out. Curved outlines stay as their polyline segments.
+export function surfaceOutlineEdges(el) {
+  const v = el && el.mesh && Array.isArray(el.mesh.vertices) ? el.mesh.vertices : [];
+  const idx = el && el.mesh && Array.isArray(el.mesh.indices) ? el.mesh.indices : [];
+  const pt = i => [v[i * 3], v[i * 3 + 1]];
+  const counts = new Map();
+  for (let t = 0; t + 2 < idx.length; t += 3) {
+    for (const [i, j] of [[idx[t], idx[t + 1]], [idx[t + 1], idx[t + 2]], [idx[t + 2], idx[t]]]) {
+      const a = pt(i), b = pt(j);
+      if (!a.every(Number.isFinite) || !b.every(Number.isFinite) || wtDist(a, b) < 1e-6) continue;
+      const key = [wtKey(a), wtKey(b)].sort().join('|');
+      const hit = counts.get(key);
+      if (hit) hit.n++;
+      else counts.set(key, { a, b, n: 1 });
+    }
+  }
+  return wtMergeCollinear([...counts.values()].filter(e => e.n === 1).map(e => ({ a: e.a, b: e.b })));
+}
+
+function wtPolygons(edges) {
+  const byPoint = new Map();
+  edges.forEach((e, i) => {
+    for (const p of [e.a, e.b]) {
+      const k = wtKey(p);
+      if (!byPoint.has(k)) byPoint.set(k, []);
+      byPoint.get(k).push(i);
+    }
+  });
+  const used = new Set(), loops = [];
+  for (let start = 0; start < edges.length; start++) {
+    if (used.has(start)) continue;
+    const loop = [edges[start].a, edges[start].b];
+    used.add(start);
+    let guard = 0;
+    while (guard++ < edges.length + 2) {
+      const head = loop[loop.length - 1];
+      if (loop.length > 2 && wtKey(head) === wtKey(loop[0])) { loop.pop(); break; }
+      const next = (byPoint.get(wtKey(head)) || []).find(i => !used.has(i));
+      if (next === undefined) break;
+      used.add(next);
+      const e = edges[next];
+      loop.push(wtKey(e.a) === wtKey(head) ? e.b : e.a);
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
+}
+
+function wtPointSegDist(p, a, b) {
+  const d = [b[0] - a[0], b[1] - a[1]], len2 = d[0] * d[0] + d[1] * d[1];
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2)) : 0;
+  return Math.hypot(p[0] - (a[0] + d[0] * t), p[1] - (a[1] + d[1] * t));
+}
+
+function wtInPolygon(p, poly) {
+  for (let i = 0; i < poly.length; i++) {
+    if (wtPointSegDist(p, poly[i], poly[(i + 1) % poly.length]) < 1e-6) return true;
+  }
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+const wtInSurface = (s, p) => s.polygons.some(poly => wtInPolygon(p, poly));
+
+// The longest run of one surface edge that faces a corridor. Samples along
+// each outline edge step out of the surface; a sample faces a corridor when
+// the stepped point lies in a corridor surface.
+function wtCorridorRun(surface, corridors) {
+  let best = null;
+  for (const e of surface.edges) {
+    const len = wtDist(e.a, e.b), dir = wtSegDir(e.a, e.b);
+    let normal = [-dir[1], dir[0]];
+    const mid = wtMid(e.a, e.b);
+    if ((mid[0] - surface.center[0]) * normal[0] + (mid[1] - surface.center[1]) * normal[1] < 0) normal = [-normal[0], -normal[1]];
+    const step = 0.25, n = Math.max(1, Math.round(len / step));
+    let runStart = null;
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * len;
+      const p = [e.a[0] + dir[0] * (t - step / 2), e.a[1] + dir[1] * (t - step / 2)];
+      const facing = i < n && corridors.some(c => wtInSurface(c, [p[0] + normal[0] * 0.75, p[1] + normal[1] * 0.75]));
+      if (facing && runStart === null) runStart = Math.max(0, t - step);
+      if (!facing && runStart !== null) {
+        const run = { edge: e, dir, normal, t0: runStart, t1: Math.min(len, t), length: Math.min(len, t) - runStart };
+        if (!best || run.length > best.length) best = run;
+        runStart = null;
+      }
+    }
+  }
+  return best;
+}
+
+// Pair partition ends that face a corridor. Each end pairs with its nearest
+// neighbour and with the nearest neighbour in the opposite direction.
+// Nearest-only pairing pairs evenly spaced ends two by two, and every other
+// room gets no door. That was the live-review bug; do not simplify this.
+export function pairPartitionEnds(ends, opts) {
+  const o = wtIsObject(opts) ? opts : {};
+  const minGap = Number.isFinite(o.minGap) ? o.minGap : 4;
+  const maxGap = Number.isFinite(o.maxGap) ? o.maxGap : 30;
+  const pairs = new Map();
+  (ends || []).forEach((end, i) => {
+    const near = (ends || [])
+      .map((other, j) => ({ j, d: wtDist(end.point, other.point) }))
+      .filter(x => x.j !== i && x.d >= minGap && x.d <= maxGap && !(o.blocked && o.blocked(end, ends[x.j])))
+      .sort((x, y) => x.d - y.d);
+    if (!near.length) return;
+    const add = j => {
+      const key = [Math.min(i, j), Math.max(i, j)].join('-');
+      if (!pairs.has(key)) {
+        pairs.set(key, { a: ends[Math.min(i, j)], b: ends[Math.max(i, j)],
+          center: wtMid(ends[i].point, ends[j].point), distance: wtDist(ends[i].point, ends[j].point) });
+      }
+    };
+    add(near[0].j);
+    const first = wtSegDir(end.point, ends[near[0].j].point);
+    const opposite = near.find(x => {
+      const d = wtSegDir(end.point, ends[x.j].point);
+      return d[0] * first[0] + d[1] * first[1] < -0.5;
+    });
+    if (opposite) add(opposite.j);
+  });
+  const paired = new Set();
+  for (const p of pairs.values()) { paired.add(p.a); paired.add(p.b); }
+  return { pairs: [...pairs.values()], unpaired: (ends || []).filter(e => !paired.has(e)) };
+}
+
+// Split wall candidates at collinear endpoints and at crossings, then merge
+// identical pieces. A shared edge of two rooms becomes one wall, with both
+// rooms named as its sources. A corridor outline makes no candidate at all.
+function wtBuildWalls(candidates, cfg) {
+  const splitAt = candidates.map(() => new Set([0, 1]));
+  const projT = (p, s) => {
+    const d = [s.b[0] - s.a[0], s.b[1] - s.a[1]], len2 = d[0] * d[0] + d[1] * d[1];
+    if (len2 < 1e-9) return null;
+    const t = ((p[0] - s.a[0]) * d[0] + (p[1] - s.a[1]) * d[1]) / len2;
+    const q = [s.a[0] + d[0] * t, s.a[1] + d[1] * t];
+    return wtDist(p, q) < 0.02 && t > 1e-4 && t < 1 - 1e-4 ? t : null;
+  };
+  candidates.forEach((s, i) => {
+    candidates.forEach((other, j) => {
+      if (i === j || Math.abs(s.z - other.z) > 0.01) return;
+      for (const p of [other.a, other.b]) { const t = projT(p, s); if (t !== null) splitAt[i].add(t); }
+      // A crossing (a partition through a wall) splits both segments.
+      const d1 = [s.b[0] - s.a[0], s.b[1] - s.a[1]], d2 = [other.b[0] - other.a[0], other.b[1] - other.a[1]];
+      const den = d1[0] * d2[1] - d1[1] * d2[0];
+      if (Math.abs(den) > 1e-9) {
+        const t = ((other.a[0] - s.a[0]) * d2[1] - (other.a[1] - s.a[1]) * d2[0]) / den;
+        const u = ((other.a[0] - s.a[0]) * d1[1] - (other.a[1] - s.a[1]) * d1[0]) / den;
+        if (t > 1e-4 && t < 1 - 1e-4 && u > 1e-4 && u < 1 - 1e-4) splitAt[i].add(t);
+      }
+    });
+  });
+  const byKey = new Map();
+  candidates.forEach((s, i) => {
+    const ts = [...splitAt[i]].sort((x, y) => x - y);
+    for (let k = 0; k + 1 < ts.length; k++) {
+      const at = t => [s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t];
+      const a = at(ts[k]), b = at(ts[k + 1]);
+      if (wtDist(a, b) < 0.05) continue;
+      const key = [wtKey(a), wtKey(b)].sort().join('|') + '|' + Math.round(s.z * 100);
+      const hit = byKey.get(key);
+      if (hit) {
+        if (!hit.sources.includes(s.sourceId)) hit.sources.push(s.sourceId);
+        if (!hit.kinds.includes(s.kind)) hit.kinds.push(s.kind);
+      } else {
+        byKey.set(key, { id: 'wall-' + byKey.size, a, b, z0: s.z, z1: s.z + cfg.clearHeight,
+          thickness: cfg.wallThickness, sources: [s.sourceId], kinds: [s.kind] });
+      }
+    }
+  });
+  return [...byKey.values()];
+}
+
+// The solid pieces of every wall after the door openings cut it: side pieces
+// at full height and a head piece above each opening. A piece is a thick
+// segment; wallBoxCorners gives its two faces, top and end caps.
+export function wallPieces(model) {
+  const pieces = [];
+  for (const wall of (model && model.walls) || []) {
+    const len = wtDist(wall.a, wall.b), dir = wtSegDir(wall.a, wall.b);
+    const cuts = [];
+    for (const o of model.openings || []) {
+      if (Math.abs(o.z - wall.z0) > 0.01) continue;
+      const od = wtSegDir(o.a, o.b);
+      if (Math.abs(od[0] * dir[0] + od[1] * dir[1]) < 0.999) continue;
+      if (wtPointSegDist(o.center, wall.a, wall.b) > 0.05) continue;
+      const t = p => (p[0] - wall.a[0]) * dir[0] + (p[1] - wall.a[1]) * dir[1];
+      const t0 = Math.max(0, Math.min(t(o.a), t(o.b))), t1 = Math.min(len, Math.max(t(o.a), t(o.b)));
+      if (t1 - t0 > 0.01) cuts.push({ t0, t1, head: wall.z0 + o.head });
+    }
+    cuts.sort((x, y) => x.t0 - y.t0);
+    const at = t => [wall.a[0] + dir[0] * t, wall.a[1] + dir[1] * t];
+    let cursor = 0;
+    const push = (t0, t1, z0, z1, kind) => {
+      if (t1 - t0 > 0.01 && z1 - z0 > 0.01) {
+        pieces.push({ wallId: wall.id, a: at(t0), b: at(t1), z0, z1, thickness: wall.thickness, kind });
+      }
+    };
+    for (const cut of cuts) {
+      push(cursor, Math.max(cursor, cut.t0), wall.z0, wall.z1, 'wall');
+      push(cut.t0, cut.t1, cut.head, wall.z1, 'head');
+      cursor = Math.max(cursor, cut.t1);
+    }
+    push(cursor, len, wall.z0, wall.z1, 'wall');
+  }
+  return pieces;
+}
+
+// Eight corners and six faces of one thick wall piece. The end caps read as
+// door jambs at an opening. Face order: face A, face B, top, bottom, cap A,
+// cap B. Each face lists four corner indices.
+export function wallBoxCorners(piece) {
+  const dir = wtSegDir(piece.a, piece.b), n = [-dir[1], dir[0]], h = piece.thickness / 2;
+  const off = (p, s, z) => [p[0] + n[0] * h * s, p[1] + n[1] * h * s, z];
+  const corners = [
+    off(piece.a, 1, piece.z0), off(piece.b, 1, piece.z0), off(piece.b, 1, piece.z1), off(piece.a, 1, piece.z1),
+    off(piece.a, -1, piece.z0), off(piece.b, -1, piece.z0), off(piece.b, -1, piece.z1), off(piece.a, -1, piece.z1),
+  ];
+  return { corners, faces: [[0, 1, 2, 3], [5, 4, 7, 6], [3, 2, 6, 7], [4, 5, 1, 0], [4, 0, 3, 7], [1, 5, 6, 2]] };
+}
+
+// The corridor-side normal at a door: the mean of the directions that stay
+// in a corridor, sampled around the door. A sign mounted with this normal
+// faces the people who walk past. The fallback is the edge outward normal.
+export function meanWalkableNormal(model, center, fallback) {
+  const corridors = ((model && model.surfaces) || []).filter(s => s.kind === 'corridor');
+  let mx = 0, my = 0, n = 0;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2, d = [Math.cos(a), Math.sin(a)];
+    const p = [center[0] + d[0] * 2, center[1] + d[1] * 2];
+    if (corridors.some(c => wtInSurface(c, p))) { mx += d[0]; my += d[1]; n++; }
+  }
+  if (n && Math.hypot(mx, my) > 1e-6) return wtUnit([mx, my]);
+  return fallback ? wtUnit(fallback) : [0, 1];
+}
+
+function wtStairFlights(surface, cfg) {
+  const b = surface.bounds, w = b.max[0] - b.min[0], d = b.max[1] - b.min[1];
+  const alongX = w >= d, long = alongX ? w : d, short = alongX ? d : w;
+  const landing = Math.min(4, long * 0.25), run = Math.max(1, long - landing - 1);
+  const rise = cfg.floorToFloor / 2, steps = Math.max(2, Math.ceil(rise / (7 / 12)));
+  const tread = run / steps, riser = rise / steps;
+  const flightWidth = Math.max(1, (short - 1.5) / 2);
+  const flights = [];
+  for (let f = 0; f < 2; f++) {
+    const side = f === 0 ? -1 : 1, list = [];
+    for (let i = 0; i < steps; i++) {
+      const along = 0.5 + tread * (i + 0.5);
+      const fromStart = f === 0 ? along : long - along;
+      const across = short / 2 + side * (flightWidth / 2 + 0.25);
+      const cx = alongX ? b.min[0] + fromStart : b.min[0] + across;
+      const cy = alongX ? b.min[1] + across : b.min[1] + fromStart;
+      const zTop = surface.z + rise * f + riser * (i + 1);
+      list.push({ center: [cx, cy, zTop], size: alongX ? [tread, flightWidth] : [flightWidth, tread],
+        z0: zTop - riser, z1: zTop });
+    }
+    flights.push({ direction: f === 0 ? 1 : -1, width: flightWidth, steps: list });
+  }
+  return flights;
+}
+
+// Build the walk-through model from a model file. Pure data in, pure data
+// out. A file with no plan surfaces gives available: false and empty lists,
+// and the page stays as it was. Rooms with no door are named, not hidden.
+export function buildWalkthrough(data, overrides) {
+  const cfg = walkthroughConfig(data, overrides);
+  const elements = wtIsObject(data) && Array.isArray(data.elements) ? data.elements : [];
+  const surfaces = [];
+  for (const el of elements) {
+    const kind = planSurfaceKind(el, cfg);
+    if (!kind || kind === 'partition') continue;
+    if (!el.mesh || !isFlatMesh(el.mesh.vertices || [])) continue;
+    const edges = surfaceOutlineEdges(el);
+    if (!edges.length) continue;
+    const b = elementBounds(el);
+    surfaces.push({ id: el.id, kind, name: typeof el.name === 'string' ? el.name : '', label: wtLabel(el),
+      layer: elementLayer(el), z: b.min[2], edges, polygons: wtPolygons(edges),
+      bounds: { min: [b.min[0], b.min[1]], max: [b.max[0], b.max[1]] },
+      center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2], doorId: null });
+  }
+  const empty = { available: false, config: cfg, surfaces, walls: [], openings: [], doors: [], signs: [],
+    elevators: [], stairs: [], ceiling: { z: null, triangles: [] }, walkable: null, bounds: null,
+    noDoorRooms: [], unpairedPartitionEnds: [], floorZ: null };
+  if (!surfaces.length) return empty;
+  const corridors = surfaces.filter(s => s.kind === 'corridor');
+  const floorZ = surfaces.slice().sort((x, y) =>
+    surfaces.filter(s => Math.abs(s.z - x.z) < 0.01).length - surfaces.filter(s => Math.abs(s.z - y.z) < 0.01).length).pop().z;
+
+  // Partition lines: paths of kind "partition", and thin partition elements
+  // read as their centerline. Their ends can pair into room-front doors.
+  const partitionSegs = [], partitionEnds = [];
+  const addPartitionLine = (points, sourceId, z) => {
+    for (let i = 0; i + 1 < points.length; i++) {
+      partitionSegs.push({ a: points[i], b: points[i + 1], z, kind: 'partition', sourceId });
+    }
+    if (points.length >= 2) {
+      partitionEnds.push({ point: points[0], dir: wtSegDir(points[1], points[0]), sourceId, z });
+      const last = points[points.length - 1];
+      partitionEnds.push({ point: last, dir: wtSegDir(points[points.length - 2], last), sourceId, z });
+    }
+  };
+  for (const path of normalizePaths(data).paths) {
+    if (/^partition/.test(path.kind) && path.points.length >= 2) {
+      addPartitionLine(path.points.map(p => [p[0], p[1]]), path.id || 'partition-path', path.points[0][2] || floorZ);
+    }
+  }
+  for (const el of elements) {
+    if (planSurfaceKind(el, cfg) !== 'partition' || !el.mesh || !isFlatMesh(el.mesh.vertices || [])) continue;
+    const b = elementBounds(el), w = b.max[0] - b.min[0], d = b.max[1] - b.min[1];
+    if (Math.min(w, d) > 1.5) continue; // a wide partition surface is a zone, not a line; map its layer
+    const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
+    addPartitionLine(w >= d ? [[b.min[0], c[1]], [b.max[0], c[1]]] : [[c[0], b.min[1]], [c[0], b.max[1]]], el.id, b.min[2]);
+  }
+
+  const model = { available: true, config: cfg, surfaces, walls: [], openings: [], doors: [], signs: [],
+    elevators: [], stairs: [], ceiling: { z: floorZ + cfg.clearHeight, triangles: [] },
+    walkable: null, bounds: null, noDoorRooms: [], unpairedPartitionEnds: [], floorZ };
+  const candidates = [];
+  for (const s of surfaces) {
+    if (s.kind === 'corridor') continue; // corridor surfaces make no walls
+    for (const e of s.edges) candidates.push({ a: e.a, b: e.b, z: s.z, kind: s.kind, sourceId: s.id });
+  }
+  candidates.push(...partitionSegs);
+
+  const addDoor = (kind, surface, run, width, head, label) => {
+    const len = wtDist(run.edge.a, run.edge.b);
+    const lo = Math.max(width / 2, run.t0 + width / 2), hi = Math.min(len - width / 2, run.t1 - width / 2);
+    const centerT = lo <= hi ? Math.max(lo, Math.min(hi, (run.t0 + run.t1) / 2))
+      : Math.max(width / 2, Math.min(len - width / 2, (run.t0 + run.t1) / 2));
+    const center = [run.edge.a[0] + run.dir[0] * centerT, run.edge.a[1] + run.dir[1] * centerT];
+    const normal = meanWalkableNormal(model, center, run.normal);
+    const a = [center[0] - run.dir[0] * width / 2, center[1] - run.dir[1] * width / 2];
+    const b = [center[0] + run.dir[0] * width / 2, center[1] + run.dir[1] * width / 2];
+    const door = { id: 'door-' + model.doors.length, kind, surfaceId: surface ? surface.id : null,
+      center, a, b, dir: run.dir, normal, width, head, z: surface ? surface.z : floorZ, label: label || '' };
+    model.doors.push(door);
+    model.openings.push({ center, a, b, head, z: door.z, kind, doorId: door.id });
+    if (surface) surface.doorId = door.id;
+    if (label) {
+      const signCenter = [center[0] + normal[0] * (cfg.wallThickness / 2 + 0.03),
+        center[1] + normal[1] * (cfg.wallThickness / 2 + 0.03), door.z + head + 0.7];
+      model.signs.push({ id: 'sign-' + model.signs.length, doorId: door.id, text: label, center: signCenter,
+        normal, dir: run.dir, width: Math.max(1.6, Math.min(4, label.length * 0.32)), height: WALKTHROUGH.signHeight });
+    }
+    return door;
+  };
+
+  for (const s of surfaces) {
+    if (s.kind === 'room' || s.kind === 'stair') {
+      const run = wtCorridorRun(s, corridors);
+      if (run && run.length >= cfg.doorWidth) addDoor(s.kind, s, run, cfg.doorWidth, cfg.doorHead, s.label);
+      else model.noDoorRooms.push({ id: s.id, label: s.label, kind: s.kind,
+        reason: run ? 'corridor-facing edge is shorter than the door width' : 'no corridor-facing edge' });
+    }
+    if (s.kind === 'stair') model.stairs.push({ id: s.id, surfaceId: s.id, doorId: s.doorId, flights: wtStairFlights(s, cfg) });
+    if (s.kind === 'elevator') {
+      // Steel door pair on the lobby face only. Shaft faces toward a
+      // corridor behind the bank stay plain walls, with no opening.
+      const run = wtCorridorRun(s, corridors);
+      let door = null;
+      if (run && run.length >= cfg.elevatorDoorWidth) {
+        door = addDoor('elevator', s, run, cfg.elevatorDoorWidth, WALKTHROUGH.elevatorDoorHeight, '');
+      }
+      model.elevators.push({ id: s.id, surfaceId: s.id, doorId: door ? door.id : null,
+        center: door ? door.center : s.center, dir: door ? door.dir : [1, 0], normal: door ? door.normal : [0, 1],
+        width: cfg.elevatorDoorWidth, height: WALKTHROUGH.elevatorDoorHeight, z: s.z,
+        panels: door ? [-1, 1].map(side => ({ side, width: cfg.elevatorDoorWidth / 2,
+          center: [door.center[0] + door.dir[0] * side * cfg.elevatorDoorWidth / 4
+            + door.normal[0] * (cfg.wallThickness / 2 + 0.02),
+          door.center[1] + door.dir[1] * side * cfg.elevatorDoorWidth / 4
+            + door.normal[1] * (cfg.wallThickness / 2 + 0.02)] })) : [] });
+    }
+  }
+
+  // Room fronts from partition ends, for plans where the rooms are one zone
+  // surface and the partitions carry the room divisions.
+  const facingEnds = partitionEnds.filter(end => {
+    const probes = [0.5, 1, 1.5].map(t => [end.point[0] + end.dir[0] * t, end.point[1] + end.dir[1] * t]);
+    return probes.some(p => corridors.some(c => wtInSurface(c, p)));
+  });
+  const solids = surfaces.filter(s => ['core', 'elevator', 'stair'].includes(s.kind));
+  const { pairs, unpaired } = pairPartitionEnds(facingEnds, {
+    blocked: (x, y) => {
+      const mid = wtMid(x.point, y.point);
+      if (solids.some(s => wtInSurface(s, mid))) return true;
+      // A front wall lies on the corridor edge. A pair across the corridor
+      // would wall the corridor shut; its midpoint sits deep inside it.
+      return corridors.some(c => wtInSurface(c, mid)
+        && Math.min(...c.edges.map(e => wtPointSegDist(mid, e.a, e.b))) > 1);
+    },
+  });
+  model.unpairedPartitionEnds = unpaired.map(e => ({ point: e.point, sourceId: e.sourceId }));
+  for (const pair of pairs) {
+    if (model.doors.some(d => wtDist(d.center, pair.center) < 2)) continue;
+    candidates.push({ a: pair.a.point, b: pair.b.point, z: floorZ, kind: 'partition-front', sourceId: 'partition-front' });
+    const behind = [pair.center[0], pair.center[1]];
+    const room = surfaces.find(s => s.kind === 'room' && !s.doorId
+      && wtInSurface(s, [behind[0] - pair.a.dir[0] * 2, behind[1] - pair.a.dir[1] * 2]));
+    const dir = wtSegDir(pair.a.point, pair.b.point);
+    const run = { edge: { a: pair.a.point, b: pair.b.point }, dir, normal: pair.a.dir, t0: 0, t1: pair.distance };
+    const door = addDoor('partition', room || null, run, cfg.doorWidth, cfg.doorHead, room ? room.label : '');
+    if (room) model.noDoorRooms = model.noDoorRooms.filter(r => r.id !== room.id);
+    door.partitionPair = [pair.a.point, pair.b.point];
+  }
+
+  model.walls = wtBuildWalls(candidates, cfg);
+
+  // Ceiling: the floor surfaces lifted to the clear height. The exterior
+  // footprint is not a floor, so it makes no ceiling. No wall or ceiling
+  // shadow: the page keeps shadow maps off and both materials unshadowed.
+  const surfaceById = new Map(surfaces.map(s => [String(s.id), s]));
+  for (const el of elements) {
+    const s = surfaceById.get(String(el.id));
+    if (!s || s.kind === 'exterior') continue;
+    const v = el.mesh.vertices, idx = el.mesh.indices;
+    for (let t = 0; t + 2 < idx.length; t += 3) {
+      const tri = [idx[t], idx[t + 1], idx[t + 2]].map(i => [v[i * 3], v[i * 3 + 1], s.z + cfg.clearHeight]);
+      model.ceiling.triangles.push(tri);
+    }
+  }
+
+  const xs = surfaces.flatMap(s => [s.bounds.min[0], s.bounds.max[0]]);
+  const ys = surfaces.flatMap(s => [s.bounds.min[1], s.bounds.max[1]]);
+  model.bounds = { min: [Math.min(...xs), Math.min(...ys)], max: [Math.max(...xs), Math.max(...ys)] };
+  // Walkable cells for the chase camera: corridor cells and door thresholds.
+  let cell = cfg.cellSize;
+  const span = [model.bounds.max[0] - model.bounds.min[0], model.bounds.max[1] - model.bounds.min[1]];
+  while (span[0] / cell > 400 || span[1] / cell > 400) cell *= 2;
+  const cols = Math.max(1, Math.ceil(span[0] / cell)), rows = Math.max(1, Math.ceil(span[1] / cell));
+  const cells = new Array(cols * rows).fill(0);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = [model.bounds.min[0] + (c + 0.5) * cell, model.bounds.min[1] + (r + 0.5) * cell];
+      if (corridors.some(s => wtInSurface(s, p)) || wtDoorThreshold(model, p)) cells[r * cols + c] = 1;
+    }
+  }
+  model.walkable = { origin: model.bounds.min.slice(), cellSize: cell, cols, rows, cells };
+  return model;
+}
+
+function wtDoorThreshold(model, p) {
+  return (model.doors || []).some(d => {
+    const rel = [p[0] - d.center[0], p[1] - d.center[1]];
+    const along = rel[0] * d.dir[0] + rel[1] * d.dir[1];
+    const across = rel[0] * d.normal[0] + rel[1] * d.normal[1];
+    return Math.abs(along) <= d.width / 2 && Math.abs(across) <= 1;
+  });
+}
+
+// Is a plan point on a walkable cell (a corridor, or a door threshold)?
+export function walkableAt(model, x, y) {
+  if (!model || !model.walkable) return false;
+  const p = [x, y];
+  if (model.surfaces.some(s => s.kind === 'corridor' && wtInSurface(s, p))) return true;
+  if (wtDoorThreshold(model, p)) return true;
+  const w = model.walkable;
+  const c = Math.floor((x - w.origin[0]) / w.cellSize), r = Math.floor((y - w.origin[1]) / w.cellSize);
+  return c >= 0 && r >= 0 && c < w.cols && r < w.rows && w.cells[r * w.cols + c] === 1;
+}
+
+// The room, stair or elevator surface that holds a plan point, or null in a
+// corridor. The follow camera parks at the door of this space.
+export function spaceAt(model, x, y) {
+  if (!model) return null;
+  return model.surfaces.find(s => ['room', 'stair', 'elevator'].includes(s.kind) && wtInSurface(s, [x, y])) || null;
+}
+
+// A flat sign on the corridor face of the wall, never a sprite. The page
+// also draws an HTML tag at the sign center, projected each frame, so the
+// text stays sharp and keeps its size in plan and in perspective. A sprite
+// with sizeAttenuation off shrinks under an orthographic camera, and a
+// camera-facing sprite cuts into the wall at an angle.
+export function signVisible(sign, cameraPos, viewDir, isParallel) {
+  if (!sign || !cameraPos) return false;
+  if (isParallel && viewDir && Math.abs(viewDir[2]) > 0.7) return true; // plan: labels read from above
+  const toCam = [cameraPos[0] - sign.center[0], cameraPos[1] - sign.center[1]];
+  const n = Math.hypot(toCam[0], toCam[1]);
+  if (n < 1e-6) return false;
+  return (toCam[0] * sign.normal[0] + toCam[1] * sign.normal[1]) / n > 0.05;
+}
+
+// Frame-rate independent easing share for one frame of dt seconds. A fixed
+// share per frame drags at a low frame rate.
+export function easeFactor(dt, rate) {
+  if (!(dt > 0)) return 0;
+  return 1 - Math.exp(-rate * Math.min(dt, 0.25));
+}
+
+// The signed short-way angle from a to b, in radians.
+export function angleDelta(a, b) { return wrapAngle(b - a); }
+
+export function createFollow(person, model, opts) {
+  const state = { personId: person ? person.id : null, pos: null, target: null,
+    heading: person && Number.isFinite(person.heading) ? person.heading : 0,
+    parked: false, doorId: null, wantedPos: null, initialized: false, frozen: false };
+  if (person && model) followStep(state, person, 0, model, opts);
+  return state;
+}
+
+// The walkable cell center nearest an ideal chase point, with a clear
+// walkable line to the person. Used when stepping straight back leaves the
+// corridor, for example at the end of a corridor or in a bend.
+function wtNearestWalkable(model, ideal, personPos, radius) {
+  const w = model.walkable;
+  if (!w) return null;
+  let best = null;
+  const c0 = Math.max(0, Math.floor((ideal[0] - radius - w.origin[0]) / w.cellSize));
+  const c1 = Math.min(w.cols - 1, Math.ceil((ideal[0] + radius - w.origin[0]) / w.cellSize));
+  const r0 = Math.max(0, Math.floor((ideal[1] - radius - w.origin[1]) / w.cellSize));
+  const r1 = Math.min(w.rows - 1, Math.ceil((ideal[1] + radius - w.origin[1]) / w.cellSize));
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      if (!w.cells[r * w.cols + c]) continue;
+      const p = [w.origin[0] + (c + 0.5) * w.cellSize, w.origin[1] + (r + 0.5) * w.cellSize];
+      const d = wtDist(p, ideal);
+      if (d > radius || (best && d >= best.d)) continue;
+      let clear = true;
+      const steps = Math.max(1, Math.ceil(wtDist(p, personPos)));
+      for (let s = 1; clear && s < steps; s++) {
+        clear = walkableAt(model,
+          p[0] + (personPos[0] - p[0]) * s / steps, p[1] + (personPos[1] - p[1]) * s / steps);
+      }
+      if (clear) best = { p, d };
+    }
+  }
+  return best ? best.p : null;
+}
+
+// One follow step. Ease the camera pose and target toward the wanted pose,
+// ease the heading by angle the short way round, and cap the turn rate. A
+// vector lerp of the heading passes through zero on a U-turn and flips the
+// camera. The chase camera steps back only over walkable cells. While the
+// person is inside a room, the camera stays parked at the door.
+export function followStep(state, person, dt, model, opts) {
+  if (!state || !person || !model || !model.available) return state;
+  const o = wtIsObject(opts) ? opts : {};
+  const chase = wtNum(o.chaseDistance, model.config.chaseDistance, 2, 40);
+  const px = person.pos[0], py = person.pos[1];
+  const floorZ = Number.isFinite(person.pos[2]) ? person.pos[2] : model.floorZ;
+  const eyeZ = floorZ + WALKTHROUGH.eye;
+
+  if (dt > 0 && Number.isFinite(person.heading)) {
+    const delta = angleDelta(state.heading, person.heading);
+    const eased = delta * easeFactor(dt, WALKTHROUGH.headingRate);
+    const cap = WALKTHROUGH.turnRateCap * Math.min(dt, 0.25);
+    state.heading = wrapAngle(state.heading + Math.max(-cap, Math.min(cap, eased)));
+  } else if (!state.initialized && Number.isFinite(person.heading)) {
+    state.heading = person.heading;
+  }
+  const headVec = [Math.cos(state.heading), Math.sin(state.heading)];
+  const space = spaceAt(model, px, py);
+  const door = space && space.doorId ? model.doors.find(d => d.id === space.doorId) : null;
+  let wantedPos, wantedTarget, parked = false;
+  if (door) {
+    parked = true;
+    const tries = [WALKTHROUGH.parkDistance, 3, 2, 5, 6, 8];
+    const dist = tries.find(d => walkableAt(model,
+      door.center[0] + door.normal[0] * d, door.center[1] + door.normal[1] * d)) || WALKTHROUGH.parkDistance;
+    wantedPos = [door.center[0] + door.normal[0] * dist, door.center[1] + door.normal[1] * dist, eyeZ];
+    wantedTarget = [px, py, floorZ + 4.5];
+  } else {
+    wantedPos = null;
+    for (let d = chase; d >= WALKTHROUGH.minChaseDistance - 1e-9; d -= 0.5) {
+      const cand = [px - headVec[0] * d, py - headVec[1] * d];
+      let clear = walkableAt(model, cand[0], cand[1]);
+      for (let s = 1; clear && s < d; s += 1) {
+        clear = walkableAt(model, px - headVec[0] * s, py - headVec[1] * s);
+      }
+      if (clear) { wantedPos = [cand[0], cand[1], eyeZ]; break; }
+    }
+    if (!wantedPos) {
+      const near = wtNearestWalkable(model, [px - headVec[0] * chase, py - headVec[1] * chase], [px, py], chase + 2);
+      wantedPos = near ? [near[0], near[1], eyeZ] : (state.pos ? state.pos.slice() : [px, py, eyeZ]);
+    }
+    wantedTarget = [px + headVec[0] * WALKTHROUGH.lookAhead, py + headVec[1] * WALKTHROUGH.lookAhead, floorZ + 5];
+  }
+  state.parked = parked;
+  state.doorId = door ? door.id : null;
+  state.wantedPos = wantedPos.slice();
+  if (!state.initialized || !(dt > 0)) {
+    if (!state.initialized) { state.pos = wantedPos.slice(); state.target = wantedTarget.slice(); state.initialized = true; }
+    return state;
+  }
+  const kp = easeFactor(dt, WALKTHROUGH.poseRate), kt = easeFactor(dt, WALKTHROUGH.targetRate);
+  state.pos = state.pos.map((v, i) => v + (wantedPos[i] - v) * kp);
+  state.target = state.target.map((v, i) => v + (wantedTarget[i] - v) * kt);
+  return state;
+}
+
+// People within about 3 ft of an eye-level camera are not drawn. The tour
+// camera walked through people in the lobby; a figure that fills the screen
+// reads as a wall. Plan distance decides, because the eye is 5.5 ft up.
+export function visiblePeople(people, cameraPos, hideFt) {
+  const hide = Number.isFinite(hideFt) ? hideFt : WALKTHROUGH.hideNearFt;
+  return (people || []).filter(p => !cameraPos
+    || Math.hypot(p.pos[0] - cameraPos[0], p.pos[1] - cameraPos[1]) >= hide);
+}
+
+// Pick a small person by distance to the ray, not by mesh raycast. The
+// nearest person within about 18 px at their distance wins. The pixel size
+// at a distance comes from the vertical field of view and the viewport
+// height in pixels. Returns { person, pixelDistance, distance } or null.
+export function pickPerson(people, origin, dir, opts) {
+  const o = wtIsObject(opts) ? opts : {};
+  const pickPx = Number.isFinite(o.pickPx) ? o.pickPx : WALKTHROUGH.pickPx;
+  const heightPx = Number.isFinite(o.viewportHeightPx) && o.viewportHeightPx > 0 ? o.viewportHeightPx : 800;
+  const fov = Number.isFinite(o.fovDeg) ? o.fovDeg : WALK.fov;
+  const d = wtUnit3(dir);
+  let best = null;
+  for (const person of people || []) {
+    const chest = [person.pos[0], person.pos[1], (Number.isFinite(person.pos[2]) ? person.pos[2] : 0) + 3];
+    const rel = [chest[0] - origin[0], chest[1] - origin[1], chest[2] - origin[2]];
+    const along = rel[0] * d[0] + rel[1] * d[1] + rel[2] * d[2];
+    if (along <= 0) continue;
+    const perp = Math.hypot(rel[0] - d[0] * along, rel[1] - d[1] * along, rel[2] - d[2] * along);
+    const worldPerPixel = Number.isFinite(o.worldPerPixel) && o.worldPerPixel > 0
+      ? o.worldPerPixel // parallel (plan) camera: the caller gives the scale
+      : (2 * along * Math.tan((fov * DEG) / 2)) / heightPx;
+    const pixelDistance = perp / worldPerPixel;
+    if (pixelDistance <= pickPx && (!best || pixelDistance < best.pixelDistance)) {
+      best = { person, pixelDistance, distance: along };
+    }
+  }
+  return best;
+}
+
+function wtUnit3(v) {
+  const n = Math.hypot(v[0], v[1], v[2]);
+  return n > 1e-9 ? [v[0] / n, v[1] / n, v[2] / n] : [1, 0, 0];
+}
+
+// Role colours for minimap dots and simple figures. The viewer interface
+// stays gray; role colour is the one hue exception, called out in the PR,
+// because a role dot in gray does not read at minimap size.
+const WT_ROLE_COLORS = ['#c0392b', '#2471a3', '#229954', '#b7950b', '#7d3c98', '#ca6f1e', '#148f77', '#922b21'];
+export function roleColor(role) {
+  const s = String(role || 'person');
+  let h = 0;
+  for (const ch of s) h = (Math.imul(h, 31) + ch.codePointAt(0)) >>> 0;
+  return WT_ROLE_COLORS[h % WT_ROLE_COLORS.length];
+}
+
+// Minimap projection: north up, east right, fit the plan bounds into the
+// box with padding. The same layout projects walls, people and the cone,
+// so the cone matches the view direction by construction.
+export function minimapLayout(bounds, width, height, padding) {
+  const pad = Number.isFinite(padding) ? padding : 8;
+  const w = Math.max(10, width), h = Math.max(10, height);
+  const spanX = Math.max(1, bounds.max[0] - bounds.min[0]);
+  const spanY = Math.max(1, bounds.max[1] - bounds.min[1]);
+  const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanY);
+  return { bounds, width: w, height: h, padding: pad, scale,
+    originX: (w - spanX * scale) / 2, originY: (h - spanY * scale) / 2 };
+}
+
+export function minimapProject(layout, x, y) {
+  return [layout.originX + (x - layout.bounds.min[0]) * layout.scale,
+    layout.originY + (layout.bounds.max[1] - y) * layout.scale];
+}
+
+// The camera field-of-view cone in plan points: apex at the camera, arc
+// across the view direction. Heading is the plan angle from +X toward +Y.
+export function fovConePoints(pos, heading, fovDeg, radiusFt) {
+  const fov = (Number.isFinite(fovDeg) ? fovDeg : WALK.fov) * DEG;
+  const r = Number.isFinite(radiusFt) ? radiusFt : 18;
+  const pts = [[pos[0], pos[1]]];
+  for (let i = 0; i <= 8; i++) {
+    const a = heading - fov / 2 + (fov * i) / 8;
+    pts.push([pos[0] + Math.cos(a) * r, pos[1] + Math.sin(a) * r]);
+  }
+  return pts;
+}
+
+// One minimap frame as plain data: corridor polygons, wall segments, people
+// as role-coloured dots, nurse calls as rings, and the camera cone. The
+// page draws this list on a 2D canvas in the right column while following.
+export function minimapDrawList(model, people, calls, camera, layout, t) {
+  if (!model || !model.available || !layout) return null;
+  const proj = p => minimapProject(layout, p[0], p[1]);
+  const time = Number.isFinite(t) ? t : 0;
+  return {
+    corridors: model.surfaces.filter(s => s.kind === 'corridor')
+      .map(s => s.polygons.map(poly => poly.map(proj))),
+    walls: model.walls.map(w => [proj(w.a), proj(w.b)]),
+    doors: model.doors.map(d => [proj(d.a), proj(d.b)]),
+    people: (people || []).map(p => ({ id: p.id, role: p.role || 'person',
+      color: roleColor(p.role), at: proj(p.pos) })),
+    calls: (calls || []).map(c => ({ id: c.id, at: proj(c.pos),
+      radius: 6 + 3 * (0.5 + 0.5 * Math.sin(time * 4)) })),
+    cone: camera ? fovConePoints(camera.pos, camera.heading, camera.fovDeg).map(proj) : [],
+    camera: camera ? { at: proj(camera.pos), heading: camera.heading } : null,
+  };
+}
+
+// One elevator car cycle: doors open 1.2 s, hold 4 to 7 s, close 1.2 s,
+// then the car is away 15 to 40 s. Hold and away come from the seeded
+// source per cycle, so the same time gives the same state. The simulation
+// drives the doors; a random wait does not stand in for the elevators.
+export function elevatorDoorState(t, carIndex, seed) {
+  const index = Number.isFinite(carIndex) ? Math.abs(Math.floor(carIndex)) : 0;
+  let time = Math.max(0, Number.isFinite(t) ? t : 0) + index * 7.3;
+  for (let cycle = 0; cycle < 100000; cycle++) {
+    const rng = createSeededRng(String(seed === undefined ? 1 : seed) + ':' + index + ':' + cycle);
+    const hold = rng.range(WALKTHROUGH.elevatorHold[0], WALKTHROUGH.elevatorHold[1]);
+    const away = rng.range(WALKTHROUGH.elevatorAway[0], WALKTHROUGH.elevatorAway[1]);
+    const total = WALKTHROUGH.elevatorOpen + hold + WALKTHROUGH.elevatorClose + away;
+    if (time >= total) { time -= total; continue; }
+    if (time < WALKTHROUGH.elevatorOpen) {
+      return { phase: 'opening', open: time / WALKTHROUGH.elevatorOpen, hold, away };
+    }
+    time -= WALKTHROUGH.elevatorOpen;
+    if (time < hold) return { phase: 'hold', open: 1, hold, away };
+    time -= hold;
+    if (time < WALKTHROUGH.elevatorClose) {
+      return { phase: 'closing', open: 1 - time / WALKTHROUGH.elevatorClose, hold, away };
+    }
+    return { phase: 'away', open: 0, hold, away };
+  }
+  return { phase: 'away', open: 0, hold: 0, away: 0 };
+}
+
+// Eye-level image quality, as far as this viewer can take it. The renderer
+// already runs with antialias on, which is MSAA on the default framebuffer;
+// the sample count is the browser and GPU choice, not a page setting. There
+// is no post-processing composer in the page, so there is no SMAA pass and
+// no site ambient occlusion to turn off. The offline page embeds only the
+// three.js core module, and the SMAA and AO passes live in addons. What the
+// page does instead: supersample while following when the GPU has headroom,
+// and keep every shadow map off so walls and ceiling cast no shadow.
+export function walkthroughQuality() {
+  return { msaa: true, smaa: false, ambientOcclusion: false, shadows: false,
+    supersampleCap: WALKTHROUGH.supersampleCap };
+}
+
+// The pixel ratio while following or walking at eye level. With GPU
+// headroom, raise the ratio above the device ratio, up to 1.6 times on a
+// 1x display (supersampling). When frames get slow, drop back to the
+// adaptive ratio, which the timer-query check already lowers.
+export function followPixelRatio(devicePixelRatio, scale, gpuMs) {
+  const base = adaptPixelRatio(devicePixelRatio, scale);
+  if (!Number.isFinite(gpuMs) || gpuMs > ADAPT.raiseMs) return base;
+  const dpr = devicePixelRatio || 1;
+  return Math.min(ADAPT.maxRatio, Math.max(base, Math.min(WALKTHROUGH.supersampleCap, dpr * WALKTHROUGH.supersampleCap)));
+}
+
 // ---- Site traffic (issue #318) ----
 // Rhino curves and points on "...::Car Paths::<kind>" layers drive cars.
 // The exporter writes each one as a path: kind is the layer kind, points are
