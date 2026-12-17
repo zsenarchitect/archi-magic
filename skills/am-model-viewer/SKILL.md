@@ -187,21 +187,28 @@ The exporter writes `am-model-viewer/1`. Files with the old name `am-bim-viewer/
   "source": { "title": "Model name", "view": "3D View", "app": "revit" },
   "elements": [{
     "id": 310000, "category": "Walls", "name": "Basic Wall", "family": "Basic Wall", "type": "Generic - 9\"",
-    "level": "Level 1",
+    "level": "Level 1", "layer": "Rooms::Care::Room 101",
     "params": { "Unconnected Height": { "v": 12, "u": "ft" }, "Mark": "W-S" },
     "mesh": { "vertices": [0, 0, 0, 1, 0, 0, 0, 1, 0], "indices": [0, 1, 2] }
   }],
   "annotations": [{ "text": "N (+Y)", "position": [-10, 12, 0] }],
-  "layers": [],
-  "rooms": []
+  "layers": [], "rooms": [],
+  "paths": [{ "kind": "car-path", "points": [[0, 0, 0], [40, 0, 0]] }],
+  "simulation": { "seed": 7, "step": 0.05 }
 }
 ```
 
-`source.app` is `"revit"` or `"rhino"`. Older files with no `source.app` read as `"revit"`. Revit exports use integer element IDs. Rhino exports use object GUID strings as IDs. Top-level `layers` and `rooms` are optional reserved arrays for layer metadata and room summaries. A deadline-capped export adds `"truncated": true`.
+`source.app` is `"revit"` or `"rhino"`. Older files with no `source.app` read as `"revit"`. Revit exports use integer element IDs. Rhino exports use object GUID strings as IDs. Top-level `layers` and `rooms` are optional reserved arrays for layer metadata and room summaries. The element `layer`, top-level `paths` and `simulation` fields are optional simulation data (issue #324); old files without them load as before. See "Simulation foundation" below. A deadline-capped export adds `"truncated": true`.
 
 An element can also have `"color": [r, g, b]` (whole numbers 0 to 255). It is the diffuse colour of the main material of the element, the material with the largest face area. The file holds the colour only, never a material name. The viewer "material" colour button shows it. An element with no colour keeps its category value.
 
 `vertices` is a flat list of x, y, z in feet. `indices` holds three vertex indices for each triangle. A parameter with a unit is `{ "v": number, "u": "ft" | "sq ft" | "cu ft" }`. The panel shows it in feet and metres.
+
+## Simulation foundation (issue #324)
+
+- A file with valid `paths`, or with `"simulation": { "enabled": true }`, runs a continuous fixed-step loop. Every other file keeps the on-demand render. Invalid paths drop out and count; they never block the model.
+- Simulation time moves in fixed steps from a seeded random source, so the same seed repeats the same run. `__bim.debug.frame(t)` steps to time `t` for tests and captures; `__bim.sim` holds `get`, `step` and `freeze`.
+- The full schema, the shared results shape and the scale bounds are in [references/simulation.md](references/simulation.md). Agents come later: #322, then #321, then #323; #318 needs only this foundation.
 
 ## Test hooks (`window.__bim`) and UI interaction checklist
 
@@ -209,13 +216,13 @@ Every interactive viewer feature exposes `get()`, manual `step(...)`, and `freez
 
 ## Tests
 
-From this skill's folder: `npm ci`, then `npm test` (orientation, camera mapping, click and double-click, ground grid, inline SVG, source app handling, and the `tests/scenes/obstacles.json` walk/collision fixture; on the real three.js 0.160.0 cameras), then `npm run mutate` (breaks the code in 46 known ways; every break must make a test fail). Run `python3 -m pytest -q tests` for the Python exporter, privacy read-back, schema, project page, and workspace tests. `npm test` also covers the design system (token and theme blocks, gray-only colors, the clean viewport) the gumball (axis mapping, snap, Esc, undo, the JSON contract), typed values (the unit parser), the view cube, the walk and flat-mesh orientation with the per-category offset rank. In the browser, run `tests/browser-check.js` in the built demo page. It also checks the theme switch, the cursors, the grid at a low angle, the help panel, a gumball drag, typed values, the view cube and the walk. The mod has its own tests: `claude plugin test mods/am-model-viewer`.
+From this skill's folder: `npm ci`, then `npm test` (orientation, camera mapping, click and double-click, ground grid, inline SVG, source app handling, and the `tests/scenes/obstacles.json` walk/collision fixture; on the real three.js 0.160.0 cameras), then `npm run mutate` (breaks the code in 52 known ways; every break must make a test fail). Run `python3 -m pytest -q tests` for the Python exporter, privacy read-back, schema, project page, and workspace tests. `npm test` also covers the design system (token and theme blocks, gray-only colors, the clean viewport) the gumball (axis mapping, snap, Esc, undo, the JSON contract), typed values (the unit parser), the view cube, the walk and flat-mesh orientation with the per-category offset rank. In the browser, run `tests/browser-check.js` in the built demo page. It also checks the theme switch, the cursors, the grid at a low angle, the help panel, a gumball drag, typed values, the view cube and the walk. The mod has its own tests: `claude plugin test mods/am-model-viewer`.
 
 ## Recipes
 
 - [Match the live model to an existing axon drawing](recipes/drawing-to-live-model.md) (issue #272): fit a locked parallel camera from 4 landmark pairs with `scripts/axon_fit.py`, prove it with an overlay, then match the graphics.
 - [Public embed page for a whiteboard](recipes/public-embed.md) (issues #198, #288): clean a public `.3dm` export (rebuild, read back, refuse residue), URL settings (`option`, `bar`, `view`, `display`, `spin`), exact-file link checks with `scripts/embed_settings.py`, stable option ids, plus the three.js pitfalls.
-- [Simulated presentation page](recipes/simulated-presentation.md) (issues #324, #325): the working method for a page with people, traffic, a walk-through or a tour. It has the config-first plan, the verification ladder, the known traps and the rigged-figure pattern.
+- [Simulated presentation page](recipes/simulated-presentation.md) (issues #324, #325): the working method for a page with people, traffic, a walk-through or a tour. It has the config-first plan, the verification ladder, the known traps and the rigged-figure pattern. The schema and loop foundation it builds on is in [references/simulation.md](references/simulation.md).
 
 ## Local project page (issue #187 Phase 1)
 
