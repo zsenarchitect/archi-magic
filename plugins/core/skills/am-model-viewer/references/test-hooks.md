@@ -36,6 +36,12 @@ holds `get()`, `step(dt)` and `freeze(on)`, plus `jumpTo(hour)`,
 in the file, `get().enabled` is false and the page stays as it was.
 See [foot-traffic.md](foot-traffic.md).
 
+Entourage figures (issue #323) follow the same shape:
+`__bim.figures` holds `get()`, `step(dt)` and `freeze(on)`, plus
+`variants()`, `passCounts()`, `overrideCheck()`,
+`wrapOverridePass(pass)`, `registerFigure(name, mesh)` and
+`loadGlb(url, name, opts)`. See [entourage.md](entourage.md).
+
 The walk-through mode (issue #322) follows the same shape:
 `__bim.walkthrough` holds `get()`, `step(dt)` and `freeze(on)`, plus
 `follow(id)`, `stop()`, `setPeople(list)`, `setCalls(list)`, `pick(x, y)`,

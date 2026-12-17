@@ -205,7 +205,10 @@ scale the miles up to hide it.
 People wire into the walk-through with `setPeople`. Calls and
 alarms wire in with `setCalls`. Follow, minimap dots and call rings
 work as in [walkthrough.md](walkthrough.md). A followed nurse stays
-followed inside a room. The camera parks at the door.
+followed inside a room. The camera parks at the door. Each person
+record also carries `speed` and `distanceFt`, so the entourage gait
+phase comes from the ground covered and its amplitude from speed.
+See [entourage.md](entourage.md).
 
 ## Test hooks
 

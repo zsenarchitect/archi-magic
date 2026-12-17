@@ -595,7 +595,7 @@ let walk = null, walkDrag = null, walkClick = null; // first-person walk state (
 let petMode = false, pet = null, petModel = null, petRaf = 0, petLast = 0; // pet mode (see the Pet section)
 let wtModel = null, wtGroup = null, wtSignTags = [], wtPeople = [], wtCalls = []; // walk-through (issue #322, see its section)
 let wtFollow = null, wtFollowRaf = 0, wtFollowLast = 0, wtFrozen = false, wtSavedView = null, wtDebugAim = null;
-const wtPersonMeshes = new Map(), wtCallMeshes = new Map(), wtElevatorPanels = [];
+const wtCallMeshes = new Map(), wtElevatorPanels = [];
 let wtMaterials = null;
 let footSim = null, footFrozen = false, footPeopleOn = true, footHeatOn = true;
 let footHeatFocus = false, footStationTags = [], footHeatUniforms = null;
@@ -2000,7 +2000,7 @@ petBtn.addEventListener('click', () => setPetMode(!petMode));
 // Walls, doors, cores, ceiling and door signs are built from the flat plan
 // surfaces by buildWalkthrough in the core. They show only while following a
 // person. People come from the agent steps through setPeople; this page
-// draws a simple figure per person (rigged figures are #323), role dots and
+// draws rigged entourage figures (#323, see its section below), role dots and
 // nurse-call rings on a minimap in the right column, and a smoothed follow
 // camera. No shadow maps and no ambient occlusion run at eye level.
 const followBtn = document.getElementById('followbtn');
@@ -2083,43 +2083,235 @@ function wtBuildScene() {
   }
 }
 
-function wtPersonMesh(person) {
-  const group = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(roleColor(person.role)) });
-  const bodyGeo = new THREE.CylinderGeometry(0.5, 0.55, 4.2, 12);
-  bodyGeo.rotateX(Math.PI / 2);
-  const body = new THREE.Mesh(bodyGeo, mat);
-  body.position.z = 2.1;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), mat);
-  head.position.z = 4.9;
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.18), mat);
-  nose.position.set(0.55, 0, 4.9);
-  group.add(body, head, nose);
-  group.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
-  return group;
+// ---------- Entourage figures (issue #323) ----------
+// Neutral figures rigged in the vertex shader and dressed by role,
+// drawn instanced: one instanced mesh per figure, role and look. The
+// variants of one figure share the position, normal and rig buffers;
+// only the colours and the gait attribute differ. The colour material
+// and the shadow depth material take the same deformation chunk from
+// the core. This page has no composer and no AO pass; the override
+// guard is the convention for any future pass that renders with an
+// override material (hide the rigged meshes for that pass, or apply
+// the same deformation), with a pass counter as the deterministic
+// check. Role colours are the design exception to the gray-only
+// viewer, as the minimap dots already are.
+const figCfg = figuresConfig(DATA);
+const figGuard = createOverrideGuard();
+const figBases = new Map(); // figure name -> shared buffers and joints
+const figVariants = new Map(); // variant key -> instanced mesh record
+const figState = new Map(); // person id -> gait state
+let figFrozen = false;
+let figLodCounts = { full: 0, simple: 0, dot: 0 };
+const figPassCounts = figGuard.installPassCounter(scene);
+
+function figRegisterFigure(name, mesh) {
+  const segment = segmentFigure(mesh);
+  const { rig, rig2 } = rigFigureMesh(mesh, segment);
+  const base = {
+    name, mesh, segment, joints: segment.joints,
+    index: new THREE.BufferAttribute(mesh.indices, 1),
+    position: new THREE.BufferAttribute(mesh.positions, 3),
+    normal: new THREE.BufferAttribute(mesh.normals, 3),
+    rig: new THREE.BufferAttribute(rig, 4),
+    rig2: new THREE.BufferAttribute(rig2, 4),
+  };
+  figBases.set(name, base);
+  return base;
+}
+figRegisterFigure('standing-a', buildProceduralFigure('standing-a', figCfg.heightFt));
+figRegisterFigure('standing-b', buildProceduralFigure('standing-b', figCfg.heightFt));
+figRegisterFigure('wheelchair', buildProceduralFigure('wheelchair', figCfg.heightFt));
+figRegisterFigure('simple', buildSimpleFigure(figCfg.heightFt));
+figRegisterFigure('dot', buildFigureDot(figCfg.heightFt));
+
+function figPatchMaterial(material, joints) {
+  const shoulder = side => joints.shoulder[side] || [0, side === 'left' ? 0.8 : -0.8, joints.armpitZ];
+  const elbow = side => joints.elbow[side] || [0, side === 'left' ? 0.95 : -0.95, joints.baseZ + 0.58 * joints.heightFt];
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uFigureJoints = { value: new THREE.Vector4(
+      joints.hipZ, joints.kneeZ, joints.ankleZ, joints.armpitZ) };
+    shader.uniforms.uShoulderLeft = { value: new THREE.Vector3(...shoulder('left')) };
+    shader.uniforms.uShoulderRight = { value: new THREE.Vector3(...shoulder('right')) };
+    shader.uniforms.uElbowLeft = { value: new THREE.Vector3(...elbow('left')) };
+    shader.uniforms.uElbowRight = { value: new THREE.Vector3(...elbow('right')) };
+    let vertex = shader.vertexShader;
+    if (vertex.includes('#include <beginnormal_vertex>')) {
+      vertex = vertex.replace('#include <beginnormal_vertex>',
+        'vec3 amPos = position; vec3 amNor = normal; amFigureDeform(amPos, amNor);'
+        + ' vec3 objectNormal = amNor;');
+      vertex = vertex.replace('#include <begin_vertex>', 'vec3 transformed = amPos;');
+    } else {
+      vertex = vertex.replace('#include <begin_vertex>',
+        'vec3 amPos = position; vec3 amNor = normal; amFigureDeform(amPos, amNor);'
+        + ' vec3 transformed = amPos;');
+    }
+    shader.vertexShader = FIGURE_SHADER_HEAD + '\n' + vertex;
+  };
+  material.customProgramCacheKey = () => 'am-figure-rig';
+  return material;
+}
+
+function figVariant(figure, role, look, capacity) {
+  const key = figureVariantKey(figure, role, look);
+  const existing = figVariants.get(key);
+  if (existing && existing.capacity >= capacity) return existing;
+  const base = figBases.get(figure);
+  if (!base) return null;
+  if (existing) { // grow: a bigger gait attribute and instance buffer
+    scene.remove(existing.mesh);
+    figGuard.remove(existing.mesh);
+    figVariants.delete(key);
+  }
+  const cap = Math.max(16, capacity);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.index = base.index;
+  geometry.setAttribute('position', base.position);
+  geometry.setAttribute('normal', base.normal);
+  geometry.setAttribute('aRig', base.rig);
+  geometry.setAttribute('aRig2', base.rig2);
+  let colors;
+  if (figure === 'simple' || figure === 'dot') {
+    const rgb = new THREE.Color(roleColor(role));
+    colors = new Float32Array(base.segment.labels.length * 3);
+    for (let v = 0; v < base.segment.labels.length; v++) colors.set([rgb.r, rgb.g, rgb.b], v * 3);
+  } else {
+    colors = figureColors(base.segment, role, look).colors;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const gait = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2);
+  gait.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('aGait', gait);
+  const material = figPatchMaterial(
+    new THREE.MeshLambertMaterial({ vertexColors: true }), base.joints);
+  const mesh = new THREE.InstancedMesh(geometry, material, cap);
+  mesh.customDepthMaterial = figPatchMaterial(new THREE.MeshDepthMaterial(), base.joints);
+  mesh.frustumCulled = false;
+  mesh.castShadow = false; mesh.receiveShadow = false;
+  mesh.count = 0;
+  mesh.visible = false;
+  mesh.userData.figureVariant = key;
+  scene.add(mesh);
+  figGuard.add(mesh);
+  const record = { key, figure, role, look, mesh, gait, capacity: cap, used: 0 };
+  figVariants.set(key, record);
+  return record;
+}
+
+const figMatrix = new THREE.Matrix4();
+const figQuat = new THREE.Quaternion();
+const figEuler = new THREE.Euler();
+const figScale = new THREE.Vector3();
+const figPos = new THREE.Vector3();
+// Draw every visible person as a rigged figure, a simple figure or a
+// dot, by distance and count (assignFigureLod in the core). People
+// inside a room, near an eye-level camera, or under heat focus are
+// not drawn; follow and the minimap still track them.
+function figSyncPeople(nearVisible) {
+  figLodCounts = { full: 0, simple: 0, dot: 0 };
+  for (const record of figVariants.values()) record.used = 0;
+  if (figCfg.enabled && !footHeatFocus) {
+    const drawn = wtPeople.filter(p => !p.hidden
+      && (!nearVisible || nearVisible.has(String(p.id))));
+    const lod = assignFigureLod(drawn, activeCam.position.toArray(), figCfg);
+    const assignments = drawn.map(person => {
+      const level = lod.get(String(person.id)) || 'dot';
+      figLodCounts[level]++;
+      const state = figState.get(String(person.id)) || { distanceFt: 0, speed: 0 };
+      const figure = level === 'full'
+        ? figureForPerson(person, figCfg.figures) : level;
+      const look = figureLook(person.role, state.lookSeed, figCfg.looks).look;
+      return { person, level, state, figure, look };
+    });
+    const needed = new Map();
+    for (const a of assignments) {
+      const key = figureVariantKey(a.figure, a.person.role, a.look);
+      needed.set(key, (needed.get(key) || 0) + 1);
+    }
+    for (const { person, level, state, figure, look } of assignments) {
+      const record = figVariant(figure, person.role, look,
+        needed.get(figureVariantKey(figure, person.role, look)) || 16);
+      if (!record) continue;
+      const slot = record.used++;
+      figEuler.set(0, 0, person.heading);
+      figQuat.setFromEuler(figEuler);
+      const scale = Number.isFinite(person.scale) ? person.scale : 1;
+      figScale.set(scale, scale, scale);
+      figPos.set(person.pos[0], person.pos[1], person.pos[2]);
+      figMatrix.compose(figPos, figQuat, figScale);
+      record.mesh.setMatrixAt(slot, figMatrix);
+      const phase = gaitPhase(state.distanceFt);
+      const amp = figFrozen || figure === 'wheelchair' ? 0 : gaitAmplitude(state.speed);
+      record.gait.setXY(slot, phase, amp);
+    }
+  }
+  for (const record of figVariants.values()) {
+    record.mesh.count = record.used;
+    record.mesh.visible = record.used > 0;
+    record.mesh.instanceMatrix.needsUpdate = true;
+    record.gait.needsUpdate = true;
+  }
 }
 
 function wtSetPeople(list) {
+  const now = performance.now() / 1000;
   wtPeople = (Array.isArray(list) ? list : []).filter(p => p && p.pos).map(p => ({
     id: p.id, role: p.role || 'person', hidden: !!p.hidden,
+    figure: p.figure || null, scale: p.scale,
     pos: [p.pos[0], p.pos[1], Number.isFinite(p.pos[2]) ? p.pos[2] : (wtModel ? wtModel.floorZ : 0)],
     heading: Number.isFinite(p.heading) ? p.heading : 0,
+    speed: p.speed, distanceFt: p.distanceFt,
   }));
   const seen = new Set();
   for (const person of wtPeople) {
-    seen.add(String(person.id));
-    let mesh = wtPersonMeshes.get(String(person.id));
-    if (!mesh) { mesh = wtPersonMesh(person); wtPersonMeshes.set(String(person.id), mesh); scene.add(mesh); }
-    mesh.position.set(person.pos[0], person.pos[1], person.pos[2]);
-    mesh.rotation.z = person.heading;
-    mesh.visible = !person.hidden && !footHeatFocus;
+    const id = String(person.id);
+    seen.add(id);
+    let state = figState.get(id);
+    if (!state) {
+      state = { distanceFt: 0, speed: 0, lastPos: person.pos.slice(), lastTime: now,
+        lookSeed: id };
+      figState.set(id, state);
+    }
+    const moved = Math.hypot(person.pos[0] - state.lastPos[0],
+      person.pos[1] - state.lastPos[1]);
+    if (Number.isFinite(person.distanceFt)) state.distanceFt = person.distanceFt;
+    else state.distanceFt += moved;
+    if (Number.isFinite(person.speed)) state.speed = person.speed;
+    else {
+      const dt = Math.max(0.001, now - state.lastTime);
+      state.speed = moved > 0.001 ? Math.min(8, moved / dt) : 0;
+    }
+    state.lastPos = person.pos.slice();
+    state.lastTime = now;
   }
-  for (const [id, mesh] of wtPersonMeshes) {
-    if (!seen.has(id)) { scene.remove(mesh); wtPersonMeshes.delete(id); }
-  }
+  for (const id of [...figState.keys()]) if (!seen.has(id)) figState.delete(id);
+  figSyncPeople(null);
   wtLegend();
   requestRender();
   return wtPeople.length;
+}
+
+async function figLoadGlb(url, name, opts) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('figure GLB fetch failed: ' + response.status);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const mesh = decodeGlbFigure(bytes, { heightFt: figCfg.heightFt, ...(opts || {}) });
+  if (mesh.report.warning) console.warn('am-model-viewer figure:', mesh.report.warning);
+  figRegisterFigure(String(name || 'external'), mesh);
+  figSyncPeople(null);
+  requestRender();
+  return { figure: String(name || 'external'), ...mesh.report,
+    triangles: mesh.indices.length / 3 };
+}
+function figGet() {
+  return { enabled: figCfg.enabled, config: { ...figCfg },
+    figures: [...figBases.keys()],
+    variants: [...figVariants.values()].map(r => ({ key: r.key, figure: r.figure,
+      role: r.role, look: r.look, count: r.used, capacity: r.capacity })),
+    lod: { ...figLodCounts }, people: wtPeople.length,
+    budget: { ...FIGURE_BUDGET },
+    overrideVisible: figGuard.countVisible(),
+    passCounts: { passes: figPassCounts.passes, lastVisible: figPassCounts.lastVisible,
+      history: figPassCounts.history.slice() } };
 }
 
 function wtSetCalls(list) {
@@ -2266,11 +2458,7 @@ function wtBeforeRender() {
   }
   const eyeLevel = !!wtFollow || !!walk;
   const visible = eyeLevel ? new Set(visiblePeople(wtPeople, activeCam.position.toArray()).map(p => String(p.id))) : null;
-  for (const person of wtPeople) {
-    const mesh = wtPersonMeshes.get(String(person.id));
-    if (mesh) mesh.visible = !person.hidden && !footHeatFocus
-      && (!visible || visible.has(String(person.id)));
-  }
+  figSyncPeople(visible);
 }
 
 // After the draw: door sign HTML tags at their wall planes, and the minimap.
@@ -2332,7 +2520,7 @@ function wtDrawMinimap() {
   for (const person of list.people) {
     ctx.beginPath(); ctx.arc(person.at[0], person.at[1], 7, 0, Math.PI * 2);
     ctx.fillStyle = person.color; ctx.fill();
-    ctx.strokeStyle = css('--bg') || '#f4f4f1'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = person.stroke || css('--bg') || '#f4f4f1'; ctx.lineWidth = 2; ctx.stroke();
   }
   if (list.camera) {
     ctx.beginPath(); ctx.arc(list.camera.at[0], list.camera.at[1], 5, 0, Math.PI * 2);
@@ -2737,6 +2925,29 @@ window.__bim = {
     // Test camera trick: aim the follow camera from a fixed pose for a
     // capture, with the generated walls hidden if asked. Pass null to clear.
     debugAim: aim => { wtDebugAim = aim ? { pos: aim.pos.slice(), target: aim.target.slice(), hideWalls: !!aim.hideWalls } : null; render(); return wtGet(); },
+  },
+  figures: {
+    get: () => figGet(),
+    step: dt => { // advance every gait by its speed, then draw
+      if (Number.isFinite(dt) && dt > 0) {
+        for (const state of figState.values()) state.distanceFt += state.speed * dt;
+      }
+      render(); return figGet();
+    },
+    freeze: on => { figFrozen = !!on; render(); },
+    variants: () => figGet().variants,
+    passCounts: () => figGet().passCounts,
+    // Deterministic override check: 0 figure meshes visible inside an
+    // override pass, every variant restored after it.
+    overrideCheck: () => {
+      const before = figGuard.countVisible();
+      let during = -1;
+      figGuard.hideForOverride(() => { during = figGuard.countVisible(); });
+      return { before, during, after: figGuard.countVisible() };
+    },
+    wrapOverridePass: pass => figGuard.wrapPass(pass),
+    registerFigure: (name, mesh) => { figRegisterFigure(String(name), mesh); render(); return figGet(); },
+    loadGlb: (url, name, opts) => figLoadGlb(url, name, opts),
   },
   sim: {
     get: () => simulation.get(),

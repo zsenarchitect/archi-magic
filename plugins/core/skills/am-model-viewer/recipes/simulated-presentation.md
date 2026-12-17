@@ -2,7 +2,7 @@
 
 Use this recipe when the user wants a live page that shows a model with life in it: people on a floor plan, traffic on a site, a walk-through, a guided tour or a video. It is the working method and the list of known traps. The schema and loop foundation is in the viewer page; the agents are not. Build on the foundation, and follow these steps.
 
-Status: the viewer in this skill has no ambient occlusion or post-processing yet. The foundation is in: the schema carries an element `layer`, top-level `paths` and a `simulation` config, and the page runs a deterministic fixed-step loop with `debug.frame(t)` when a simulation is present (see `references/simulation.md`). Site traffic (#318) is in (see `references/site-traffic.md`). The walk-through mode (#322) is in: walls, doors, cores, ceiling and door signs from plan surfaces, a minimap, and a smoothed follow camera (see `references/walkthrough.md`). Foot traffic (#321) is in: surface walking, role rulebooks, a configurable operating plan, dispatch, the efficiency card, heat in the floor shader and a 24 h timeline (see `references/foot-traffic.md`). People reach the walk-through through `__bim.walkthrough.setPeople`. Rigged figures are #323.
+Status: the viewer in this skill has no ambient occlusion or post-processing yet. The foundation is in: the schema carries an element `layer`, top-level `paths` and a `simulation` config, and the page runs a deterministic fixed-step loop with `debug.frame(t)` when a simulation is present (see `references/simulation.md`). Site traffic (#318) is in (see `references/site-traffic.md`). The walk-through mode (#322) is in: walls, doors, cores, ceiling and door signs from plan surfaces, a minimap, and a smoothed follow camera (see `references/walkthrough.md`). Foot traffic (#321) is in: surface walking, role rulebooks, a configurable operating plan, dispatch, the efficiency card, heat in the floor shader and a 24 h timeline (see `references/foot-traffic.md`). People reach the walk-through through `__bim.walkthrough.setPeople`. Entourage figures (#323) are in: neutral procedural figures rigged in the vertex shader, dressed by role, instanced with a level of detail and the override-pass guard (see `references/entourage.md`).
 
 ## 1. Organise the work
 
@@ -96,9 +96,9 @@ Note: the viewer in this skill has no AO. This is guidance for project pages tha
 - **Do not allocate in the animation loop.** One new `Vector3` for each object on each frame caused garbage-collection stutter. Make the temporary vectors, matrices and colours once, outside the loop. Reuse them. Check: record a performance profile for 10 s and look for a saw-tooth in the memory line.
 - **Time-ease the camera.** See "Ease by elapsed time" under "Motion and camera". It applies to the orbit damping and to any follow camera.
 
-## 5. Rigged walking figures (pattern for #323)
+## 5. Rigged walking figures (issue #323, built in the viewer)
 
-Use this when the page shows people as static figures with no skeleton. `SkinnedMesh` does not instance, so do the rig in the vertex shader.
+Use this when the page shows people as static figures with no skeleton. `SkinnedMesh` does not instance, so do the rig in the vertex shader. The viewer ships this pattern; its contract is `references/entourage.md`. This section stays as the method for a project page.
 
 1. **Start from neutral figures.** Assign roles in data, so any figure can take any role. Offer the generic path first. A ready-made avatar library can tie roles to one look, and a team can reject it for that.
 2. **Rig at load.** Measure the joints on each mesh as a share of its height.
