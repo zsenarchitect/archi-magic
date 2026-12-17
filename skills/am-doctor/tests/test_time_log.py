@@ -120,3 +120,61 @@ def test_cli_end_to_end(tmp_path):
     assert proc.returncode == 0
     roi = json.loads(proc.stdout)
     assert roi["total_cost_saved"] == 75.0  # 45/60 * 100 = 0.75 * 100 = 75.0
+
+
+def test_settings_minutes_and_hourly_cost(tmp_path):
+    settings = {"time_log_minutes": {"am-safe-change": 90}, "hourly_cost": 200}
+    assert tl.estimate_minutes("am-safe-change", 5, settings) == 90
+    assert tl.estimate_minutes("am-param-qa", 5, settings) == 45
+    assert tl.hourly_cost(settings) == 200.0
+    assert tl.hourly_cost(settings, override=50) == 50.0
+    assert tl.hourly_cost({}) == 120.0
+    log_file = str(tmp_path / "t.jsonl")
+    rec = tl.append_log(log_file, "2026-11-01", "am-safe-change", 3,
+                        settings=settings)
+    assert rec["estimated_minutes"] == 90
+    assert rec["model_name"] == "local_model"  # placeholder, no project data
+
+
+def test_settings_cli_keeps_other_keys(tmp_path):
+    settings_file = tmp_path / "settings.json"
+    settings_file.write_text(json.dumps({"language": "English"}))
+    proc = subprocess.run([
+        sys.executable, TIME_LOG_SCRIPT, "settings",
+        "--settings", str(settings_file),
+        "--rate", "180", "--skill", "am-param-qa", "--minutes", "70",
+    ], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "Hourly cost: $180.00/hr" in proc.stdout
+    data = json.loads(settings_file.read_text())
+    assert data["hourly_cost"] == 180.0
+    assert data["time_log_minutes"] == {"am-param-qa": 70}
+    assert data["language"] == "English"
+
+
+def test_roi_breakdown_by_month_skill_year(tmp_path):
+    log_file = str(tmp_path / "t.jsonl")
+    tl.append_log(log_file, "2025-12-01", "am-safe-change", 1,
+                  estimated_minutes=60)
+    tl.append_log(log_file, "2026-01-01", "am-safe-change", 1,
+                  estimated_minutes=120)
+    tl.append_log(log_file, "2026-01-02", "am-param-qa", 1,
+                  estimated_minutes=60)
+    roi = tl.calculate_roi(tl.read_logs(log_file), settings={"hourly_cost": 100})
+    assert roi["hourly_rate"] == 100.0
+    assert [y["year"] for y in roi["by_year"]] == ["2025", "2026"]
+    assert roi["by_year"][1]["hours"] == 3.0
+    assert roi["by_year"][1]["cost_saved"] == 300.0
+    assert roi["by_skill"]["am-safe-change"]["minutes"] == 180
+    jan = [m for m in roi["monthly"] if m["month"] == "2026-01"][0]
+    assert jan["cost_saved"] == 300.0
+    assert jan["by_skill"]["am-param-qa"]["cost_saved"] == 100.0
+
+    proc = subprocess.run([
+        sys.executable, TIME_LOG_SCRIPT, "roi", "--log", log_file,
+        "--settings", str(tmp_path / "none.json"),
+    ], capture_output=True, text=True)
+    assert proc.returncode == 0
+    for text in ("Month 2026-01", "By skill", "By year", "- 2026:",
+                 "estimates, not measured time"):
+        assert text in proc.stdout, text
