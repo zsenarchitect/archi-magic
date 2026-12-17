@@ -34,6 +34,15 @@ export function validateData(data) {
   if (data.simulation !== undefined && (!data.simulation || typeof data.simulation !== 'object' || Array.isArray(data.simulation))) {
     problems.push('"simulation" must be an object when present.');
   }
+  // Optional walk-through config (issue #322) inside the simulation object.
+  // Only the outer shape is checked here; walkthroughConfig in the core
+  // falls back to defaults for bad values, field by field.
+  if (data.simulation && typeof data.simulation === 'object' && !Array.isArray(data.simulation)
+      && data.simulation.walkthrough !== undefined
+      && (!data.simulation.walkthrough || typeof data.simulation.walkthrough !== 'object'
+        || Array.isArray(data.simulation.walkthrough))) {
+    problems.push('"simulation.walkthrough" must be an object when present.');
+  }
   return problems.slice(0, 20);
 }
 
