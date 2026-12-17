@@ -52,6 +52,15 @@ export function validateData(data) {
         || Array.isArray(data.simulation.footTraffic))) {
     problems.push('"simulation.footTraffic" must be an object when present.');
   }
+  // Optional entourage figure config (issue #323) inside the
+  // simulation object. Only the outer shape is checked here;
+  // figuresConfig in the core falls back to defaults field by field.
+  if (data.simulation && typeof data.simulation === 'object' && !Array.isArray(data.simulation)
+      && data.simulation.figures !== undefined
+      && (!data.simulation.figures || typeof data.simulation.figures !== 'object'
+        || Array.isArray(data.simulation.figures))) {
+    problems.push('"simulation.figures" must be an object when present.');
+  }
   return problems.slice(0, 20);
 }
 

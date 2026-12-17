@@ -2736,12 +2736,16 @@ function wtUnit3(v) {
   return n > 1e-9 ? [v[0] / n, v[1] / n, v[2] / n] : [1, 0, 0];
 }
 
-// Role colours for minimap dots and simple figures. The viewer interface
+// Role colours for minimap dots and figures. The viewer interface
 // stays gray; role colour is the one hue exception, called out in the PR,
-// because a role dot in gray does not read at minimap size.
-const WT_ROLE_COLORS = ['#c0392b', '#2471a3', '#229954', '#b7950b', '#7d3c98', '#ca6f1e', '#148f77', '#922b21'];
+// because a role dot in gray does not read at minimap size. Known roles
+// take the entourage palette (issue #323, ROLE_PALETTES at the end of
+// this file), so the dot, the legend and the figure agree. An unknown
+// role takes a hashed colour clear of the violet interface accent.
+const WT_ROLE_COLORS = ['#c0392b', '#2471a3', '#229954', '#b7950b', '#ca6f1e', '#148f77', '#922b21', '#1a5276'];
 export function roleColor(role) {
   const s = String(role || 'person');
+  if (ROLE_PALETTES[s]) return ROLE_PALETTES[s].primary;
   let h = 0;
   for (const ch of s) h = (Math.imul(h, 31) + ch.codePointAt(0)) >>> 0;
   return WT_ROLE_COLORS[h % WT_ROLE_COLORS.length];
@@ -2791,7 +2795,10 @@ export function minimapDrawList(model, people, calls, camera, layout, t) {
     walls: model.walls.map(w => [proj(w.a), proj(w.b)]),
     doors: model.doors.map(d => [proj(d.a), proj(d.b)]),
     people: (people || []).map(p => ({ id: p.id, role: p.role || 'person',
-      color: roleColor(p.role), at: proj(p.pos) })),
+      color: roleColor(p.role),
+      // A white doctor dot needs a dark ring on the light plan fill.
+      stroke: roleColor(p.role) === ROLE_PALETTES.doctor.primary ? '#3a3a38' : null,
+      at: proj(p.pos) })),
     calls: (calls || []).map(c => ({ id: c.id, kind: c.kind || 'call',
       color: c.color || (c.kind === 'alarm' ? '#d97706' : '#c0392b'),
       at: proj(c.pos), radius: 6 + 3 * (0.5 + 0.5 * Math.sin(time * 4)) })),
@@ -5445,6 +5452,8 @@ export function createFootTrafficSim(opts) {
   sim.people = () => onFloor().map(a => ({ id: a.id, role: a.role,
     pos: [a.pos[0], a.pos[1], model.floorZ || 0], heading: a.heading,
     hidden: !!a.hidden, state: a.state,
+    speed: a.velocity ? Math.hypot(a.velocity[0], a.velocity[1]) : 0,
+    distanceFt: a.distanceFt || 0,
     purpose: a.current ? a.current.purpose : null,
     place: a.place ? a.place.label : null }));
   sim.callsList = () => sim.calls.map(c => ({ id: c.id, kind: c.kind,
@@ -5568,4 +5577,906 @@ export function createFootTrafficSim(opts) {
   };
   resetInternal(false);
   return sim;
+}
+
+// ---- Entourage figures (issue #323) ----
+// Neutral standing figures, rigged in the vertex shader and dressed by
+// role, drawn instanced. SkinnedMesh does not instance, so each vertex
+// holds a rig attribute and each instance holds a gait attribute (phase
+// from the ground covered, amplitude from speed). The colour material
+// and the shadow depth material share one deformation. Any pass that
+// renders with an override material (AO, outlines, picking, a depth
+// pre-pass) must apply the same deformation or leave the figures out:
+// an AO pass that drew the rest pose left a still ghost behind every
+// walker in the pilot. Roles live in data, so any figure can take any
+// role; no avatar library is bundled. See references/entourage.md.
+// Figure local frame: x forward, y to the left, z up, feet at z = 0.
+// Units are feet, the viewer frame. The pure logic is here; the page
+// builds the instanced meshes from it.
+
+export const ENTOURAGE = {
+  heightFt: 5.7,          // default standing figure height
+  crotch: 0.47,           // joint heights as a share of figure height,
+  hipPivot: 0.50,         // measured on the pilot meshes (issue #323)
+  knee: 0.28,
+  armpit: 0.72,           // below this, each arm is its own connected piece
+  thighDeg: 23,           // thigh swing, plus and minus
+  kneeMinDeg: 6,          // knee bend range; the peak is in the swing
+  kneeMaxDeg: 60,
+  ankleDeg: 18,           // toe lift in the swing
+  armDeg: 15,             // arm swing, against the same-side leg
+  elbowBaseDeg: 12,       // elbow bend, more on the forward swing
+  elbowExtraDeg: 20,
+  riseFt: 0.06,           // body rise at mid-stance
+  strideFt: 4.8,          // ground covered per full gait cycle
+  fullSpeedFtS: 4.4,      // speed at which the gait amplitude reaches 1
+  looks: 3,               // seeded looks per figure and role (variant cap)
+  maxFull: 100,           // full figures drawn at once (the budget below)
+  fullDistFt: 160,        // nearer than this: full rigged figure
+  simpleDistFt: 420,      // nearer than this: simple figure; else a dot
+};
+
+// Role colours, picked by hue distance (issue #323): nurse navy, doctor
+// white, patient rose, visitor orange, support green, wheelchair gold.
+// Navy next to a light-blue gown was confused at plan scale, and a
+// purple wheelchair clashed with the violet interface accent, so the
+// accent hue stays reserved for the interface and no role uses it.
+// This is the design exception to the gray-only viewer, as the minimap
+// role dots already are: a gray figure does not read by role.
+export const INTERFACE_ACCENT = '#7d3c98'; // violet: interface only
+export const ROLE_PALETTES = {
+  nurse: { primary: '#1b3a6b', torso: '#1b3a6b', arm: '#1b3a6b', leg: '#16305a', hips: '#16305a', shoe: '#e8e8e4' },
+  doctor: { primary: '#f2f2ee', torso: '#f2f2ee', arm: '#f2f2ee', leg: '#2e3440', hips: '#2e3440', shoe: '#3a3a38' },
+  patient: { primary: '#d98a9e', torso: '#d98a9e', arm: '#d98a9e', leg: '#e3b3c0', hips: '#d98a9e', shoe: '#f4f4f1' },
+  visitor: { primary: '#e07b24', torso: '#e07b24', arm: '#e07b24', leg: '#4a5a6a', hips: '#4a5a6a', shoe: '#5a4632' },
+  support: { primary: '#2e7d4f', torso: '#2e7d4f', arm: '#2e7d4f', leg: '#26543a', hips: '#26543a', shoe: '#3a3a38' },
+  wheelchair: { primary: '#c9a227', torso: '#8a6d1f', arm: '#8a6d1f', leg: '#4a4a48', hips: '#4a4a48',
+    shoe: '#3a3a38', seat: '#6b6b68', back: '#6b6b68', frame: '#c9a227', wheel: '#c9a227', caster: '#9a9a96' },
+  person: { primary: '#6b6b68', torso: '#6b6b68', arm: '#6b6b68', leg: '#3a3a38', hips: '#3a3a38', shoe: '#2e2e2c' },
+};
+// Visitor outfits vary by seed inside the orange family, clear of the
+// staff, patient and interface hues.
+const VISITOR_TOPS = ['#e07b24', '#d96c1e', '#e8912d'];
+const SKIN_TONES = ['#f1c8a5', '#e0ac82', '#c68863', '#a0663f', '#7a4a2b', '#5a3520'];
+const HAIR_COLORS = ['#2b2118', '#4a3220', '#7a5a34', '#b08d57', '#9a9a96', '#3a3a38'];
+
+export function rolePalette(role) {
+  return ROLE_PALETTES[String(role || 'person')] || ROLE_PALETTES.person;
+}
+
+// Hue of a '#rrggbb' colour in degrees, or null for a gray.
+export function hexHue(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  if (max - min < 0.04) return null;
+  let h;
+  if (max === r) h = ((g - b) / (max - min)) % 6;
+  else if (max === g) h = (b - r) / (max - min) + 2;
+  else h = (r - g) / (max - min) + 4;
+  return ((h * 60) + 360) % 360;
+}
+export function hueDistance(a, b) {
+  const ha = hexHue(a), hb = hexHue(b);
+  if (ha === null || hb === null) return 180; // a gray reads apart from a hue
+  const d = Math.abs(ha - hb) % 360;
+  return Math.min(d, 360 - d);
+}
+function hexToLinearRgb(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  return [16, 8, 0].map(shift => {
+    const c = ((n >> shift) & 255) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+}
+
+function figureHash(text) {
+  let h = 2166136261;
+  for (const ch of String(text)) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0;
+  return h;
+}
+// One seeded look: skin, hair and (for visitors) the top shade. The
+// look index caps the variant count; the seed picks inside the look.
+export function figureLookByIndex(role, look) {
+  const index = Math.max(0, Math.floor(look) || 0);
+  const rng = createSeededRng('figure-look:' + String(role || 'person') + ':' + index);
+  return { look: index, skin: rng.pick(SKIN_TONES), hair: rng.pick(HAIR_COLORS),
+    top: String(role) === 'visitor' ? VISITOR_TOPS[index % VISITOR_TOPS.length] : null };
+}
+export function figureLook(role, seed, looks) {
+  const count = Math.max(1, Math.min(8, Math.floor(looks) || ENTOURAGE.looks));
+  const look = figureHash(String(role || 'person') + ':' + String(seed)) % count;
+  return figureLookByIndex(role, look);
+}
+export function figureVariantKey(figure, role, look) {
+  return String(figure) + '|' + String(role || 'person') + '|' + look;
+}
+// Which neutral figure a person gets. The role never picks the figure
+// (except the wheelchair, which is equipment, not a look): the seed
+// does, so any figure can take any role.
+export function figureForPerson(person, figures) {
+  if (person && person.figure) return String(person.figure);
+  if (person && person.role === 'wheelchair') return 'wheelchair';
+  const list = (figures && figures.length ? figures : ['standing-a', 'standing-b'])
+    .filter(f => f !== 'wheelchair');
+  return list[figureHash(person ? person.id : '') % list.length];
+}
+
+// Connected pieces of an indexed mesh, by shared vertices. With
+// `belowZ`, only triangles fully at or below that height count, which
+// is how the arms separate from the body below the armpit.
+export function connectedPieces(indices, vertexCount, belowZ, positions) {
+  const parent = new Int32Array(vertexCount).map((_, i) => i);
+  const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+  const active = new Uint8Array(vertexCount);
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const tri = [indices[t], indices[t + 1], indices[t + 2]];
+    if (belowZ !== undefined && positions
+        && tri.some(v => positions[v * 3 + 2] > belowZ)) continue;
+    tri.forEach(v => { active[v] = 1; });
+    union(tri[0], tri[1]); union(tri[1], tri[2]);
+  }
+  if (positions) { // weld duplicate vertices (box corners, split seams)
+    const seen = new Map();
+    for (let v = 0; v < vertexCount; v++) {
+      if (!active[v]) continue;
+      const key = [0, 1, 2].map(k => Math.round(positions[v * 3 + k] * 10000)).join(',');
+      if (seen.has(key)) union(seen.get(key), v); else seen.set(key, v);
+    }
+  }
+  const pieces = new Map();
+  for (let v = 0; v < vertexCount; v++) {
+    if (!active[v]) continue;
+    const root = find(v);
+    if (!pieces.has(root)) pieces.set(root, []);
+    pieces.get(root).push(v);
+  }
+  return [...pieces.values()].sort((a, b) => b.length - a.length);
+}
+
+function figureBounds(positions) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], positions[i + k]);
+      max[k] = Math.max(max[k], positions[i + k]);
+    }
+  }
+  return { min, max, height: Math.max(0.01, max[2] - min[2]) };
+}
+function pieceStats(positions, piece) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const mean = [0, 0, 0];
+  for (const v of piece) {
+    for (let k = 0; k < 3; k++) {
+      const c = positions[v * 3 + k];
+      min[k] = Math.min(min[k], c); max[k] = Math.max(max[k], c); mean[k] += c;
+    }
+  }
+  return { size: piece.length, min, max, mean: mean.map(s => s / piece.length) };
+}
+
+// Segment a figure mesh for clothing and rigging: height bands plus
+// connected pieces. Returns one label per vertex (hair, head, neck,
+// torso, arm, hand, hips, leg, shoe; seat, back, frame, wheel and
+// caster on a wheelchair), the measured joints, and which vertices
+// belong to an arm piece. Arms come from connectivity below the
+// armpit: each arm is its own piece there and the body is the largest
+// piece. When no arm piece separates (arms touching the body), the
+// arms stay still and `armsFound` says so.
+export function segmentFigure(mesh) {
+  const positions = mesh.positions, indices = mesh.indices;
+  const n = positions.length / 3;
+  const bounds = figureBounds(positions);
+  const H = bounds.height, z0 = bounds.min[2];
+  const rel = v => (positions[v * 3 + 2] - z0) / H;
+  const kind = mesh.kind === 'wheelchair' ? 'wheelchair' : 'standing';
+  const labels = new Array(n).fill('torso');
+  const armSide = new Int8Array(n); // +1 left, -1 right, 0 not an arm
+  const pieces = connectedPieces(indices, n, undefined, positions);
+  const pieceOf = new Int32Array(n).fill(-1);
+  pieces.forEach((piece, i) => piece.forEach(v => { pieceOf[v] = i; }));
+  const stats = pieces.map(piece => pieceStats(positions, piece));
+  const joints = {
+    heightFt: H, baseZ: z0,
+    crotchZ: z0 + ENTOURAGE.crotch * H, hipZ: z0 + ENTOURAGE.hipPivot * H,
+    kneeZ: z0 + ENTOURAGE.knee * H, armpitZ: z0 + ENTOURAGE.armpit * H,
+    ankleZ: z0 + 0.06 * H, shoulder: {}, elbow: {}, armsFound: false,
+  };
+  if (kind === 'wheelchair') {
+    pieces.forEach((piece, i) => {
+      const s = stats[i];
+      const thinY = (s.max[1] - s.min[1]) < 0.08 * H;
+      const lateral = Math.abs(s.mean[1]) > 0.12 * H;
+      let label = null;
+      if (lateral && (s.max[2] - z0) < 0.2 * H && (s.max[2] - s.min[2]) > 0.07 * H) label = 'caster';
+      else if (lateral && (s.max[2] - z0) < 0.55 * H && (s.max[0] - s.min[0]) > 0.3 * H) label = 'wheel';
+      else if (lateral && thinY) label = 'frame';
+      else if (s.mean[0] < -0.08 * H && (s.max[2] - s.min[2]) > 0.25 * H
+          && rel(piece[0]) < 0.85) label = 'back';
+      else if ((s.max[2] - s.min[2]) < 0.06 * H && (s.max[0] - s.min[0]) > 0.2 * H
+          && s.mean[2] < z0 + 0.5 * H) label = 'seat';
+      if (label) piece.forEach(v => { labels[v] = label; });
+    });
+    for (let v = 0; v < n; v++) {
+      if (labels[v] !== 'torso') continue;
+      const r = rel(v), y = positions[v * 3 + 1];
+      if (r > 0.92 && positions[v * 3] < 0) labels[v] = 'hair';
+      else if (r > 0.8) labels[v] = 'head';
+      else if (r < 0.08) labels[v] = 'shoe';
+      else if (Math.abs(y) > 0.17 * H && r < 0.82 && r > 0.4) labels[v] = 'arm';
+      else if (r < 0.48) labels[v] = 'leg';
+      else if (r < 0.58) labels[v] = 'hips';
+    }
+    return { labels, armSide, joints, bounds, kind, pieces: stats };
+  }
+  // Arms by connectivity below the armpit.
+  const below = connectedPieces(indices, n, joints.armpitZ, positions);
+  const armPieces = [];
+  for (const piece of below) {
+    const s = pieceStats(positions, piece);
+    const top = (s.max[2] - z0) / H, bottom = (s.min[2] - z0) / H;
+    if (top > 0.56 && bottom > 0.28 && bottom < 0.55
+        && Math.abs(s.mean[1]) > 0.09 * H && piece.length < n * 0.4) {
+      armPieces.push({ piece, side: s.mean[1] > 0 ? 1 : -1, stats: s });
+    }
+  }
+  // One arm per side: keep the largest candidate on each side.
+  for (const side of [1, -1]) {
+    const candidates = armPieces.filter(a => a.side === side)
+      .sort((a, b) => b.piece.length - a.piece.length);
+    if (!candidates.length) continue;
+    const arm = candidates[0];
+    joints.armsFound = true;
+    arm.piece.forEach(v => { armSide[v] = side; });
+    // A hand modelled as its own piece joins the arm on its side.
+    pieces.forEach((piece, i) => {
+      const s = stats[i];
+      if (Math.sign(s.mean[1]) === side && Math.abs(s.mean[1]) > 0.12 * H
+          && (s.max[2] - z0) / H < 0.5 && (s.min[2] - z0) / H > 0.3
+          && piece.length < n * 0.2) piece.forEach(v => { armSide[v] = side; });
+    });
+    const key = side > 0 ? 'left' : 'right';
+    const fullPiece = pieces[pieceOf[arm.piece[0]]] || arm.piece;
+    const topVerts = fullPiece.filter(v => rel(v) > ENTOURAGE.armpit - 0.04);
+    const band = fullPiece.filter(v => rel(v) > 0.54 && rel(v) < 0.62);
+    const centroid = list => list.length
+      ? [0, 1, 2].map(k => list.reduce((s, v) => s + positions[v * 3 + k], 0) / list.length)
+      : arm.stats.mean.slice();
+    joints.shoulder[key] = centroid(topVerts);
+    joints.shoulder[key][2] = Math.max(joints.shoulder[key][2], joints.armpitZ);
+    joints.elbow[key] = centroid(band.length ? band : arm.piece);
+  }
+  // Hair piece: a small top piece set back from the face, when the
+  // mesh holds one. A one-piece figure falls back to the top band.
+  const hairPieces = new Set();
+  pieces.forEach((piece, i) => {
+    const s = stats[i];
+    if (i > 0 && (s.min[2] - z0) / H > 0.78 && s.mean[0] < -0.02 * H
+        && piece.length < n * 0.25) hairPieces.add(i);
+  });
+  for (let v = 0; v < n; v++) {
+    const r = rel(v), y = positions[v * 3 + 1];
+    if (hairPieces.has(pieceOf[v])) { labels[v] = 'hair'; continue; }
+    if (armSide[v]) { labels[v] = r < 0.44 ? 'hand' : 'arm'; continue; }
+    if (r > 0.95 && positions[v * 3] < 0) labels[v] = 'hair';
+    else if (r > 0.86) labels[v] = 'head';
+    else if (r > 0.82 && Math.abs(y) < 0.05 * H) labels[v] = 'neck';
+    else if (r < 0.055) labels[v] = 'shoe';
+    else if (r < ENTOURAGE.crotch) labels[v] = 'leg';
+    else if (r < 0.58) labels[v] = 'hips';
+    else labels[v] = 'torso';
+  }
+  return { labels, armSide, joints, bounds, kind, pieces: stats };
+}
+
+// Rig attributes per vertex, packed for the shader:
+//   aRig  = [leg weight, leg side, shin weight, arm weight]
+//   aRig2 = [arm side, elbow weight, ankle weight, 0]
+// The leg weight fades over the hips and is full below the crotch.
+// The shin weight is full below the knee. The arm weight fades at the
+// shoulder and the elbow weight below the elbow. A wheelchair figure
+// holds still: every weight is 0. The modelled normals stay as they
+// are; nothing here recomputes them (that gives flat shading).
+export function rigFigureMesh(mesh, segment) {
+  const seg = segment || segmentFigure(mesh);
+  const positions = mesh.positions;
+  const n = positions.length / 3;
+  const { heightFt: H, baseZ: z0 } = seg.joints;
+  const rig = new Float32Array(n * 4), rig2 = new Float32Array(n * 4);
+  const fade = (r, top, bottom) => {
+    const t = Math.max(0, Math.min(1, (top - r) / Math.max(1e-6, top - bottom)));
+    return t * t * (3 - 2 * t);
+  };
+  if (seg.kind !== 'wheelchair') {
+    for (let v = 0; v < n; v++) {
+      const r = (positions[v * 3 + 2] - z0) / H;
+      const y = positions[v * 3 + 1];
+      const lateral = Math.max(0, Math.min(1, Math.abs(y) / (0.045 * H)));
+      const legW = seg.armSide[v] ? 0 : fade(r, 0.58, ENTOURAGE.crotch) * lateral;
+      rig[v * 4] = legW;
+      rig[v * 4 + 1] = y >= 0 ? 1 : -1;
+      rig[v * 4 + 2] = legW * fade(r, ENTOURAGE.knee + 0.05, ENTOURAGE.knee - 0.03);
+      rig2[v * 4 + 2] = legW * fade(r, 0.09, 0.045);
+      if (seg.armSide[v]) {
+        const key = seg.armSide[v] > 0 ? 'left' : 'right';
+        const shoulderR = seg.joints.shoulder[key]
+          ? (seg.joints.shoulder[key][2] - z0) / H : ENTOURAGE.armpit;
+        const elbowR = seg.joints.elbow[key]
+          ? (seg.joints.elbow[key][2] - z0) / H : 0.58;
+        rig[v * 4 + 3] = fade(r, shoulderR + 0.03, shoulderR - 0.06);
+        rig2[v * 4] = seg.armSide[v];
+        rig2[v * 4 + 1] = fade(r, elbowR + 0.04, elbowR - 0.04);
+      }
+    }
+  }
+  return { rig, rig2, segment: seg };
+}
+
+// Clothing by role as vertex colours. One colour buffer per figure,
+// role and look; the position, normal and rig buffers are shared, so
+// only the colours cost memory per variant.
+export function figureColors(segment, role, lookIndex) {
+  const palette = rolePalette(role);
+  const look = figureLookByIndex(role, lookIndex);
+  const colors = new Float32Array(segment.labels.length * 3);
+  const byLabel = {
+    hair: look.hair, head: look.skin, neck: look.skin, hand: look.skin,
+    torso: look.top || palette.torso, arm: look.top || palette.arm,
+    hips: palette.hips, leg: palette.leg, shoe: palette.shoe,
+    seat: palette.seat || '#6b6b68', back: palette.back || '#6b6b68',
+    frame: palette.frame || palette.primary, wheel: palette.wheel || palette.primary,
+    caster: palette.caster || '#9a9a96',
+  };
+  const linear = {};
+  for (const [label, hex] of Object.entries(byLabel)) linear[label] = hexToLinearRgb(hex);
+  segment.labels.forEach((label, v) => {
+    const rgb = linear[label] || linear.torso;
+    colors.set(rgb, v * 3);
+  });
+  return { colors, look };
+}
+
+// Gait: phase from the ground covered, amplitude from speed. A still
+// person holds the standing pose (amplitude 0). The standing figure
+// is the walker; a baked walking pose plus a rig bends a knee back.
+// Never fake a gait by mirroring: a negative scale flips the normals
+// and the light jumps each step.
+export function gaitPhase(distanceFt, strideFt) {
+  const stride = Number.isFinite(strideFt) && strideFt > 0 ? strideFt : ENTOURAGE.strideFt;
+  return ((Number.isFinite(distanceFt) ? distanceFt : 0) / stride) * Math.PI * 2;
+}
+export function gaitAmplitude(speedFtS) {
+  const speed = Number.isFinite(speedFtS) ? Math.abs(speedFtS) : 0;
+  if (speed < 0.2) return 0;
+  const t = Math.min(1, speed / ENTOURAGE.fullSpeedFtS);
+  return t * t * (3 - 2 * t);
+}
+// One gait pose in radians (rise in feet). Phase 0: the left leg
+// passes under the body in its swing, knee bent most; the right leg
+// is at mid-stance and the body is at its highest. The shader holds
+// the same formulas; the tests hold the two together.
+export function gaitPose(phase, amplitude) {
+  const a = Math.max(0, Math.min(1, Number.isFinite(amplitude) ? amplitude : 0));
+  const s = Math.sin(phase), c = Math.cos(phase);
+  const knee = swing => a * (ENTOURAGE.kneeMinDeg
+    + (ENTOURAGE.kneeMaxDeg - ENTOURAGE.kneeMinDeg) * Math.max(0, swing) ** 1.5) * DEG;
+  const elbow = forward => a * (ENTOURAGE.elbowBaseDeg
+    + ENTOURAGE.elbowExtraDeg * Math.max(0, forward)) * DEG;
+  return {
+    thighLeft: a * ENTOURAGE.thighDeg * DEG * s,
+    thighRight: -a * ENTOURAGE.thighDeg * DEG * s,
+    kneeLeft: knee(c), kneeRight: knee(-c),
+    ankleLeft: a * ENTOURAGE.ankleDeg * DEG * Math.max(0, c),
+    ankleRight: a * ENTOURAGE.ankleDeg * DEG * Math.max(0, -c),
+    armLeft: -a * ENTOURAGE.armDeg * DEG * s,
+    armRight: a * ENTOURAGE.armDeg * DEG * s,
+    elbowLeft: elbow(-s), elbowRight: elbow(s),
+    rise: a * ENTOURAGE.riseFt * (0.5 + 0.5 * Math.cos(2 * phase)),
+  };
+}
+function swingRotate(p, pivot, angle, weight) {
+  if (!weight || !angle) return p;
+  const dx = p[0] - pivot[0], dz = p[2] - pivot[2];
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  return [p[0] + weight * (dx * cos - dz * sin - dx), p[1],
+    p[2] + weight * (dx * sin + dz * cos - dz)];
+}
+// The shader deformation, in plain code, for tests and side views:
+// shin about the knee, then leg about the hip; forearm about the
+// elbow, then arm about the shoulder; toe lift about the ankle; the
+// body rises at mid-stance. Positive angles swing a limb forward.
+export function deformFigureVertex(position, rig, rig2, joints, pose) {
+  let p = position.slice();
+  const left = rig[1] > 0;
+  const thigh = left ? pose.thighLeft : pose.thighRight;
+  const knee = left ? pose.kneeLeft : pose.kneeRight;
+  const ankle = left ? pose.ankleLeft : pose.ankleRight;
+  const hipPivot = [0, position[1], joints.hipZ];
+  const kneePivot = [0, position[1], joints.kneeZ];
+  p = swingRotate(p, [0, position[1], joints.ankleZ], ankle, rig2[2]);
+  p = swingRotate(p, kneePivot, -knee, rig[2]);
+  p = swingRotate(p, hipPivot, thigh, rig[0]);
+  if (rig[3] > 0 && rig2[0]) {
+    const key = rig2[0] > 0 ? 'left' : 'right';
+    const shoulder = joints.shoulder[key] || [0, position[1], joints.armpitZ];
+    const elbow = joints.elbow[key] || [0, position[1], joints.baseZ + 0.58 * joints.heightFt];
+    const arm = rig2[0] > 0 ? pose.armLeft : pose.armRight;
+    const bend = rig2[0] > 0 ? pose.elbowLeft : pose.elbowRight;
+    p = swingRotate(p, elbow, bend, rig2[1]);
+    p = swingRotate(p, shoulder, arm, rig[3]);
+  }
+  p[2] += pose.rise * (1 - 0.7 * rig[0]);
+  return p;
+}
+
+// The one deformation, as GLSL. The colour material and the shadow
+// depth material both take this chunk, so shadows walk with the
+// figure. Uniforms hold the measured joints of the figure variant.
+export const FIGURE_SHADER_HEAD = [
+  'attribute vec4 aRig;',
+  'attribute vec4 aRig2;',
+  'attribute vec2 aGait;',
+  'uniform vec4 uFigureJoints;', // hip z, knee z, ankle z, armpit z
+  'uniform vec3 uShoulderLeft;',
+  'uniform vec3 uShoulderRight;',
+  'uniform vec3 uElbowLeft;',
+  'uniform vec3 uElbowRight;',
+  'vec3 amSwing(vec3 p, vec3 pivot, float angle, float weight) {',
+  '  float c = cos(angle); float s = sin(angle);',
+  '  vec2 d = vec2(p.x - pivot.x, p.z - pivot.z);',
+  '  vec2 r = vec2(d.x * c - d.y * s, d.x * s + d.y * c);',
+  '  p.x += weight * (r.x - d.x);',
+  '  p.z += weight * (r.y - d.y);',
+  '  return p;',
+  '}',
+  'void amFigureDeform(inout vec3 p, inout vec3 n) {',
+  '  float phase = aGait.x;',
+  '  float amp = clamp(aGait.y, 0.0, 1.0);',
+  '  float s = sin(phase); float c = cos(phase);',
+  '  float side = aRig.y;',
+  '  float thigh = amp * ' + (ENTOURAGE.thighDeg * Math.PI / 180).toFixed(5) + ' * s * side;',
+  '  float swing = c * side;',
+  '  float knee = amp * (' + (ENTOURAGE.kneeMinDeg * Math.PI / 180).toFixed(5)
+    + ' + ' + ((ENTOURAGE.kneeMaxDeg - ENTOURAGE.kneeMinDeg) * Math.PI / 180).toFixed(5)
+    + ' * pow(max(swing, 0.0), 1.5));',
+  '  float ankle = amp * ' + (ENTOURAGE.ankleDeg * Math.PI / 180).toFixed(5) + ' * max(swing, 0.0);',
+  '  vec3 hipPivot = vec3(0.0, p.y, uFigureJoints.x);',
+  '  vec3 kneePivot = vec3(0.0, p.y, uFigureJoints.y);',
+  '  vec3 anklePivot = vec3(0.0, p.y, uFigureJoints.z);',
+  '  p = amSwing(p, anklePivot, ankle, aRig2.z);',
+  '  p = amSwing(p, kneePivot, -knee, aRig.z);',
+  '  n = amSwing(n, vec3(0.0), -knee, aRig.z);',
+  '  p = amSwing(p, hipPivot, thigh, aRig.x);',
+  '  n = amSwing(n, vec3(0.0), thigh, aRig.x);',
+  '  if (aRig.w > 0.0 && aRig2.x != 0.0) {',
+  '    float armSide = aRig2.x;',
+  '    vec3 shoulder = armSide > 0.0 ? uShoulderLeft : uShoulderRight;',
+  '    vec3 elbow = armSide > 0.0 ? uElbowLeft : uElbowRight;',
+  '    float arm = -amp * ' + (ENTOURAGE.armDeg * Math.PI / 180).toFixed(5) + ' * s * armSide;',
+  '    float bend = amp * (' + (ENTOURAGE.elbowBaseDeg * Math.PI / 180).toFixed(5)
+    + ' + ' + (ENTOURAGE.elbowExtraDeg * Math.PI / 180).toFixed(5)
+    + ' * max(-s * armSide, 0.0));',
+  '    p = amSwing(p, elbow, bend, aRig2.y);',
+  '    n = amSwing(n, vec3(0.0), bend, aRig2.y);',
+  '    p = amSwing(p, shoulder, arm, aRig.w);',
+  '    n = amSwing(n, vec3(0.0), arm, aRig.w);',
+  '  }',
+  '  float rise = amp * ' + ENTOURAGE.riseFt.toFixed(3) + ' * (0.5 + 0.5 * cos(2.0 * phase));',
+  '  p.z += rise * (1.0 - 0.7 * aRig.x);',
+  '}',
+].join('\n');
+
+// Level of detail by distance and count. The budget: 100 full figures
+// at a steady frame. A procedural figure holds about 1,200 triangles,
+// so 100 figures hold about 120k triangles in at most one draw call
+// per figure, role and look variant present (looks cap the variants).
+// Past the full count, or past the full distance, a person draws as a
+// simple figure; far away, as a dot. Measure again on a real GPU:
+// the headless tests hold the counts, not the frame rate.
+export const FIGURE_BUDGET = {
+  maxFull: ENTOURAGE.maxFull, trianglesPerFigure: 1600,
+  trianglesAtBudget: ENTOURAGE.maxFull * 1600, looks: ENTOURAGE.looks,
+};
+export function figuresConfig(data, overrides) {
+  const fromFile = data && typeof data === 'object' && data.simulation
+    && typeof data.simulation === 'object' && data.simulation.figures
+    && typeof data.simulation.figures === 'object' && !Array.isArray(data.simulation.figures)
+    ? data.simulation.figures : {};
+  const merged = { ...fromFile, ...(overrides && typeof overrides === 'object' ? overrides : {}) };
+  const num = (v, fallback, lo, hi) => Number.isFinite(v)
+    ? Math.max(lo, Math.min(hi, v)) : fallback;
+  return {
+    enabled: merged.enabled !== false,
+    heightFt: num(merged.heightFt, ENTOURAGE.heightFt, 3, 8),
+    looks: Math.floor(num(merged.looks, ENTOURAGE.looks, 1, 8)),
+    maxFull: Math.floor(num(merged.maxFull, ENTOURAGE.maxFull, 0, 1000)),
+    fullDistFt: num(merged.fullDistFt, ENTOURAGE.fullDistFt, 10, 5000),
+    simpleDistFt: num(merged.simpleDistFt, ENTOURAGE.simpleDistFt, 20, 10000),
+    figures: Array.isArray(merged.figures) ? merged.figures.map(String) : null,
+  };
+}
+export function assignFigureLod(people, cameraPos, config) {
+  const cfg = config && config.maxFull !== undefined ? config : figuresConfig(null, config);
+  const visible = (people || []).filter(p => p && p.pos && !p.hidden);
+  const ranked = visible.map(p => ({ id: String(p.id),
+    dist: cameraPos ? Math.hypot(p.pos[0] - cameraPos[0], p.pos[1] - cameraPos[1],
+      (p.pos[2] || 0) - (cameraPos[2] || 0)) : 0 }))
+    .sort((a, b) => a.dist - b.dist);
+  const lod = new Map();
+  ranked.forEach((entry, i) => {
+    lod.set(entry.id, i < cfg.maxFull && entry.dist <= cfg.fullDistFt ? 'full'
+      : entry.dist <= cfg.simpleDistFt ? 'simple' : 'dot');
+  });
+  return lod;
+}
+
+// The override-pass rule as a hook. The page has no composer and no
+// AO pass today, so this is the convention a future pass must use:
+// hide the rigged meshes for the override pass only, then restore
+// them. Real shadows still come from the rigged depth material.
+export function createOverrideGuard() {
+  const meshes = new Set();
+  const guard = {
+    meshes,
+    add(mesh) { if (mesh) meshes.add(mesh); return mesh; },
+    remove(mesh) { meshes.delete(mesh); },
+    countVisible() { return [...meshes].filter(m => m.visible).length; },
+    hideForOverride(fn) {
+      const saved = [...meshes].map(m => [m, m.visible]);
+      saved.forEach(([m]) => { m.visible = false; });
+      try { return fn(); } finally { saved.forEach(([m, v]) => { m.visible = v; }); }
+    },
+    // Wrap a GTAO-style pass: its renderOverride draws the scene with
+    // the pass's own material, which knows nothing of the rig.
+    wrapPass(pass) {
+      if (!pass || typeof pass.renderOverride !== 'function') return pass;
+      const original = pass.renderOverride.bind(pass);
+      pass.renderOverride = (...args) => guard.hideForOverride(() => original(...args));
+      return pass;
+    },
+    // Deterministic check, after the pilot: count the figure meshes
+    // visible in each pass through scene.onBeforeRender. Expect 0 in
+    // an override pass and every variant in the main pass.
+    installPassCounter(scene, onCount) {
+      const counts = { passes: 0, lastVisible: 0, history: [] };
+      const previous = scene.onBeforeRender;
+      scene.onBeforeRender = function (...args) {
+        if (typeof previous === 'function') previous.apply(this, args);
+        counts.passes++;
+        counts.lastVisible = guard.countVisible();
+        counts.history.push(counts.lastVisible);
+        if (counts.history.length > 60) counts.history.shift();
+        if (onCount) onCount(counts.lastVisible, counts);
+      };
+      return counts;
+    },
+  };
+  return guard;
+}
+
+// External figures: a GLB file, checked before any assumption. The
+// pilot files held no skins and no animations, so the loader reads
+// the counts from the GLB JSON and reports them; the shader rig does
+// the walking either way. Only the first mesh primitive loads, with
+// its modelled normals. A figure with no normals is refused: normals
+// recomputed on a triangle list give flat shading.
+export function parseGlbJson(bytes) {
+  const view = new DataView(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength);
+  if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67) {
+    throw new Error('not a GLB file (bad magic)');
+  }
+  const jsonLength = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a) throw new Error('GLB first chunk is not JSON');
+  const text = new TextDecoder().decode(new Uint8Array(bytes.buffer || bytes,
+    (bytes.byteOffset || 0) + 20, jsonLength));
+  return JSON.parse(text);
+}
+export function inspectFigureAsset(json) {
+  const skins = Array.isArray(json.skins) ? json.skins.length : 0;
+  const animations = Array.isArray(json.animations) ? json.animations.length : 0;
+  return { skins, animations, meshes: Array.isArray(json.meshes) ? json.meshes.length : 0,
+    rigged: skins > 0, animated: animations > 0,
+    warning: skins === 0 && animations === 0
+      ? 'no skins and no animations in the file: the shader rig does the walking'
+      : null };
+}
+export function decodeGlbFigure(bytes, opts) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const json = parseGlbJson(bytes);
+  const report = inspectFigureAsset(json);
+  const view = new DataView(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength);
+  const jsonLength = view.getUint32(12, true);
+  let bin = null;
+  const binAt = 20 + jsonLength;
+  if (binAt + 8 <= bytes.byteLength && view.getUint32(binAt + 4, true) === 0x004e4942) {
+    bin = new Uint8Array(bytes.buffer || bytes, (bytes.byteOffset || 0) + binAt + 8,
+      view.getUint32(binAt, true));
+  }
+  if (!bin) throw new Error('GLB holds no binary chunk');
+  const readAccessor = index => {
+    const accessor = json.accessors[index];
+    const bufferView = json.bufferViews[accessor.bufferView];
+    if (bufferView.byteStride && bufferView.byteStride !== undefined
+        && accessor.type === 'VEC3' && bufferView.byteStride !== 12) {
+      throw new Error('interleaved GLB attributes are not supported');
+    }
+    const start = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0);
+    const count = accessor.count;
+    const sizes = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+    const size = sizes[accessor.type];
+    const types = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array, 5121: Uint8Array };
+    const Type = types[accessor.componentType];
+    if (!Type || !size) throw new Error('unsupported GLB accessor type');
+    return new Type(bin.buffer, bin.byteOffset + start, count * size).slice();
+  };
+  const primitive = json.meshes && json.meshes[0] && json.meshes[0].primitives
+    && json.meshes[0].primitives[0];
+  if (!primitive || !primitive.attributes || primitive.attributes.POSITION === undefined) {
+    throw new Error('GLB first mesh holds no POSITION attribute');
+  }
+  if (primitive.attributes.NORMAL === undefined) {
+    throw new Error('GLB figure holds no normals: keep the modelled normals, do not recompute them');
+  }
+  const rawPos = readAccessor(primitive.attributes.POSITION);
+  const rawNor = readAccessor(primitive.attributes.NORMAL);
+  const indices = primitive.indices !== undefined
+    ? readAccessor(primitive.indices)
+    : Uint32Array.from({ length: rawPos.length / 3 }, (_, i) => i);
+  // glTF is Y-up with forward -Z; the viewer is Z-up with forward +X.
+  const convert = (raw, isNormal) => {
+    const out = new Float32Array(raw.length);
+    for (let i = 0; i < raw.length; i += 3) {
+      out[i] = -raw[i + 2]; out[i + 1] = -raw[i]; out[i + 2] = raw[i + 1];
+    }
+    return out;
+  };
+  let positions = convert(rawPos), normals = convert(rawNor);
+  const bounds = figureBounds(positions);
+  const targetH = Number.isFinite(o.heightFt) ? o.heightFt : ENTOURAGE.heightFt;
+  const scale = targetH / bounds.height;
+  const cx = (bounds.min[0] + bounds.max[0]) / 2;
+  const cy = (bounds.min[1] + bounds.max[1]) / 2;
+  for (let i = 0; i < positions.length; i += 3) {
+    positions[i] = (positions[i] - cx) * scale;
+    positions[i + 1] = (positions[i + 1] - cy) * scale;
+    positions[i + 2] = (positions[i + 2] - bounds.min[2]) * scale;
+    const n = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+    normals[i] /= n; normals[i + 1] /= n; normals[i + 2] /= n;
+  }
+  return { positions, normals, indices: Uint32Array.from(indices),
+    kind: o.kind === 'wheelchair' ? 'wheelchair' : 'standing', report };
+}
+
+// Procedural neutral figures, the default assets. No downloaded
+// avatar library: roles stay in data. Two standing figures (different
+// build and hair) and a wheelchair user with the chair. Each part is
+// its own connected piece, so segmentation and the arm rig read the
+// same geometry an external figure would give. Normals are analytic
+// (smooth), never recomputed from the triangle list.
+function figureBuilder() {
+  const positions = [], normals = [], indices = [];
+  const push = (p, n) => { positions.push(...p); normals.push(...n); return positions.length / 3 - 1; };
+  const tri = (a, b, c) => indices.push(a, b, c);
+  function tube(a, b, ra, rb, radial, scaleX) {
+    const axis = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const len = Math.hypot(...axis) || 1;
+    const dir = axis.map(v => v / len);
+    const ref = Math.abs(dir[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let u = [dir[1] * ref[2] - dir[2] * ref[1], dir[2] * ref[0] - dir[0] * ref[2],
+      dir[0] * ref[1] - dir[1] * ref[0]];
+    const ul = Math.hypot(...u) || 1; u = u.map(v => v / ul);
+    const w = [dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2],
+      dir[0] * u[1] - dir[1] * u[0]];
+    const ring = (center, radius) => {
+      const ids = [];
+      for (let i = 0; i < radial; i++) {
+        const t = (i / radial) * Math.PI * 2;
+        const off = [0, 1, 2].map(k => (u[k] * Math.cos(t) + w[k] * Math.sin(t)) * radius);
+        if (scaleX) off[0] *= scaleX;
+        const nl = Math.hypot(...off) || 1;
+        ids.push(push([center[0] + off[0], center[1] + off[1], center[2] + off[2]],
+          off.map(v => v / nl)));
+      }
+      return ids;
+    };
+    const ringA = ring(a, ra), ringB = ring(b, rb);
+    for (let i = 0; i < radial; i++) {
+      const j = (i + 1) % radial;
+      tri(ringA[i], ringB[i], ringA[j]); tri(ringA[j], ringB[i], ringB[j]);
+    }
+    const cap = (center, ringIds, flip) => {
+      const c = push(center, dir.map(v => v * flip));
+      for (let i = 0; i < radial; i++) {
+        const j = (i + 1) % radial;
+        if (flip > 0) tri(c, ringIds[i], ringIds[j]); else tri(c, ringIds[j], ringIds[i]);
+      }
+    };
+    cap(a, ringA, -1); cap(b, ringB, 1);
+  }
+
+  function tubeChain(points, radii, radial) {
+    // One connected piece through every point: rings are shared
+    // between segments, so connectivity reads one arm or one leg.
+    const rings = points.map((point, i) => {
+      const next = points[Math.min(i + 1, points.length - 1)];
+      const prev = points[Math.max(i - 1, 0)];
+      const axis = [next[0] - prev[0], next[1] - prev[1], next[2] - prev[2]];
+      const len = Math.hypot(...axis) || 1;
+      const dir = axis.map(v => v / len);
+      const ref = Math.abs(dir[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      let u = [dir[1] * ref[2] - dir[2] * ref[1], dir[2] * ref[0] - dir[0] * ref[2],
+        dir[0] * ref[1] - dir[1] * ref[0]];
+      const ul = Math.hypot(...u) || 1; u = u.map(v => v / ul);
+      const w = [dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2],
+        dir[0] * u[1] - dir[1] * u[0]];
+      const ids = [];
+      for (let j = 0; j < radial; j++) {
+        const a = (j / radial) * Math.PI * 2;
+        const off = [0, 1, 2].map(k => (u[k] * Math.cos(a) + w[k] * Math.sin(a)) * radii[i]);
+        const nl = Math.hypot(...off) || 1;
+        ids.push(push([point[0] + off[0], point[1] + off[1], point[2] + off[2]],
+          off.map(v => v / nl)));
+      }
+      return ids;
+    });
+    for (let i = 0; i + 1 < rings.length; i++) {
+      for (let j = 0; j < radial; j++) {
+        const k = (j + 1) % radial;
+        tri(rings[i][j], rings[i + 1][j], rings[i][k]);
+        tri(rings[i][k], rings[i + 1][j], rings[i + 1][k]);
+      }
+    }
+    const cap = (point, ringIds, flip) => {
+      const c = push(point, [0, 0, flip]);
+      for (let j = 0; j < radial; j++) {
+        const k = (j + 1) % radial;
+        if (flip > 0) tri(c, ringIds[j], ringIds[k]); else tri(c, ringIds[k], ringIds[j]);
+      }
+    };
+    cap(points[0], rings[0], 1);
+    cap(points[points.length - 1], rings[rings.length - 1], -1);
+  }
+  function sphere(center, radii, lon, lat) {
+    const ids = [];
+    for (let i = 0; i <= lat; i++) {
+      const phi = (i / lat) * Math.PI;
+      const row = [];
+      for (let j = 0; j < lon; j++) {
+        const theta = (j / lon) * Math.PI * 2;
+        const d = [Math.sin(phi) * Math.cos(theta), Math.sin(phi) * Math.sin(theta), Math.cos(phi)];
+        const n = [d[0] / radii[0], d[1] / radii[1], d[2] / radii[2]];
+        const nl = Math.hypot(...n) || 1;
+        row.push(push([center[0] + d[0] * radii[0], center[1] + d[1] * radii[1],
+          center[2] + d[2] * radii[2]], n.map(v => v / nl)));
+      }
+      ids.push(row);
+    }
+    for (let i = 0; i < lat; i++) {
+      for (let j = 0; j < lon; j++) {
+        const k = (j + 1) % lon;
+        tri(ids[i][j], ids[i + 1][j], ids[i][k]);
+        tri(ids[i][k], ids[i + 1][j], ids[i + 1][k]);
+      }
+    }
+  }
+  function box(center, size) {
+    const faces = [
+      [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+      [[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+      [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]],
+    ];
+    for (const [normal, u, w] of faces) {
+      const ids = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([su, sw]) => push(
+        [0, 1, 2].map(k => center[k] + normal[k] * size[k] / 2
+          + u[k] * su * size[k === 0 ? 0 : k] / 2 * (u[k] ? 1 : 0)
+          + w[k] * sw * size[k] / 2 * (w[k] ? 1 : 0)), normal));
+      tri(ids[0], ids[1], ids[2]); tri(ids[0], ids[2], ids[3]);
+    }
+  }
+  function ring(center, radius, tubeRadius, segments) {
+    // A wheel in the x-z plane: a torus around the y axis.
+    const ids = [];
+    const sides = 6;
+    for (let i = 0; i < segments; i++) {
+      const t = (i / segments) * Math.PI * 2;
+      const c = [center[0] + Math.cos(t) * radius, center[1], center[2] + Math.sin(t) * radius];
+      const row = [];
+      for (let j = 0; j < sides; j++) {
+        const s = (j / sides) * Math.PI * 2;
+        const off = [Math.cos(t) * Math.cos(s) * tubeRadius, Math.sin(s) * tubeRadius,
+          Math.sin(t) * Math.cos(s) * tubeRadius];
+        const nl = Math.hypot(...off) || 1;
+        row.push(push([c[0] + off[0], c[1] + off[1], c[2] + off[2]], off.map(v => v / nl)));
+      }
+      ids.push(row);
+    }
+    for (let i = 0; i < segments; i++) {
+      const next = ids[(i + 1) % segments];
+      for (let j = 0; j < sides; j++) {
+        const k = (j + 1) % sides;
+        tri(ids[i][j], next[j], ids[i][k]); tri(ids[i][k], next[j], next[k]);
+      }
+    }
+  }
+  return { tube, tubeChain, sphere, box, ring,
+    build: kind => ({ positions: Float32Array.from(positions),
+      normals: Float32Array.from(normals), indices: Uint32Array.from(indices), kind }) };
+}
+
+export function buildProceduralFigure(kind, heightFt) {
+  const H = Number.isFinite(heightFt) ? heightFt : ENTOURAGE.heightFt;
+  const s = H / ENTOURAGE.heightFt;
+  const b = figureBuilder();
+  const P = (x, y, z) => [x * s, y * s, z * s];
+  if (kind === 'wheelchair') {
+    // Seated figure and chair. The chair parts are their own pieces,
+    // so segmentation reads seat, back, frame and wheels by position.
+    b.tube(P(-0.05, 0, 2.1), P(-0.12, 0, 3.85), 0.72 * s, 0.62 * s, 10, 0.72); // torso
+    b.sphere(P(0, 0, 2.12), [0.5 * s, 0.72 * s, 0.42 * s], 10, 6); // hips
+    b.tube(P(-0.1, 0, 3.8), P(-0.08, 0, 4.12), 0.2 * s, 0.19 * s, 8); // neck
+    b.sphere(P(-0.05, 0, 4.42), [0.4 * s, 0.37 * s, 0.44 * s], 10, 7); // head
+    b.sphere(P(-0.2, 0, 4.56), [0.42 * s, 0.4 * s, 0.42 * s], 10, 7); // hair
+    for (const side of [1, -1]) {
+      b.tubeChain([P(0.05, side * 0.4, 2.12), P(1.32, side * 0.46, 2.02),
+        P(1.42, side * 0.48, 0.42)], [0.3 * s, 0.23 * s, 0.15 * s], 8); // leg
+      b.box(P(1.62, side * 0.48, 0.16), [0.78 * s, 0.34 * s, 0.3 * s]); // shoe
+      b.tubeChain([P(-0.1, side * 0.74, 3.72), P(-0.3, side * 0.94, 2.92),
+        P(0.32, side * 1.0, 2.42)], [0.19 * s, 0.16 * s, 0.13 * s], 8); // arm
+      b.sphere(P(0.42, side * 1.0, 2.38), [0.2 * s, 0.15 * s, 0.13 * s], 8, 5); // hand
+      b.ring(P(-0.18, side * 1.06, 1.08), 1.0 * s, 0.07 * s, 20); // wheel
+      for (let spoke = 0; spoke < 4; spoke++) {
+        const t = spoke * Math.PI / 4 + 0.4;
+        b.tube(P(-0.18, side * 1.06, 1.06),
+          P(-0.18 + Math.cos(t) * 0.96, side * 1.06, 1.06 + Math.sin(t) * 0.96),
+          0.03 * s, 0.03 * s, 5);
+      }
+      b.ring(P(1.38, side * 0.72, 0.34), 0.27 * s, 0.06 * s, 12); // caster
+      b.tube(P(-0.45, side * 0.62, 1.92), P(1.38, side * 0.72, 0.42), 0.055 * s, 0.055 * s, 6); // frame
+      b.tube(P(-0.45, side * 0.62, 1.92), P(-0.18, side * 1.0, 1.06), 0.055 * s, 0.055 * s, 6);
+      b.box(P(1.55, side * 0.48, 0.04), [0.7 * s, 0.4 * s, 0.07 * s]); // footrest
+    }
+    b.box(P(-0.02, 0, 1.9), [1.25 * s, 1.35 * s, 0.14 * s]); // seat
+    b.box(P(-0.62, 0, 2.85), [0.14 * s, 1.3 * s, 1.85 * s]); // back
+    return b.build('wheelchair');
+  }
+  const slim = kind === 'standing-b';
+  const shoulderHalf = slim ? 0.68 : 0.78;
+  const hipHalf = slim ? 0.36 : 0.42;
+  b.tube(P(0, 0, 2.72), P(0, 0, 4.72), (slim ? 0.62 : 0.72) * s,
+    shoulderHalf * s, 12, 0.7); // torso
+  b.sphere(P(0, 0, 2.85), [0.46 * s, (slim ? 0.6 : 0.68) * s, 0.5 * s], 10, 6); // pelvis
+  b.tube(P(0, 0, 4.66), P(0, 0, 5.02), 0.2 * s, 0.19 * s, 8); // neck
+  b.sphere(P(0.02, 0, 5.22), [0.4 * s, 0.37 * s, 0.44 * s], 12, 8); // head
+  b.sphere(P(-0.16, 0, 5.34), [0.43 * s, 0.41 * s, 0.4 * s], 12, 8); // hair
+  if (slim) b.tube(P(-0.42, 0, 5.3), P(-0.48, 0, 3.85), 0.34 * s, 0.3 * s, 8, 0.55); // long hair
+  for (const side of [1, -1]) {
+    const hip = P(0, side * hipHalf, 2.85), knee = P(0.02, side * (hipHalf + 0.02), 1.6);
+    const ankle = P(0, side * (hipHalf + 0.04), 0.34);
+    b.tubeChain([hip, knee, ankle], [0.31 * s, 0.23 * s, 0.15 * s], 9); // leg
+    b.box(P(0.24, side * (hipHalf + 0.04), 0.14), [0.92 * s, 0.34 * s, 0.28 * s]); // shoe
+    const shoulder = P(0, side * (shoulderHalf + 0.08), 4.58);
+    const elbow = P(-0.04, side * (shoulderHalf + 0.2), 3.52);
+    const wrist = P(0.04, side * (shoulderHalf + 0.24), 2.56);
+    b.tubeChain([shoulder, elbow, wrist], [0.2 * s, 0.17 * s, 0.13 * s], 9); // arm
+    b.sphere(P(0.06, side * (shoulderHalf + 0.25), 2.36),
+      [0.2 * s, 0.15 * s, 0.24 * s], 8, 5); // hand
+  }
+  return b.build('standing');
+}
+// The simple figure and the dot: level-of-detail stand-ins with the
+// same footprint, drawn in the role colour. No gait deformation.
+export function buildSimpleFigure(heightFt) {
+  const s = (Number.isFinite(heightFt) ? heightFt : ENTOURAGE.heightFt) / ENTOURAGE.heightFt;
+  const b = figureBuilder();
+  b.tube([0, 0, 0.2 * s], [0, 0, 4.55 * s], 0.52 * s, 0.46 * s, 8, 0.8);
+  b.sphere([0, 0, 5.15 * s], [0.42 * s, 0.4 * s, 0.5 * s], 8, 6);
+  return b.build('simple');
+}
+export function buildFigureDot(heightFt) {
+  const s = (Number.isFinite(heightFt) ? heightFt : ENTOURAGE.heightFt) / ENTOURAGE.heightFt;
+  const b = figureBuilder();
+  b.tube([0, 0, 0], [0, 0, 5.3 * s], 0.48 * s, 0.48 * s, 10);
+  return b.build('dot');
 }

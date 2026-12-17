@@ -2,10 +2,10 @@
 
 The schema fields, the fixed-step loop, and the shared results shape that
 #318 (site traffic), #321 (foot traffic and the efficiency card), #322
-(walk-through) and #323 (figures) build on. The walk-through mode (#322)
-and foot traffic (#321) are built on this foundation. Their contracts
-are in [walkthrough.md](walkthrough.md) and
-[foot-traffic.md](foot-traffic.md). The method and the traps for a
+(walk-through) and #323 (figures) build on. The walk-through mode (#322),
+foot traffic (#321) and entourage figures (#323) are built on this
+foundation. Their contracts are in [walkthrough.md](walkthrough.md),
+[foot-traffic.md](foot-traffic.md) and [entourage.md](entourage.md). The method and the traps for a
 simulated page stay in [recipes/simulated-presentation.md](../recipes/simulated-presentation.md).
 This page is the contract. The code is the simulation section at the end of
 `viewer/viewer-core.mjs`, tested by `tests/simulation.test.mjs`.
@@ -96,6 +96,10 @@ One optional config object. Every field is optional:
   `"enabled": false` is set in the plan or the simulation. See
   [foot-traffic.md](foot-traffic.md). The build check rejects only a
   `footTraffic` value that is not an object.
+- One optional sub-object, `simulation.figures`, holds the entourage
+  figure config: height, looks, the full-figure cap and the level of
+  detail distances. See [entourage.md](entourage.md). The build check
+  rejects only a `figures` value that is not an object.
 
 ## Loop mode
 

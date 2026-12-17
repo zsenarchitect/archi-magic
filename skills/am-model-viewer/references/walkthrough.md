@@ -123,8 +123,9 @@ when the camera is behind the wall. In plan, from above, it reads again.
 ## People, minimap and picking
 
 Foot traffic (#321) moves people and supplies them through the page
-API. Rigged figures are #323. Call the API from a simulation step,
-or by hand in the console. See [foot-traffic.md](foot-traffic.md).
+API. Entourage figures (#323) draw them. Call the API from a
+simulation step, or by hand in the console. See
+[foot-traffic.md](foot-traffic.md) and [entourage.md](entourage.md).
 
 ```js
 __bim.walkthrough.setPeople([
@@ -135,8 +136,9 @@ __bim.walkthrough.follow('n1');
 ```
 
 `pos` is the feet, in feet, in the model frame. `heading` is the plan
-angle from +X toward +Y, in radians. The page draws a simple figure per
-person. Rigged figures are #323. A person with `hidden: true` is
+angle from +X toward +Y, in radians. The page draws a rigged figure
+per person, dressed by role, with a level of detail by distance and
+count. See [entourage.md](entourage.md). A person with `hidden: true` is
 inside a room: no figure is drawn, but follow still parks at the door.
 People within 3 ft of an eye-level camera (walk or follow) are not
 drawn. The tour camera walked through people in the lobby in the pilot.
