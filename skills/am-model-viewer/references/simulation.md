@@ -62,7 +62,10 @@ One optional list. A path is one polyline (2 or more points) or one point
 - Exporters pass paths through: Rhino `INPUTS["paths"]`, Revit the `PATHS`
   setting at the top of `export_bim_json.py`. A Rhino public export keeps
   `id`, `kind`, `points`, `closed` and a leaf `layer` only; the name and
-  every other key drop out. Car-path wiring itself is #318, not this step.
+  every other key drop out. Car Paths layers are the exception: the
+  exporter writes them as paths itself, a public export names the layer
+  `Car Path - <kind>`, and the numeric `heading` and `stall` fields stay.
+  See [site-traffic.md](site-traffic.md).
 
 ### Top-level `simulation`
 
@@ -112,8 +115,8 @@ One optional config object. Every field is optional:
   deterministic seek below. `reset()` reseeds and starts over. `get()`
   returns plain data.
 - In the page, later steps register agent updates with
-  `__bim.sim.onStep(fn)` and `__bim.sim.onReset(fn)`. This foundation only
-  advances time and renders; it draws no agents yet.
+  `__bim.sim.onStep(fn)` and `__bim.sim.onReset(fn)`. Site traffic (#318) registers its step here. See
+  [site-traffic.md](site-traffic.md).
 
 ### Test hooks
 
