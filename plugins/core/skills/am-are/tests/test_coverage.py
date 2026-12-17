@@ -83,7 +83,8 @@ class ObjectivesDataTest(unittest.TestCase):
     def test_named_skills_exist_in_repo(self):
         for objective in self.objectives:
             for skill in objective["skills"]:
-                self.assertTrue((REPO_ROOT / "skills" / skill / "SKILL.md").is_file(),
+                self.assertTrue(any((REPO_ROOT / "plugins" / part / "skills" / skill / "SKILL.md").is_file()
+                                    for part in ("core", "revit", "rhino")),
                                 "%s names missing skill %s" % (objective["id"], skill))
 
 

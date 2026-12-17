@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { core } from './load-core.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DATA = JSON.parse(readFileSync(resolve(here, '../../../mods/am-model-viewer/viewer/demo.json'), 'utf8'));
+const DATA = JSON.parse(readFileSync(resolve(here, '../../../../../mods/am-model-viewer/viewer/demo.json'), 'utf8'));
 const col = DATA.elements.find(e => e.name === 'NE corner column');
 const r6 = v => Math.round(v * 1e6) / 1e6;
 

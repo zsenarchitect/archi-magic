@@ -38,7 +38,7 @@ class SkillDocTest(unittest.TestCase):
             self.assertIn(phrase, self.skill)
 
     def test_triggers_not_shared_with_other_skills(self):
-        for other in (REPO_ROOT / "skills").glob("*/SKILL.md"):
+        for other in (REPO_ROOT / "plugins").glob("*/skills/*/SKILL.md"):
             if other.parent.name == "am-are":
                 continue
             text = read(other).lower()

@@ -8,7 +8,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const shipped = resolve(here, '../../../mods/am-model-viewer/viewer/viewer-core.mjs');
+const shipped = resolve(here, '../../../../../mods/am-model-viewer/viewer/viewer-core.mjs');
 const source = readFileSync(shipped, 'utf8');
 const outDir = join(tmpdir(), 'am-model-viewer-mutants');
 mkdirSync(outDir, { recursive: true });

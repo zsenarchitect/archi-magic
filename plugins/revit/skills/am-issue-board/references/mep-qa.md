@@ -34,4 +34,4 @@ To test a system-name API in a disposable fixture, use the same rollback probe b
 
 For the disposable text-fill trial, run `am-safe-change/scripts/probe_mep_parameter_fill.py` with CPython and `run_modify` in dry-run mode. Pass `disposable_fixture: true` and the exact parsed `query`, `fill` and `preview` objects. The script checks the inner transaction and rolls back its group. Repeat the original query independently. Verify all three saved responses with `python skills/am-safe-change/scripts/mep_parameter_repair_preview.py query.json fill.json --trial trial.json --fresh fresh.json`. Require `verified_mep_text_fill_trial_rollback`. Native Revit qualification is pending.
 
-For routing review, use the separate [connector endpoint query](../../../docs/rfcs/003-mep-support.md#read-reviewed-route-endpoints).
+For routing review, use the separate [connector endpoint query](../../../../../docs/rfcs/003-mep-support.md#read-reviewed-route-endpoints).

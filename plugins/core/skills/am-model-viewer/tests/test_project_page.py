@@ -151,7 +151,7 @@ def test_creation_only_preview_shows_rows_and_blocking_status():
 
 
 def test_project_page_preserves_review_only_wording_preview_and_wrapper(tmp_path):
-    root = Path(HERE).parents[2]
+    root = Path(HERE).parents[4]
     notes = tmp_path / "notes.json"
     notes.write_text(json.dumps({"notes": [{"id": 15, "text": "Dorr <tag>", "view": "Plan"}]}))
     rules = tmp_path / "rules.json"
@@ -179,7 +179,7 @@ def test_project_page_preserves_review_only_wording_preview_and_wrapper(tmp_path
 
 
 def test_project_page_renders_parsed_issue_board(tmp_path):
-    root = Path(HERE).parents[2]
+    root = Path(HERE).parents[4]
     note = tmp_path / "note.json"
     note.write_text(json.dumps({"text": "\r".join([
         "Coordination board",
@@ -259,7 +259,7 @@ def test_invalid_board_export_does_not_replace_project_page(tmp_path):
 def test_model_health_snapshot_flags_its_bad_and_warn_metrics(tmp_path):
     import runpy
 
-    root = Path(HERE).parents[2]
+    root = Path(HERE).parents[4]
     metric = runpy.run_path(str(root / "plugins/revit/skills/am-model-health/scripts/model_health.py"))["metric"]
     snapshot = {
         "model": "Coordination <img src=x>",

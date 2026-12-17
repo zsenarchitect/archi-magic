@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { core } from './load-core.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DATA = JSON.parse(readFileSync(resolve(here, '../../../mods/am-model-viewer/viewer/demo.json'), 'utf8'));
+const DATA = JSON.parse(readFileSync(resolve(here, '../../../../../mods/am-model-viewer/viewer/demo.json'), 'utf8'));
 const MODEL = core.meshBounds(DATA.elements);
 const byName = n => DATA.elements.find(e => e.name === n);
 const VIEW = { height: 600 };

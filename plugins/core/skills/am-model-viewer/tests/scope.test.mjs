@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { core, corePath } from './load-core.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const templatePath = process.env.AM_TEMPLATE_PATH || resolve(here, '../../../mods/am-model-viewer/viewer/template.html');
+const templatePath = process.env.AM_TEMPLATE_PATH || resolve(here, '../../../../../mods/am-model-viewer/viewer/template.html');
 
 // Blank out comments, strings, template text and regular expressions, so a name in a comment or a
 // string is never read as a declaration. Line breaks stay, so line numbers stay correct.

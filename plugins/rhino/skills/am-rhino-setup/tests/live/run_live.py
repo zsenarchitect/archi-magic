@@ -26,7 +26,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETUP_DIR = os.path.dirname(os.path.dirname(HERE))
-REPO_ROOT = os.path.dirname(os.path.dirname(SETUP_DIR))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(SETUP_DIR))))
 TEMPLATE = os.path.join(SETUP_DIR, "scripts", "rhinocode_job.py")
 PROBE = os.path.join(HERE, "probe_checks.py")
 FIXTURE = os.path.join(HERE, "fixture.py")

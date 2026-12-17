@@ -38,7 +38,7 @@ Review `nearby.candidates` for other walls, floors, and ceilings whose bounding 
 
 ### Qualify finish placement in Revit 2026
 
-Use the disposable model and acceptance cases in the [room-finish plan](../../../docs/plans/2026-11-09-room-finishes.md).
+Use the disposable model and acceptance cases in the [room-finish plan](../../../../../docs/plans/2026-11-09-room-finishes.md).
 
 Live result (Revit 2026 build 26.5.10.38, pyRevit 7.0.0, IronPython 2.7.12, template copy, no worksharing): three rooms with floor finishes of 1/4 inch (two plain rooms and one ring room with a hole). The schema check, the preview, the dry run, `verify-rollback`, the real apply and `verify-keep` all passed. The apply made 3 floors. A repeat preview offered 0 new finishes. A preview with `finish_rules` on the room Name listed the room with a matching set as "already exists", a room with a different tagged set as a conflict, an unmapped room as excluded, and an unenclosed room as excluded (`unplaced_or_unenclosed_room`). Not run: wall and ceiling placement, worksharing, a retype of an existing finish (the script only places new finishes), and a ring room whose location point lies outside its boundary (the script does not check this).
 

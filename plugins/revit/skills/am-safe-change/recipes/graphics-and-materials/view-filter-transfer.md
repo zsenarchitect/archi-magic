@@ -2,7 +2,7 @@
 
 Example request: "Copy the filters and their overrides from view A to these 12 views and the template."
 
-This recipe is for issue #142. The read, the preview and the rollback probe are older ([plan](../../../../docs/plans/2026-11-12-view-filter-transfer.md)). The apply script was run live in Revit 2026 (build 26.5.10.38) with pyRevit 7.0.0 and the IronPython engine, in a copy of the default template. See "Live check result" below.
+This recipe is for issue #142. The read, the preview and the rollback probe are older ([plan](../../../../../../docs/plans/2026-11-12-view-filter-transfer.md)). The apply script was run live in Revit 2026 (build 26.5.10.38) with pyRevit 7.0.0 and the IronPython engine, in a copy of the default template. See "Live check result" below.
 
 Files:
 

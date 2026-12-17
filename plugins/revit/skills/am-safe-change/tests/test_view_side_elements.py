@@ -98,10 +98,10 @@ def test_name_only_checks_use_the_same_list():
 
 
 def test_the_issue_board_copy_matches_the_source():
-    root = os.path.abspath(os.path.join(SCRIPTS, "..", "..", ".."))
-    source = os.path.join(root, "skills", "am-safe-change", "scripts",
+    root = os.path.abspath(os.path.join(SCRIPTS, "..", "..", "..", "..", ".."))
+    source = os.path.join(root, "plugins", "revit", "skills", "am-safe-change", "scripts",
                           "view_side_elements.py")
-    copy = os.path.join(root, "skills", "am-issue-board", "scripts",
+    copy = os.path.join(root, "plugins", "revit", "skills", "am-issue-board", "scripts",
                         "view_side_elements.py")
     with open(source, "rb") as handle:
         source_bytes = handle.read()

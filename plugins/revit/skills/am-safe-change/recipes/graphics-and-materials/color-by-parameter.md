@@ -2,7 +2,7 @@
 
 Example request: "Color the rooms in this plan by Department, with a legend."
 
-This recipe is for issue #141. It makes one view filter for each value of one parameter, gives each filter a color in the view, and makes a legend with one swatch and label for each value. A filter that already has the same rule is reused. The read, the preview and the rollback trial are older ([plan](../../../../docs/plans/2026-11-12-color-by-parameter.md)). The apply script was run live in Revit 2026 (build 26.5.10.38) with pyRevit 7.0.0 and the IronPython engine, in a copy of the default template. See "Live check result" below.
+This recipe is for issue #141. It makes one view filter for each value of one parameter, gives each filter a color in the view, and makes a legend with one swatch and label for each value. A filter that already has the same rule is reused. The read, the preview and the rollback trial are older ([plan](../../../../../../docs/plans/2026-11-12-color-by-parameter.md)). The apply script was run live in Revit 2026 (build 26.5.10.38) with pyRevit 7.0.0 and the IronPython engine, in a copy of the default template. See "Live check result" below.
 
 Files:
 
