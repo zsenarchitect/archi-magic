@@ -30,6 +30,7 @@ REFERENCE_FILES = {
     "drawing-review.md", "interior-design.md", "terminology-taxonomy.md",
     "sources.md",
     "handoff.md",
+    "layout-first-pass.md",
 }
 
 
@@ -117,8 +118,20 @@ class SkillDocTest(unittest.TestCase):
     def test_frontmatter_name_and_triggers(self):
         self.assertIn("\nname: am-design-principles\n", self.skill)
         for phrase in ('"review my layout"', '"check the design principles"',
-                       '"scheme self-check"'):
+                       '"scheme self-check"', '"fit rooms"',
+                       '"subdivide a space"', '"draw a layout"'):
             self.assertIn(phrase, self.skill)
+
+    def test_layout_first_pass_is_linked_and_complete(self):
+        self.assertIn("references/layout-first-pass.md", self.skill)
+        text = read(SKILL_DIR / "references" / "layout-first-pass.md")
+        for phrase in ("who draws the layout", "primary, secondary",
+                       "must not change", "zoning diagram",
+                       "ord-05", "ord-06", "one rejected option",
+                       "never say a layout is ready on number checks alone"):
+            self.assertIn(phrase, text.lower(), phrase)
+        typology = read(REPO_ROOT / "skills" / "am-typology" / "SKILL.md")
+        self.assertIn("layout-first-pass.md", typology)
 
     def test_house_rules_tail_is_exact_and_body_fits_cap(self):
         self.assertTrue(self.skill.rstrip().endswith(self.house))
