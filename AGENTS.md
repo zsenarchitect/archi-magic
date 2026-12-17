@@ -16,8 +16,8 @@ Claude Code reads it through `@AGENTS.md` in `CLAUDE.md`.
 
 ## Layout
 
-- `skills/` — am-* skills (each with its own SKILL.md, scripts, tests).
-- `agents/` — agent definitions. `hooks/` — hooks. `scripts/` — helper scripts.
+- `plugins/core|revit|rhino/skills/` — am-* skills (each with its own SKILL.md, scripts, tests), grouped by host app. The meta plugin at the root holds no skills.
+- `plugins/core/agents/` — agent definitions. `plugins/core/hooks/` — session hooks. `hooks/` — only the meta guard hook. `scripts/` — helper scripts.
 - `docs/` — docs. `design/` — logo and brand assets.
 - `providers/` — instructions for AI tools other than Claude Code.
 
@@ -30,7 +30,7 @@ Claude Code reads it through `@AGENTS.md` in `CLAUDE.md`.
 - CI runs `check-skills` on PRs (see `.github/workflows/check-skills.yml`):
   skill folders/names/README in sync, Python skill tests, `.ps1` parsing under
   Windows PowerShell 5.1, version bump on plugin content changes.
-- After you change HOUSE-RULES.md or hooks/session-rules.md, run `scripts/sync-house-rules.ps1`.
+- After you change HOUSE-RULES.md or plugins/core/hooks/session-rules.md, run `scripts/sync-house-rules.ps1`.
   After you change a skill description, run `py -3 scripts/build-skill-index.py`.
 
 ## Traps

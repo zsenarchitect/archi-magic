@@ -7,83 +7,96 @@
 # Order: run scripts/sync-design-tokens.ps1 first (it updates the mod's template.html), then this.
 $AmSharedFiles = @(
     # am-model-viewer skill: build-viewer.mjs builds the page from these. The mod is the source; its own
-    # tests (skills/am-model-viewer/tests) test the source copy.
-    @{ Source = 'mods/am-model-viewer/viewer/build.mjs';       Copy = 'skills/am-model-viewer/viewer/build.mjs' },
-    @{ Source = 'mods/am-model-viewer/viewer/template.html';   Copy = 'skills/am-model-viewer/viewer/template.html' },
-    @{ Source = 'mods/am-model-viewer/viewer/viewer-core.mjs'; Copy = 'skills/am-model-viewer/viewer/viewer-core.mjs' },
-    @{ Source = 'mods/am-model-viewer/viewer/demo.json';       Copy = 'skills/am-model-viewer/viewer/demo.json' },
+    # tests (plugins/core/skills/am-model-viewer/tests) test the source copy.
+    @{ Source = 'mods/am-model-viewer/viewer/build.mjs';       Copy = 'plugins/core/skills/am-model-viewer/viewer/build.mjs' },
+    @{ Source = 'mods/am-model-viewer/viewer/template.html';   Copy = 'plugins/core/skills/am-model-viewer/viewer/template.html' },
+    @{ Source = 'mods/am-model-viewer/viewer/viewer-core.mjs'; Copy = 'plugins/core/skills/am-model-viewer/viewer/viewer-core.mjs' },
+    @{ Source = 'mods/am-model-viewer/viewer/demo.json';       Copy = 'plugins/core/skills/am-model-viewer/viewer/demo.json' },
     # Publishing a page as a claude.ai artifact (docs/publishing-artifacts.md). Each skill that publishes gets its own copy,
     # because an installed skill cannot read files above its own folder. Add one line here for each such skill.
-    @{ Source = 'docs/publishing-artifacts.md';                Copy = 'skills/am-markup-intake/references/publishing-artifacts.md' }
-    # Rhino gotchas (skills/am-rhino-setup/references/rhino-gotchas.md). The moved
+    @{ Source = 'docs/publishing-artifacts.md';                Copy = 'plugins/core/skills/am-markup-intake/references/publishing-artifacts.md' }
+    # Rhino gotchas (plugins/rhino/skills/am-rhino-setup/references/rhino-gotchas.md). The moved
     # am-rhino-layer-cleanup skill reads the "Slots" and "Which document and slot"
     # pages, and an installed plugin cannot read files above its own folder, so it
     # holds its own copy. Edit the source, then run scripts/sync-shared-files.ps1.
-    @{ Source = 'skills/am-rhino-setup/references/rhino-gotchas.md'; Copy = 'plugins/rhino/skills/am-rhino-layer-cleanup/references/rhino-gotchas.md' }
+    @{ Source = 'plugins/rhino/skills/am-rhino-setup/references/rhino-gotchas.md'; Copy = 'plugins/rhino/skills/am-rhino-layer-cleanup/references/rhino-gotchas.md' }
     # JSON helper for Windows PowerShell 5.1 (no 2 MB limit, arrays stay arrays). The scripts/lib file is the source.
-    @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'skills/am-schedule-view/scripts/lib/am-json.ps1' },
+    @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/revit/skills/am-schedule-view/scripts/lib/am-json.ps1' },
     # Units helpers for Revit-Rhino moves. The source is the am-revit2rhino copy;
     # am-rhino2revit holds the copy. A test in each skill checks that the two files
     # match. Edit the source, then run scripts/sync-shared-files.ps1.
-    @{ Source = 'skills/am-revit2rhino/scripts/transfer_units.py'; Copy = 'skills/am-rhino2revit/scripts/transfer_units.py' },
+    @{ Source = 'plugins/revit/skills/am-revit2rhino/scripts/transfer_units.py'; Copy = 'plugins/revit/skills/am-rhino2revit/scripts/transfer_units.py' },
     # New-view side elements (issue #593). The am-safe-change copy is the source;
     # the am-issue-board clash view holds the copy. Edit the source, then run
     # scripts/sync-shared-files.ps1.
-    @{ Source = 'skills/am-safe-change/scripts/view_side_elements.py'; Copy = 'skills/am-issue-board/scripts/view_side_elements.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/view_side_elements.py'; Copy = 'plugins/revit/skills/am-issue-board/scripts/view_side_elements.py' },
     # Skill loader tests (issue #297). One file, 14 copies. VERSIONED comes from a
     # scan of the skill's own scripts/, so every copy is the same file. Edit the
     # source, then run scripts/sync-shared-files.ps1.
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-issue-board/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-modeling-helpers/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-quantity-takeoff/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-shared-text-check/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-area-report/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-fill-standards/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-floor-drain/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-markup-intake/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-material-audit/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-model-health/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-param-qa/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-safe-change/tests/test_script_loader.py' },
-    @{ Source = 'skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'skills/am-workset-audit/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-issue-board/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-modeling-helpers/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-quantity-takeoff/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-shared-text-check/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-area-report/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-fill-standards/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-floor-drain/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/core/skills/am-markup-intake/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-material-audit/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-model-health/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-param-qa/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-safe-change/tests/test_script_loader.py' },
+    @{ Source = 'plugins/revit/skills/am-accessibility-plan/tests/test_script_loader.py'; Copy = 'plugins/revit/skills/am-workset-audit/tests/test_script_loader.py' },
     # Hand-off files (docs/plans/2026-12-13-skill-family-tree.md, section 3). One writer and reader; the
     # scripts/lib file is the source. Every skill that declares produces or consumes holds a copy.
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-accessibility-plan/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-adobe-scripting/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-area-report/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-autocad-draw/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-blender-model/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-enscape-prep/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-autocad-scripting/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-d5-lite/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-fill-standards/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-ifc-check/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-issue-board/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-markup-intake/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-material-audit/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-model-health/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-model-viewer/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-modeling-helpers/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-naming-standards/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-param-qa/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-pdf-set-compile/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-portfolio-layout/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-quantity-takeoff/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-revit2rhino/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-rhino-area-report/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-rhino-model-health/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-rhino2revit/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-safe-change/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-schedule-view/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-shared-text-check/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-sketchup-scripting/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-sun-study/scripts/handoff.py' },
-    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-workset-audit/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-accessibility-plan/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-adobe-scripting/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-area-report/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-autocad-draw/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-blender-model/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-enscape-prep/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-autocad-scripting/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-d5-lite/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-fill-standards/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-ifc-check/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-issue-board/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-markup-intake/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-material-audit/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-model-viewer/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-modeling-helpers/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-naming-standards/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-param-qa/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-pdf-set-compile/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-portfolio-layout/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-quantity-takeoff/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-revit2rhino/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/rhino/skills/am-rhino-area-report/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/rhino/skills/am-rhino-model-health/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-rhino2revit/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-schedule-view/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-shared-text-check/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-sketchup-scripting/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-sun-study/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-workset-audit/scripts/handoff.py' },
     # Phase 3: watched runner
     # Watched child process runner (ConvertTo-ArgString, Invoke-CliWatched). Every app helper uses its own
     # copy. scripts/revit-auto-test.ps1 lives in the repo and dot-sources the source directly.
-    @{ Source = 'scripts/lib/am-run-watched.ps1'; Copy = 'skills/am-adobe-scripting/scripts/lib/am-run-watched.ps1' },
-    @{ Source = 'scripts/lib/am-run-watched.ps1'; Copy = 'skills/am-autocad-scripting/scripts/lib/am-run-watched.ps1' },
-    @{ Source = 'scripts/lib/am-run-watched.ps1'; Copy = 'skills/am-sketchup-scripting/scripts/lib/am-run-watched.ps1' },
-    @{ Source = 'scripts/lib/am-run-watched.ps1'; Copy = 'skills/am-markup-intake/scripts/lib/am-run-watched.ps1' }
+    @{ Source = 'scripts/lib/am-run-watched.ps1'; Copy = 'plugins/core/skills/am-adobe-scripting/scripts/lib/am-run-watched.ps1' },
+    @{ Source = 'scripts/lib/am-run-watched.ps1'; Copy = 'plugins/core/skills/am-autocad-scripting/scripts/lib/am-run-watched.ps1' },
+    @{ Source = 'scripts/lib/am-run-watched.ps1'; Copy = 'plugins/core/skills/am-sketchup-scripting/scripts/lib/am-run-watched.ps1' },
+    @{ Source = 'scripts/lib/am-run-watched.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/lib/am-run-watched.ps1' },
+    # Modular split (PR 2): an installed plugin cannot read files above its own folder.
+    # The core hooks, am-doctor and am-welcome read the shared libs at the plugin root
+    # (plugins/core/scripts/lib); the Revit setup and docs skills read am-log the same way.
+    @{ Source = 'scripts/lib/am-log.ps1'; Copy = 'plugins/core/scripts/lib/am-log.ps1' },
+    @{ Source = 'scripts/lib/am-log.ps1'; Copy = 'plugins/revit/scripts/lib/am-log.ps1' },
+    @{ Source = 'scripts/lib/am-plugins.ps1'; Copy = 'plugins/core/scripts/lib/am-plugins.ps1' },
+    @{ Source = 'scripts/lib/am-standards-state.ps1'; Copy = 'plugins/core/scripts/lib/am-standards-state.ps1' },
+    @{ Source = 'scripts/record-standards-check.ps1'; Copy = 'plugins/core/scripts/record-standards-check.ps1' },
+    # Cross-plugin skill files (plan section A.5): the reader skill holds a checked copy.
+    @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/render-table.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/render-table.ps1' },
+    @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/lib/am-json.ps1' },
+    @{ Source = 'plugins/revit/skills/am-model-health/scripts/dwg_cad_audit.py'; Copy = 'plugins/core/skills/am-autocad-scripting/scripts/dwg_cad_audit.py' },
+    @{ Source = 'plugins/core/skills/am-model-viewer/scripts/export_bim_json.py'; Copy = 'plugins/revit/skills/am-revit2rhino/scripts/export_bim_json.py' }
 )

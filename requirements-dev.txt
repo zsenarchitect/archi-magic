@@ -6,5 +6,5 @@
 pytest
 pypdf
 ezdxf==1.4.5
--r skills/am-markup-intake/requirements-documents.txt
--r skills/am-model-viewer/requirements-workspace.txt
+-r plugins/core/skills/am-markup-intake/requirements-documents.txt
+-r plugins/core/skills/am-model-viewer/requirements-workspace.txt
