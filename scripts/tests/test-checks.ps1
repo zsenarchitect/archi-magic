@@ -51,6 +51,34 @@ function Get-GameMod([string]$root) {
     if ($g.Count -eq 0) { throw "No game mod in $root\mods (a mods/* folder with game/ and .claude-plugin/plugin.json). Break cases 5d and 5e need one." }
     return $g[0].Name
 }
+# The split simulation groups, picked at run time (issue #360): no fixed skill
+# name, so a renamed, moved or resized skill keeps the case working. A flat
+# skill may move when its SKILL.md body (without the house-rules tail, counted
+# as check-skills counts it) fits the 300-line cap for moved skills, and no
+# copy of it already sits in a split plugin. Skills over the cap stay flat.
+# The first three eligible skills (by folder name) go to core, the next one to
+# rhino, the rest to revit.
+function Get-SplitGroups([string]$root) {
+    $tailLines = @(([IO.File]::ReadAllText((Join-Path $root 'HOUSE-RULES.md')) -replace "`r`n", "`n").Trim() -split "`n").Count
+    $moved = @(Get-ChildItem (Join-Path $root 'plugins\*\skills') -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
+    $eligible = @(); $overCap = @()
+    foreach ($d in @(Get-ChildItem (Join-Path $root 'skills') -Directory -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        $md = Join-Path $d.FullName 'SKILL.md'
+        if (-not (Test-Path -LiteralPath $md)) { continue }
+        if ($moved -contains $d.Name) { continue }
+        $bodyLines = @((([IO.File]::ReadAllText($md)) -replace "`r`n", "`n").TrimEnd() -split "`n").Count - $tailLines
+        if ($bodyLines -gt 300) { $overCap += $d.Name } else { $eligible += $d.Name }
+    }
+    if ($eligible.Count -lt 5) { throw "Only $($eligible.Count) flat skill(s) may move in $root; the split simulation needs at least 5 (3 core, 1 rhino, 1 revit)." }
+    return @{
+        Groups  = @{
+            core  = @($eligible[0..2])
+            rhino = @($eligible[3])
+            revit = @($eligible[4..($eligible.Count - 1)])
+        }
+        OverCap = $overCap
+    }
+}
 function Expect([string]$name, $r, [bool]$wantRed, [string]$pattern) {
     $script:Cases++
     $red = $r.Code -ne 0
@@ -87,7 +115,13 @@ function Add-LinesBeforeHouseRules([string]$path, [int]$count) {
     foreach ($l in $lines) { if ($l.StartsWith('## House rules')) { break }; $idx++ }
     if ($idx -ge $lines.Count) { throw "no house rules marker in $path" }
     $pad = @('Filler line for the size cap test.') * $count
-    Set-Text $path ((@($lines[0..($idx - 1)]) + $pad + @($lines[$idx..($lines.Count - 1)])) -join "`r`n")
+    # Keep the one blank line before the house rules (issue #261): the filler
+    # goes before that blank line, so the line count grows by $count only.
+    $headEnd = $idx - 1
+    if ($idx -gt 0 -and $lines[$idx - 1] -eq '') { $headEnd = $idx - 2 }
+    $head = @()
+    if ($headEnd -ge 0) { $head = @($lines[0..$headEnd]) }
+    Set-Text $path (($head + $pad + @('') + @($lines[$idx..($lines.Count - 1)])) -join "`r`n")
 }
 
 try {
@@ -265,6 +299,23 @@ try {
     Remove-Item -Recurse -Force (Join-Path $t 'skills')
     Expect 'legitimate: sync-house-rules updates plugins skill -> green' (Invoke-Check 'sync-house-rules.ps1' $t) $false 'unchanged am-revit-api-docs'
 
+    # 8a2. Break: no blank line before the house rules (issue #261).
+    # sync-house-rules writes exactly one blank line there, so the check must
+    # turn red on a SKILL.md that sync would rewrite. The skill is the first
+    # flat skill with the marker, picked at run time.
+    $t = New-Tree 'm8a2'
+    $blankSkill = $null
+    foreach ($d in @(Get-ChildItem (Join-Path $t 'skills') -Directory | Sort-Object Name)) {
+        $md = Join-Path $d.FullName 'SKILL.md'
+        if ((Test-Path -LiteralPath $md) -and ([IO.File]::ReadAllText($md) -match '## House rules')) { $blankSkill = $d.Name; break }
+    }
+    if (-not $blankSkill) { throw 'test setup: no flat skill with a house rules marker' }
+    $md = Join-Path $t "skills\$blankSkill\SKILL.md"
+    $mdText = ([IO.File]::ReadAllText($md)) -replace "`r`n", "`n"
+    if ($mdText -notmatch "`n`n## House rules") { throw "test setup: $blankSkill has no blank line before the house rules to remove" }
+    Set-Text $md ($mdText -replace "`n`n## House rules", "`n## House rules")
+    Expect "break: no blank line before the house rules ($blankSkill) -> red" (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true ("{0} : house rules differ" -f [regex]::Escape($blankSkill))
+
     # 8b. Break: a Rhino script prints bare JSON (Rhino noise lines make it unparseable).
     $t = New-Tree 'm8b'
     $py = Join-Path $t 'skills\am-rhino-model-health\scripts\rhino_health.py'
@@ -311,21 +362,16 @@ try {
     Set-Text $terms "# comment`r`nq*`r`n"
     Expect 'break: deny list line matches empty text -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t, '-PrivateTerms', $terms)) $true 'deny list line 2 matches empty text'
 
-    # 9. Legitimate: a simulated split stays green for every check. Every skill moves
-    # except the 4 over the 300-line cap (am-model-health, am-safe-change,
-    # am-issue-board, am-markup-intake): they stay flat in skills/ and get their split
-    # pass when they move. am-revit-api-docs already moved (pilot 2). A full split of
-    # the current tree cannot be green until then, so the mixed layout is the split
-    # this test can prove.
+    # 9. Legitimate: a simulated split stays green for every check. Every flat
+    # skill that fits the 300-line cap for moved skills moves; the ones over
+    # the cap stay flat in skills/ and get their split pass when they move.
+    # The names and the over-cap set are picked at run time (issue #360), so
+    # a renamed, resized or already-moved skill keeps this case working. A
+    # full split of the current tree cannot be green until the over-cap
+    # skills shrink, so the mixed layout is the split this test can prove.
     $t = New-Tree 'split'
-    $groups = @{
-        core  = @('am-welcome', 'am-grilling', 'am-grill-me')
-        rhino = @('am-rhino-setup')
-    }
-    $all = @(Get-ChildItem (Join-Path $t 'skills') -Directory | ForEach-Object Name)
-    $groups.revit = @($all | Where-Object { $groups.core -notcontains $_ -and $groups.rhino -notcontains $_ })
-    $overCap = @('am-model-health', 'am-safe-change', 'am-issue-board', 'am-markup-intake')
-    $groups.revit = @($groups.revit | Where-Object { $overCap -notcontains $_ })
+    $split = Get-SplitGroups $t
+    $groups = $split.Groups
     foreach ($g in $groups.Keys) {
         New-Item -ItemType Directory -Force (Join-Path $t "plugins\$g\skills") | Out-Null
         foreach ($s in $groups[$g]) { Move-Item (Join-Path $t "skills\$s") (Join-Path $t "plugins\$g\skills\$s") }
@@ -341,14 +387,15 @@ try {
     foreach ($f in 'shared-files.ps1', 'design-templates.ps1') {
         $lib = Join-Path $t "scripts\lib\$f"
         $txt = [IO.File]::ReadAllText($lib)
-        foreach ($g in 'revit', 'rhino') {
+        foreach ($g in $groups.Keys) {
             foreach ($sk in $groups[$g]) { $txt = $txt.Replace("'skills/$sk/", "'plugins/$g/skills/$sk/") }
         }
         Set-Text $lib $txt
     }
     Update-SkillIndex $t
-    Expect 'legitimate: simulated split -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false ('Checked split plugin manifests: 3; rules hook in 1 hooks.json\s+Checked mod manifests: {0} ' -f $n.Mods)
-    Expect 'legitimate: simulated split -> check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false ('PASS: no pinned versions \({0} plugin manifest' -f ($n.Mods + 1 + 3))
+    $splitCounts = Get-TreeCounts $t
+    Expect 'legitimate: simulated split -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false ('Checked split plugin manifests: {0}; rules hook in 1 hooks.json\s+Checked mod manifests: {1} ' -f $splitCounts.Plugins, $n.Mods)
+    Expect 'legitimate: simulated split -> check-version-bump green' (Invoke-Check 'check-version-bump.ps1' $t) $false ('PASS: no pinned versions \({0} plugin manifest' -f $splitCounts.All)
     Expect 'legitimate: simulated split -> sync-house-rules green' (Invoke-Check 'sync-house-rules.ps1' $t) $false 'unchanged'
 
 # Provider layer (providers/shared): a stale index and a drifted rules block must turn the check red.

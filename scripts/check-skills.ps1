@@ -120,7 +120,10 @@ foreach ($d in $dirs) {
         if (-not $triggerOwners[$p].Contains($n)) { $triggerOwners[$p].Add($n) }
     }
     if (-not $readme.Contains("``$n``")) { $problems.Add("$n : README.md skills table does not mention ``$n``") }
-    if (-not ($text -replace "`r`n", "`n").TrimEnd().EndsWith($houseRules)) {
+    # sync-house-rules.ps1 writes head.TrimEnd() + "`n`n" + block: exactly one
+    # blank line before the house rules. The check asks for the same shape, so
+    # a SKILL.md that sync would rewrite cannot pass the check (issue #261).
+    if (-not ($text -replace "`r`n", "`n").TrimEnd().EndsWith("`n`n" + $houseRules)) {
         $problems.Add("$n : house rules differ from HOUSE-RULES.md (run scripts/sync-house-rules.ps1)")
     }
     # Size cap: a moved skill (plugins/*/skills/) must fit in 300 lines without the
