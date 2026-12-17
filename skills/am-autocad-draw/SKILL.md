@@ -136,3 +136,6 @@ When several agent sessions share one Revit, follow these rules.
 - After Revit restarts, the MCP connection can be stale with no warning. Run `/mcp` and Reconnect by hand in each session.
 - Ask for merge approval only after the pull request is open. The approval must name the pull request number.
 - Before each Revit step, write a one-line state note in the shared notes folder: step, run id, Keep or not, synced or not. After a usage-limit stop, read the note and re-read the model before you resume.
+- A read job with more than one step writes the result of each step to its own file at once, in a folder that a restart does not clear. Use `scripts/read_job_steps.py save` after each step.
+- Each step file holds the step name, the time, and the title or hash of the model. A new worker skips the steps that have a file for the same model (`read_job_steps.py status`). When the model changed, the worker reads all steps again.
+- The main session reads the files, not only the worker's last message (`read_job_steps.py collect`).
