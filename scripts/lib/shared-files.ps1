@@ -67,6 +67,7 @@ $AmSharedFiles = @(
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-naming-standards/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-param-qa/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-pdf-set-compile/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-photo-plan/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-portfolio-layout/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-quantity-takeoff/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'skills/am-revit2rhino/scripts/handoff.py' },
