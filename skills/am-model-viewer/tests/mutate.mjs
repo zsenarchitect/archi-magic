@@ -131,7 +131,8 @@ const MUTANTS = [
   ['walkthrough: minimap south up (cone disagrees with the view)',
     'layout.originY + (layout.bounds.max[1] - y) * layout.scale',
     'layout.originY + (y - layout.bounds.min[1]) * layout.scale'],
-  // Foot traffic mutants run the foot-traffic tests only (4th entry).
+  // Foot traffic mutants run the foot-traffic tests only (4th entry),
+  // so the full list does not pay the foot-traffic run 66 times.
   ['foot: no erosion, people walk on the wall line',
     'if (ok) eroded[r * cols + c] = 1;', 'if (true) eroded[r * cols + c] = 1;',
     ['foot-traffic.test.mjs']],
@@ -152,7 +153,7 @@ const MUTANTS = [
     'const keepRight = Math.max(0, offset) * 0.8;',
     'const keepRight = Math.max(0, -offset) * 0.8;', ['foot-traffic.test.mjs']],
 ];
-const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs', 'traffic.test.mjs', 'walkthrough.test.mjs', 'foot-traffic.test.mjs'].map(f => join(here, f));
+const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs', 'traffic.test.mjs', 'walkthrough.test.mjs'].map(f => join(here, f));
 let survivors = 0;
 for (const [name, from, to, only] of MUTANTS) {
   let text = source;
