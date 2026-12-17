@@ -1,4 +1,9 @@
-"""Offline tests for the opt-in live Rhino harness (issue #381). No Rhino needed; run on Linux too."""
+"""Offline tests for the opt-in live Rhino harness (issue #381). No Rhino needed; run on Linux too.
+
+The live run needs Windows and Rhino 8 or 9. These tests cover everything that does
+not: the skip paths, the AM_RESULT parser, the runner with a fake skill script, and
+the expected-value checks with fake skill results.
+"""
 import importlib.util
 import os
 import subprocess
@@ -96,3 +101,122 @@ def test_probe_checks_with_fake_rhino():
     doc.Objects.Count = 2
     bad = {c["name"] for c in probe.run_checks(rhino, doc) if not c["ok"]}
     assert bad == {"document_is_new_and_unsaved", "document_is_empty"}
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_skill_scripts_exist_and_print_am_result():
+    for skill_name, rel_path in live.SKILL_SCRIPTS:
+        path = os.path.join(live.REPO_ROOT, rel_path)
+        assert os.path.isfile(path), "%s script missing: %s" % (skill_name, rel_path)
+        with open(path, encoding="utf-8") as f:
+            assert 'RESULT_PREFIX = "AM_RESULT "' in f.read(), skill_name
+
+
+def test_parse_am_result():
+    runner = load_module("skill_runner", live.RUNNER)
+    result, error = runner.parse_am_result(
+        'Creating meshes...\nAM_RESULT {"status": "ok", "n": 1}\n')
+    assert error is None and result == {"status": "ok", "n": 1}
+    for bad in ("", "no result here\n", "AM_RESULT not json\n", "AM_RESULT [1, 2]\n",
+                'AM_RESULT {"a": 1}\nAM_RESULT {"a": 2}\n'):
+        result, error = runner.parse_am_result(bad)
+        assert result is None and error, bad
+
+
+def test_runner_runs_a_fake_skill_script():
+    runner = load_module("skill_runner", live.RUNNER)
+    source = ('print("Rhino noise")\n'
+              'print("AM_RESULT " + __import__("json").dumps('
+              '{"status": "ok", "doc": __rhino_doc__, "inputs": INPUTS}))\n')
+    result, error, out = runner.run_skill_source(source, "fake-doc", {"k": 1})
+    assert error is None and result == {"status": "ok", "doc": "fake-doc", "inputs": {"k": 1}}
+    assert "Rhino noise" in out
+    result, error, out = runner.run_skill_source("raise RuntimeError('boom')\n", None, {})
+    assert result is None and "boom" in error
+    result, error, out = runner.run_skill_source("print('nothing')\n", None, {})
+    assert result is None and "no AM_RESULT" in error
+
+
+def test_make_runner_points_at_one_skill():
+    with tempfile.TemporaryDirectory() as d:
+        dest = live.make_runner("am-rhino-area-report", os.path.join(d, "skill.py"),
+                                os.path.join(d, "out"), os.path.join(d, "runner.py"))
+        with open(dest, encoding="utf-8") as f:
+            text = f.read()
+        assert 'SKILL_NAME = "am-rhino-area-report"' in text
+        assert 'SKILL_PATH = r"%s"' % os.path.join(d, "skill.py") in text
+        assert 'OUT_BASE = r"%s"' % os.path.join(d, "out") in text
+
+
+def good_fixture():
+    return {"ok": True, "units": "Meters", "objects": 3,
+            "layers": ["AMLive", "AMLive::Areas", "AMLive::Dup-A", "AMLive::Dup_A",
+                       "AMLive::Empty", "Default"],
+            "current_layer": "AMLive::Areas"}
+
+
+def good_payloads():
+    return {
+        "am-rhino-model-health": {"ok": True, "result": {
+            "status": "ok", "object_count": 3,
+            "by_layer": {"AMLive::Areas": 2, "Default": 1},
+            "findings": [
+                {"code": "EMPTY_LAYERS", "paths": ["AMLive::Dup-A", "AMLive::Dup_A",
+                                                   "AMLive::Empty"]},
+                {"code": "DEFAULT_LAYER_OBJECTS", "count": 1}]}},
+        "am-rhino-area-report": {"ok": True, "result": {
+            "status": "ok", "units": "Meters",
+            "rows": [{"layer": "AMLive::Areas", "group": "", "count": 2,
+                      "area_doc_units": 62.0, "area_m2": 62.0, "area_ft2": 667.36}],
+            "totals": {"count": 2, "area_doc_units": 62.0, "area_m2": 62.0,
+                       "area_ft2": 667.36}}},
+        "am-rhino-layer-cleanup": {"ok": True, "result": {
+            "status": "ok", "layer_count": 6,
+            "empty_layers": [{"id": "1", "path": "AMLive::Empty", "depth": 1},
+                             {"id": "2", "path": "AMLive::Dup-A", "depth": 1},
+                             {"id": "3", "path": "AMLive::Dup_A", "depth": 1}],
+            "duplicate_names": [["AMLive::Dup-A", "AMLive::Dup_A"]],
+            "default_objects": {"count": 1, "ids": ["x"], "truncated": False},
+            "current_layer": "AMLive::Areas"}},
+    }
+
+
+def test_evaluate_skills_all_pass_on_expected_results():
+    rows = live.evaluate_skills(good_fixture(), good_payloads())
+    assert [r[1] for r in rows] == ["PASS"] * len(rows), rows
+    assert len(rows) == 12  # fixture, then status + checks for each of the three skills
+
+
+def test_evaluate_skills_fails_loudly():
+    # Nothing ran at all.
+    rows = live.evaluate_skills(None, {})
+    assert [r[1] for r in rows] == ["FAIL"] * 4, rows
+    # Wrong numbers and a script error status.
+    payloads = good_payloads()
+    payloads["am-rhino-area-report"]["result"]["totals"]["area_doc_units"] = 50.0
+    payloads["am-rhino-model-health"]["result"]["status"] = "error"
+    payloads["am-rhino-layer-cleanup"] = {"ok": False, "error": "Traceback: boom"}
+    rows = {r[0]: r[1] for r in live.evaluate_skills(good_fixture(), payloads)}
+    assert rows["fixture_built"] == "PASS"
+    assert rows["area_total"] == "FAIL"
+    assert rows["skill_am-rhino-model-health_status_ok"] == "FAIL"
+    assert rows["skill_am-rhino-layer-cleanup_ran"] == "FAIL"
+    # A fixture that built the wrong thing.
+    bad = good_fixture()
+    bad["objects"] = 2
+    rows = {r[0]: r[1] for r in live.evaluate_skills(bad, good_payloads())}
+    assert rows["fixture_built"] == "FAIL"
+
+
+def test_fixture_source_builds_the_expected_layers():
+    with open(live.FIXTURE, encoding="utf-8") as f:
+        text = f.read()
+    for name in ('"AMLive"', '"Areas"', '"Empty"', '"Dup-A"', '"Dup_A"'):
+        assert name in text, name
+    assert "EXPECTED" in text  # the keep-in-step note for run_live.py

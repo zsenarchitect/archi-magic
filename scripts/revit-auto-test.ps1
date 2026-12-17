@@ -24,7 +24,10 @@
     scripts\lib\revit-addin-prompt.ps1) and prints SkippedAddin=<name> for each
     one. Revit does not store a Do Not Load answer, so the user's own Revit
     does not change, and a Revit that was already running is never touched.
-    -KeepAddinPrompts turns the answering off. If the dialog is about pyRevit,
+    -KeepAddinPrompts turns the answering off. -Start also writes a state
+    file (auto-test-started.json: the Revit pid and its process start time),
+    so a later attach run can prove that this helper started that Revit and
+    may answer its save reminder (see below). If the dialog is about pyRevit,
     it presses nothing and stops with exit 1: the agent host cannot load
     without pyRevit, so the user must start Revit once by hand and choose
     Always Load for pyRevit. On timeout, when the started process never
@@ -48,13 +51,22 @@
     4. each run has a watchdog (-RunTimeoutSec). The CLI runs as a child
        process. Every 2 s the script reads the Revit journal and prints each NEW
        TaskDialog once. The run then waits: the user can answer the dialog in
-       Revit. In this mode the script never answers a dialog (only -Start
-       does). When the time is over, it ends ONLY the CLI child process
+       Revit. In this mode the script answers one dialog only: the save
+       reminder ("Project Not Saved Recently", about 30 minutes after start,
+       because the test copy is never saved), with "Do not save the project",
+       and only in a Revit that the state file proves -Start started (same
+       pid and process start time; see scripts\lib\revit-save-reminder.ps1).
+       It never answers the add-in security dialog in attach mode, and it
+       never touches a Revit that the helper did not start. When a run
+       returns revit_busy (or times out) and the journal shows a new save
+       reminder that was not answered, it prints one clear line and exits
+       with code 5. When the time is over, it ends ONLY the CLI child process
        (never Revit), records the run as TIMEOUT, skips the remaining
        scripts and restores the policy.
 
   -Stop -RevitPid <pid>
-    Runs the preflight. Stops the Revit only when its active document is a file
+    Runs the preflight. Deletes the started-Revit state file when it names
+    this pid. Stops the Revit only when its active document is a file
     inside -TestDir, or is new and unsaved. Then it ends the process (the test
     model is throwaway) and deletes test-*.rte copies created more than 1 day ago in
     -TestDir. It deletes no other file.
@@ -110,7 +122,14 @@
   With -Start: do not answer the add-in security dialog. Without this switch,
   -Start answers it with Do Not Load in the test Revit it started (only that
   process; never Always Load, never Load Once). Attach mode (-RevitPid) never
-  answers a dialog.
+  answers the add-in security dialog.
+
+.PARAMETER KeepSaveReminder
+  Do not answer the save reminder ("Project Not Saved Recently"). With
+  -Start the choice is written to the state file, so attach runs keep it too.
+  Without this switch, the reminder is answered with "Do not save the
+  project" only in the test Revit that -Start started (proved by the state
+  file in attach mode). It never presses "Save the project".
 
 .PARAMETER Minimized
   With -Start: starts the Revit window minimized (Start-Process -WindowStyle
@@ -157,7 +176,9 @@
   Exit codes: 0 all runs ok (or Start/Stop done). 1 a check failed or Start
   timed out, or Start found a Security dialog about pyRevit (nothing changed,
   nothing closed). 2 a test run failed (policy restored). 3 the policy could
-  not be restored. 4 a run hit -RunTimeoutSec (policy restored).
+  not be restored. 4 a run hit -RunTimeoutSec (policy restored). 5 the save
+  reminder blocks the run: revit_busy with a new TaskDialog_Project_Not_
+  Saved_Recently in the journal, not answered (policy restored).
 #>
 [CmdletBinding()]
 param(
@@ -175,6 +196,7 @@ param(
     [string]$RevitYear,
     [string]$Template,
     [switch]$KeepAddinPrompts,
+    [switch]$KeepSaveReminder,
     [switch]$NoDocument,
     [switch]$Stop,
     [switch]$Restore,
@@ -188,6 +210,7 @@ $ErrorActionPreference = 'Stop'
 
 $MarkerDir = Join-Path $env:LOCALAPPDATA 'archi-magic'
 $MarkerFile = Join-Path $MarkerDir 'auto-test-policy.json'
+$StartedFile = Join-Path $MarkerDir 'auto-test-started.json'
 $RunsDir = Join-Path $env:APPDATA 'pyRevit\agent\runs'
 if (-not $TestDir) { $TestDir = Join-Path $env:TEMP 'archi-magic-revit-test' }
 $TestDir = [System.IO.Path]::GetFullPath($TestDir)
@@ -414,11 +437,91 @@ $script:AddinLibOk = $true
 try {
     . (Join-Path $PSScriptRoot 'lib\revit-addin-trust.ps1')
     . (Join-Path $PSScriptRoot 'lib\revit-addin-prompt.ps1')
+    . (Join-Path $PSScriptRoot 'lib\revit-save-reminder.ps1')
 } catch {
     $script:AddinLibOk = $false
     Write-Host "Add-in security helpers not loaded: $($_.Exception.Message)" -ForegroundColor DarkYellow
 }
 $script:PromptState = $null
+$script:SaveReminderWarned = @{}
+$script:SaveReminderAnswered = 0
+$script:SaveReminderBlocker = $false
+$script:HelperStarted = $false
+
+# The state file that -Start writes: proof that this helper started one test
+# Revit (pid + process start time). Attach mode reads it before it may answer
+# the save reminder. No file, or a pid/start-time mismatch: nothing is clicked.
+function Write-StartedState([int]$AgentPid, [int]$StartedPid, [string]$Copy, [string]$Year) {
+    try {
+        New-Item -ItemType Directory -Force -Path $MarkerDir | Out-Null
+        $procStart = ''
+        try { $procStart = (Get-Process -Id $AgentPid -ErrorAction Stop).StartTime.ToString('o') } catch { }
+        $obj = [ordered]@{
+            revit_pid          = $AgentPid
+            started_pid        = $StartedPid
+            process_start      = $procStart
+            test_model         = $Copy
+            revit_year         = $Year
+            keep_save_reminder = [bool]$KeepSaveReminder
+            started_at         = (Get-Date).ToString('o')
+        }
+        [IO.File]::WriteAllText($StartedFile, ($obj | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+        Write-Host "Started-Revit state file: $StartedFile (attach runs may answer the save reminder of pid $AgentPid only)"
+    } catch {
+        Write-Host "WARNING: the started-Revit state file was not written ($($_.Exception.Message)). Attach runs will not answer the save reminder." -ForegroundColor Yellow
+    }
+}
+
+function Read-StartedState {
+    try {
+        if (-not (Test-Path -LiteralPath $StartedFile)) { return $null }
+        return ([IO.File]::ReadAllText($StartedFile) | ConvertFrom-Json)
+    } catch {
+        return $null
+    }
+}
+
+function Remove-StartedState([int]$ProcId) {
+    $state = Read-StartedState
+    if ($null -ne $state -and [int](Get-StartedStateField $state 'revit_pid') -eq $ProcId) {
+        Remove-Item -LiteralPath $StartedFile -Force -ErrorAction SilentlyContinue
+        Write-Host 'Started-Revit state file deleted.'
+    }
+}
+
+# True only when the state file proves that -Start started this Revit process
+# and the reminder was not kept by hand. Read only.
+function Test-HelperStartedRevit([int]$ProcId) {
+    if ($KeepSaveReminder -or -not $script:AddinLibOk) { return $false }
+    $state = Read-StartedState
+    if ($null -eq $state) { return $false }
+    $procStart = [datetime]::MinValue
+    try { $procStart = (Get-Process -Id $ProcId -ErrorAction Stop).StartTime } catch { return $false }
+    return (Test-StartedRevitState $state $ProcId $procStart)
+}
+
+# One save-reminder poll for the given test Revit pid(s). Prints each answer
+# and each warning once. The lib decides the window and the button; the
+# caller decides which pids may be answered at all.
+function Update-SaveReminder([int[]]$TestPids) {
+    if ($KeepSaveReminder -or -not $script:AddinLibOk) { return }
+    foreach ($ev in @(Update-SaveReminderPrompt -TestPids $TestPids -Warned $script:SaveReminderWarned)) {
+        if ($ev.Kind -eq 'Answered') {
+            $script:SaveReminderAnswered = $script:SaveReminderAnswered + 1
+            Write-Host $ev.Message
+            Write-Host 'SaveReminderAnswered=Do not save the project'
+        } else {
+            Write-Host "WARNING: $($ev.Message) Answer it in Revit by hand. Still waiting." -ForegroundColor Yellow
+        }
+    }
+}
+
+# Attach-mode poll: only the one Revit that the state file proves -Start
+# started. With no proof this does nothing and clicks nothing.
+function Update-SaveReminderAttach {
+    if (-not $script:HelperStarted) { return }
+    Update-SaveReminder @($RevitPid)
+}
 
 # Read only. Prints the report, and $WhenAsk when an add-in will ask. Never blocks and never throws.
 function Write-AddinSecurityReport([string]$Year, [string]$WhenAsk) {
@@ -440,7 +543,16 @@ function Write-AddinSecurityReport([string]$Year, [string]$WhenAsk) {
 # may be answered: only the one that -Start started, see Get-TestRevitPids). Does nothing with -KeepAddinPrompts, or
 # before the test Revit was started.
 function Update-AddinPrompts {
-    if ($KeepAddinPrompts -or -not $script:AddinLibOk -or $null -eq $script:PromptState) { return }
+    if (-not $script:AddinLibOk -or $null -eq $script:PromptState) { return }
+    # The save reminder can also fire while -Start waits: same test Revit only.
+    # The pid list is the add-in poll's list (refreshed every 5 polls there);
+    # before its first refresh, compute it once here.
+    $savePids = @($script:PromptState.TestPids)
+    if ($savePids.Count -eq 0) {
+        $savePids = @(Get-TestRevitPids -StartedPid $script:PromptState.StartedPid -Before $script:PromptState.PidsBefore -CopyName $script:PromptState.CopyName -Extra $script:PromptState.AgentPid)
+    }
+    Update-SaveReminder $savePids
+    if ($KeepAddinPrompts -or $null -eq $script:PromptState) { return }
     foreach ($ev in @(Update-AddinPromptState $script:PromptState)) {
         if ($ev.Kind -eq 'Answered') {
             Write-Host "Add-in security dialog answered with Do Not Load ($($ev.Method)) in the test Revit (pid $($ev.Pid)). Path: $($ev.AddinPath)"
@@ -586,6 +698,11 @@ if ($Start) {
         } else {
             Write-Host '  Security dialog: answered with Do Not Load in the test Revit only (-KeepAddinPrompts turns this off)'
         }
+        if ($KeepSaveReminder) {
+            Write-Host '  Save reminder: not answered (-KeepSaveReminder)'
+        } else {
+            Write-Host '  Save reminder: answered with Do not save the project in the test Revit only (state file proves it in attach mode)'
+        }
         if ($Minimized) { Write-Host '  Window   : minimized (not hidden)' }
         exit 0
     }
@@ -715,6 +832,7 @@ if ($Start) {
         }
     }
     Update-AddinPrompts
+    Write-StartedState $newPid $proc.Id $copy $RevitYear
     Write-Host "RevitPid=$newPid"
     Write-Host "TestModel=$copy"   # empty with -NoDocument
     if ($null -ne $script:PromptState -and $script:PromptState.Skipped.Count -gt 0) {
@@ -757,7 +875,17 @@ if ($Stop) {
 }
 
 # ---- Warning only (read only, never blocks): add-in security dialog ---------
-# Attach mode clicks nothing. It only says which add-in can show the dialog, so the user can answer it first.
+# Attach mode never answers the add-in security dialog. It only says which add-in can show
+# it, so the user can answer it first. The one dialog attach mode may answer is the save
+# reminder, and only with state-file proof that -Start started this Revit (issue #590).
+$script:HelperStarted = Test-HelperStartedRevit $RevitPid
+if (-not $Stop) {
+    if ($script:HelperStarted) {
+        Write-Host "Save reminder: this Revit (pid $RevitPid) was started by -Start, so the reminder is answered with Do not save the project."
+    } else {
+        Write-Host 'Save reminder: no state-file proof that -Start started this Revit, so nothing is clicked. A reminder that blocks a run exits with code 5.'
+    }
+}
 if (-not $Stop -and $script:AddinLibOk) {
     $secTexts = @()
     if ($sessions[0].PSObject.Properties['revit_version']) { $secTexts += [string]$sessions[0].revit_version }
@@ -819,10 +947,21 @@ function Invoke-AgentRun([string]$File, [string]$Mode, [string]$Title) {
     }
     try { $revitStart = (Get-Process -Id $RevitPid).StartTime } catch { }
     $told = @{}
+    $journalBefore = @()
+    $answeredBefore = $script:SaveReminderAnswered
     $onPoll = $null
     if ($year) {
-        foreach ($d in @(Get-JournalDialogs $year $revitStart)) { $told[$d.Id] = $true }
-        $onPoll = { Write-JournalDialogs $year $revitStart $told }.GetNewClosure()
+        $journalBefore = @(Get-JournalDialogs $year $revitStart)
+        foreach ($d in $journalBefore) { $told[$d.Id] = $true }
+    }
+    if ($year -or $script:HelperStarted) {
+        # Journal dialogs are printed, never skipped: attach mode answers no
+        # add-in security dialog. The save reminder poll clicks only with
+        # state-file proof (Update-SaveReminderAttach checks it).
+        $onPoll = {
+            if ($year) { Write-JournalDialogs $year $revitStart $told }
+            Update-SaveReminderAttach
+        }.GetNewClosure()
     }
     $cli = Invoke-CliWatched $script:Exe $args2 $RunTimeoutSec $onPoll
     $stdout = ($cli.Stdout.TrimEnd() -split "\r?\n") -join "`n"
@@ -848,7 +987,32 @@ function Invoke-AgentRun([string]$File, [string]$Mode, [string]$Title) {
             }
         }
     }
-    return [pscustomobject]@{ ExitCode = $code; Stdout = $stdout; Response = $resp; TimedOut = $cli.TimedOut }
+    # Save reminder blocker (issue #590): the run came back revit_busy (or
+    # timed out waiting on a dialog), the journal gained a save-reminder
+    # entry during this run, and the reminder was not answered. Print one
+    # clear line; the caller exits with code 5. An old journal entry from an
+    # earlier reminder is not a blocker, and an answered reminder is not one.
+    $blocker = $false
+    if ($year -and $script:AddinLibOk) {
+        $busyText = $stdout
+        if ($resp) {
+            try { $busyText = $busyText + "`n" + ($resp | ConvertTo-Json -Depth 5 -Compress) } catch { }
+        }
+        $answeredDuring = ($script:SaveReminderAnswered -gt $answeredBefore)
+        if (($cli.TimedOut -or $busyText -match 'revit_busy') -and -not $answeredDuring) {
+            $journalAfter = @(Get-JournalDialogs $year $revitStart)
+            if (Test-SaveReminderAppeared $journalBefore $journalAfter) {
+                $blocker = $true
+                $script:SaveReminderBlocker = $true
+                if ($script:HelperStarted) {
+                    Write-Host 'Revit shows the save reminder; the test copy is not saved. It could not be answered automatically. Answer it in Revit (Do not save the project), then run again.' -ForegroundColor Red
+                } else {
+                    Write-Host 'Revit shows the save reminder; the test copy is not saved. Nothing was clicked: this Revit was not started by -Start. Answer it in Revit (Do not save the project), then run again, or keep each live run under 30 minutes.' -ForegroundColor Red
+                }
+            }
+        }
+    }
+    return [pscustomobject]@{ ExitCode = $code; Stdout = $stdout; Response = $resp; TimedOut = $cli.TimedOut; SaveReminderBlocker = $blocker }
 }
 
 # Check 2: the active document must be new and unsaved, detached, or a file
@@ -906,6 +1070,7 @@ if ($Stop) {
     if ($why) { Stop-Check "Revit $RevitPid is not stopped: $why" }
     Stop-Process -Id $RevitPid -Force
     Write-Host "Stopped Revit pid $RevitPid."
+    if ($script:AddinLibOk) { Remove-StartedState $RevitPid }
     if (Test-Path -LiteralPath $TestDir) {
         $limit = (Get-Date).AddDays(-1)
         foreach ($f in @(Get-ChildItem -LiteralPath $TestDir -Filter 'test-*.rte' -File | Where-Object { $_.CreationTime -lt $limit })) {
@@ -924,6 +1089,11 @@ if ($DryRun) {
     Write-Host "  Out folder  : $OutDir"
     Write-Host "  Test folder : $TestDir"
     Write-Host "  Run timeout : $RunTimeoutSec s per run (watchdog)"
+    if ($script:HelperStarted) {
+        Write-Host '  Save reminder: answered with Do not save the project (state-file proof)'
+    } else {
+        Write-Host '  Save reminder: not clicked (no state-file proof); a blocking reminder exits with code 5'
+    }
     Write-Host '  Steps       : marker file; set auto; for each script: preflight query, then modify run; finally restore + verify + delete marker'
     foreach ($p in $scriptPaths) { Write-Host "  Script      : $p" }
     exit 0
@@ -950,7 +1120,7 @@ try {
     $why = Test-SafeDocument -ScriptFiles $scriptPaths
     if ($why) {
         Write-Host "CHECK FAILED: $why" -ForegroundColor Red
-        $exit = 1
+        $exit = $(if ($script:SaveReminderBlocker) { 5 } else { 1 })
     } else {
         Set-Policy 'auto'
         if ((Get-Policy) -ne 'auto') { throw 'Could not set the policy to auto.' }
@@ -961,7 +1131,7 @@ try {
             if ($why) {
                 Write-Host "CHECK FAILED before ${name}: $why" -ForegroundColor Red
                 $summary += [pscustomobject]@{ script = $name; run_id = $null; status = 'skipped'; exit_code = $null; note = $why }
-                $exit = 1
+                $exit = $(if ($script:SaveReminderBlocker) { 5 } else { 1 })
                 break
             }
             $r = Invoke-AgentRun $p 'modify' "auto-test: $name"
@@ -969,8 +1139,10 @@ try {
             if ($r.Response) { $runId = $r.Response.run_id; $status = $r.Response.status }
             $note = $null
             if ($r.TimedOut) { $status = 'TIMEOUT'; $note = "no end within $RunTimeoutSec s; CLI child process ended; remaining scripts skipped" }
+            if ($r.SaveReminderBlocker) { $note = 'save reminder blocks the run (TaskDialog_Project_Not_Saved_Recently in the journal, not answered); remaining scripts skipped' }
             $summary += [pscustomobject]@{ script = $name; run_id = $runId; status = $status; exit_code = $r.ExitCode; note = $note }
             Write-Host "  $name : status=$status exit=$($r.ExitCode) run=$runId"
+            if ($r.SaveReminderBlocker) { $exit = 5; break }
             if ($r.TimedOut) { $exit = 4; break }
             if ($r.ExitCode -ne 0 -or $status -ne 'ok') { $exit = 2; break }
         }
