@@ -114,62 +114,90 @@ def create_box(document, minimum, maximum, created):
     return extrusion
 
 
-def probe(document, args):
+def prepare(document, args, require_constraints=False):
+    """Validate the fixture and confirmed table before any transaction starts."""
     before = snapshot(document)
     required = {"baseline", "specification_json", "specification_sha256"}
     if not isinstance(args, dict) or set(args) not in (required, required | {"constraint_view"}):
         raise ValueError("Supply the approved family baseline and confirmed specification bytes and digest.")
+    if require_constraints and "constraint_view" not in args:
+        raise ValueError("Supply the constraint view. The Keep run needs parameters and constraints.")
     if before != args["baseline"]:
         raise ValueError("The active family differs from the reviewed disposable fixture.")
     dimensions, spec = specification(args["specification_json"], args["specification_sha256"])
     if min(dimensions) <= document.Application.ShortCurveTolerance:
         raise ValueError("A reviewed box dimension is below Revit's short-curve limit.")
-    view = original_parameters = offsets = None
+    prepared = {"before": before, "dimensions": dimensions, "spec": spec,
+                "view": None, "original_parameters": None, "metadata": None, "offsets": None}
     if "constraint_view" in args:
-        from spec_family_box_constraints import add_plan_constraints, family_parameters, plan_view
-        from spec_family_clearance import clearance_bounds, clearance_offsets, constrain_clearance, existing_clearance_category
-        from spec_family_source_parameters import read_source_values, set_source_values, source_values
-        view = plan_view(document, args["constraint_view"])
-        original_parameters = family_parameters(document)
-        metadata = source_values(spec)
-        offsets = clearance_offsets(spec)
-        if offsets is not None and existing_clearance_category(document):
+        from spec_family_box_constraints import family_parameters, plan_view
+        from spec_family_clearance import clearance_offsets, existing_clearance_category
+        from spec_family_source_parameters import source_values
+        prepared["view"] = plan_view(document, args["constraint_view"])
+        prepared["original_parameters"] = family_parameters(document)
+        prepared["metadata"] = source_values(spec)
+        prepared["offsets"] = clearance_offsets(spec)
+        if prepared["offsets"] is not None and existing_clearance_category(document):
             raise ValueError("The blank fixture already contains the Equipment Clearance subcategory.")
+    return prepared
+
+
+def build(document, prepared, created):
+    """Create and read back the box inside the caller's transaction."""
+    dimensions, view = prepared["dimensions"], prepared["view"]
+    metadata, offsets = prepared["metadata"], prepared["offsets"]
     zero = [0, 0, 0]
+    flexed, flexed_clearance, verified_metadata = {}, {}, {}
+    clearance = None
+    extrusion = create_box(document, zero, dimensions, created)
+    bounds = verify_bounds(extrusion, zero, dimensions)
+    if view is not None:
+        from spec_family_box_constraints import add_plan_constraints
+        from spec_family_clearance import clearance_bounds, constrain_clearance
+        from spec_family_source_parameters import read_source_values, set_source_values
+        parameters = add_plan_constraints(document, view, extrusion, dimensions, created)
+        verify_bounds(extrusion, zero, dimensions)
+        manager = document.FamilyManager
+        source_parameters = set_source_values(manager, metadata)
+        envelope = envelope_minimum = envelope_maximum = None
+        if offsets is not None:
+            envelope_minimum, envelope_maximum = clearance_bounds(dimensions, offsets)
+            envelope = create_box(document, envelope_minimum, envelope_maximum, created)
+            constrain_clearance(document, view, envelope, envelope_minimum, envelope_maximum, offsets, created)
+            clearance = verify_bounds(envelope, envelope_minimum, envelope_maximum)
+            verify_bounds(extrusion, zero, dimensions)
+        for index, (axis, parameter) in enumerate(zip(AXES, parameters)):
+            trial = list(dimensions)
+            trial[index] *= 1.1
+            manager.Set(parameter, trial[index])
+            document.Regenerate()
+            flexed[axis] = verify_bounds(extrusion, zero, trial)
+            if envelope is not None:
+                flexed_clearance[axis] = verify_bounds(envelope, *clearance_bounds(trial, offsets))
+            manager.Set(parameter, dimensions[index])
+            document.Regenerate()
+            verify_bounds(extrusion, zero, dimensions)
+            if envelope is not None:
+                verify_bounds(envelope, envelope_minimum, envelope_maximum)
+        verified_metadata = read_source_values(manager, source_parameters, metadata)
+    return {"geometry": bounds, "flexed_geometry": flexed,
+            "source_parameters": verified_metadata, "clearance_geometry": clearance,
+            "flexed_clearance": flexed_clearance}
+
+
+def probe(document, args):
+    prepared = prepare(document, args)
+    before = prepared["before"]
+    original_parameters, offsets = prepared["original_parameters"], prepared["offsets"]
+    if original_parameters is not None:
+        from spec_family_box_constraints import family_parameters
+        from spec_family_clearance import existing_clearance_category
     transaction = DB.Transaction(document, "Try reviewed equipment extrusion and roll back")
-    created, failure, bounds, flexed, verified_metadata = [], None, None, {}, {}
-    envelope = clearance = None
-    flexed_clearance = {}
+    created, failure, measured = [], None, None
     try:
         if transaction.Start() != DB.TransactionStatus.Started:
             raise ValueError("Revit did not confirm the family fixture transaction started.")
-        extrusion = create_box(document, zero, dimensions, created)
-        bounds = verify_bounds(extrusion, zero, dimensions)
-        if view is not None:
-            parameters = add_plan_constraints(document, view, extrusion, dimensions, created)
-            verify_bounds(extrusion, zero, dimensions)
-            manager = document.FamilyManager
-            source_parameters = set_source_values(manager, metadata)
-            if offsets is not None:
-                envelope_minimum, envelope_maximum = clearance_bounds(dimensions, offsets)
-                envelope = create_box(document, envelope_minimum, envelope_maximum, created)
-                constrain_clearance(document, view, envelope, envelope_minimum, envelope_maximum, offsets, created)
-                clearance = verify_bounds(envelope, envelope_minimum, envelope_maximum)
-                verify_bounds(extrusion, zero, dimensions)
-            for index, (axis, parameter) in enumerate(zip(AXES, parameters)):
-                trial = list(dimensions)
-                trial[index] *= 1.1
-                manager.Set(parameter, trial[index])
-                document.Regenerate()
-                flexed[axis] = verify_bounds(extrusion, zero, trial)
-                if envelope is not None:
-                    flexed_clearance[axis] = verify_bounds(envelope, *clearance_bounds(trial, offsets))
-                manager.Set(parameter, dimensions[index])
-                document.Regenerate()
-                verify_bounds(extrusion, zero, dimensions)
-                if envelope is not None:
-                    verify_bounds(envelope, envelope_minimum, envelope_maximum)
-            verified_metadata = read_source_values(manager, source_parameters, metadata)
+        measured = build(document, prepared, created)
     except ValueError as error:
         failure = {"message": str(error)}
     except Exception as error:
@@ -191,9 +219,12 @@ def probe(document, args):
         return {"status": "transaction_unresolved", "message": "The original family fixture could not be verified."}
     if failure:
         return dict(failure, status="stopped", rollback_verified=True)
-    return {"status": "measured", "rollback_verified": True, "geometry": bounds,
-            "reviewed_dimensions_ft": dict(zip(AXES, dimensions)), "flexed_geometry": flexed, "fixture": before,
-            "source_parameters": verified_metadata, "clearance_geometry": clearance, "flexed_clearance": flexed_clearance,
+    return {"status": "measured", "rollback_verified": True, "geometry": measured["geometry"],
+            "reviewed_dimensions_ft": dict(zip(AXES, prepared["dimensions"])),
+            "flexed_geometry": measured["flexed_geometry"], "fixture": before,
+            "source_parameters": measured["source_parameters"],
+            "clearance_geometry": measured["clearance_geometry"],
+            "flexed_clearance": measured["flexed_clearance"],
             "specification_sha256": args["specification_sha256"],
             "revit_build": str(document.Application.VersionBuild), "python_engine": platform.python_implementation()}
 

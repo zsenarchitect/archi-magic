@@ -63,7 +63,7 @@ This file is the short core: the rules, the two output steps and the index below
 | [references/family-metadata-reads.md](references/family-metadata-reads.md) | The user works with the local family library index, or reviews, tests or places a family (probe, rollback, Keep/Discard) |
 | [references/family-type-table.md](references/family-type-table.md) | The user wants to create many family types from a CSV table, export the family, or batch load it into a project |
 | [references/family-formula-dependencies.md](references/family-formula-dependencies.md) | The user copies parameters or formulas between families, or reloads a family with transferred parameters |
-| [references/cad-layout-preview.md](references/cad-layout-preview.md) | The user wants walls, doors and rooms proposed from DWG layers |
+| [references/cad-layout-preview.md](references/cad-layout-preview.md) | The user wants walls, doors and rooms proposed from DWG layers, or created after the rollback probe (Keep/Discard, not live-verified yet) |
 | [references/model-cleanup-inventory.md](references/model-cleanup-inventory.md) | The user asks which views, templates, filters, scope boxes or CAD imports are unused, or wants a cleanup preview |
 
 The metric ids are `warnings`, `links_unloaded`, `links_unpinned`, `links_not_shared`, `links_far`, `links_total`, `in_place_families`, `rooms_unplaced`, `rooms_not_enclosed`, `rooms_redundant`, `duplicate_marks`, `cad_imported`, `cad_links`, `heavy_2d_views`, `views_not_on_sheets`, `color_schemes` and `file_size`. The thresholds are in `references/checks-catalog.md`.
