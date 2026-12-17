@@ -2,7 +2,7 @@
 
 Use this recipe when the user wants a live page that shows a model with life in it: people on a floor plan, traffic on a site, a walk-through, a guided tour or a video. It is the working method and the list of known traps. The schema and loop foundation is in the viewer page; the agents are not. Build on the foundation, and follow these steps.
 
-Status: the viewer in this skill has no people, traffic, ambient occlusion or post-processing yet. The foundation is in: the schema carries an element `layer`, top-level `paths` and a `simulation` config, and the page runs a deterministic fixed-step loop with `debug.frame(t)` when a simulation is present (see `references/simulation.md`). The follow-up work is in #318 (site traffic), #321 (foot traffic), #322 (walk-through) and #323 (figures), in that dependency order: #322, then #321, then #323, with #318 in parallel.
+Status: the viewer in this skill has no traffic agents, ambient occlusion or post-processing yet. The foundation is in: the schema carries an element `layer`, top-level `paths` and a `simulation` config, and the page runs a deterministic fixed-step loop with `debug.frame(t)` when a simulation is present (see `references/simulation.md`). The walk-through mode (#322) is in: walls, doors, cores, ceiling and door signs from plan surfaces, a minimap, and a smoothed follow camera (see `references/walkthrough.md`). People come from `__bim.walkthrough.setPeople`; the agents that move them are #321 and #323. The follow-up work is in #318 (site traffic), #321 (foot traffic) and #323 (figures).
 
 ## 1. Organise the work
 
