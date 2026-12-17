@@ -24,4 +24,7 @@ holds `get()`, `step(wallSeconds)` and `freeze(on)`, plus `paths()`,
 steps the simulation to time `t` in whole fixed steps and renders; a `t`
 behind the clock resets and replays. With no simulation in the file, both
 are no-ops and the page renders on demand. See
-[simulation.md](simulation.md).
+[simulation.md](simulation.md). Site traffic (issue #318) follows the same
+shape: `__bim.traffic` holds `get()`, `step(dt)` and `freeze(on)`, plus
+`pause(on)`, `cars(on)`, `follow(id, driver)`, `following()` and
+`vehicles()`. See [site-traffic.md](site-traffic.md).

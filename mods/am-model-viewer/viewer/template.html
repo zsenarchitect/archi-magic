@@ -402,6 +402,10 @@
         <button data-colormode="category" aria-pressed="true" title="Color by category (gray values)">category</button>
         <button data-colormode="material" aria-pressed="false" title="Color by the main material of each element">material</button>
       </div>
+      <div class="seg" role="group" aria-label="Site traffic" id="traffictools" hidden>
+        <button id="pausebtn" aria-pressed="false" title="Pause or play the site traffic">pause</button>
+        <button id="carsbtn" aria-pressed="true" title="Cars on or off">cars</button>
+      </div>
       <button class="btn" id="fit" title="Zoom extents">zoom extents</button>
       <button class="link" id="theme" title="Switch day / night until the next 07:00 or 19:00">paper / night</button>
     </div>
@@ -770,7 +774,8 @@ canvas.addEventListener('pointermove', e => {
 canvas.addEventListener('pointerup', e => {
   if (walk) { walkPointerUp(e); return; }
   if (drag && drag.action === 'select' && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) {
-    if (catHit(e.clientX, e.clientY)) petThePet(); else if (petMode) petClick(e.clientX, e.clientY); else select(pick(e.clientX, e.clientY));
+    if (catHit(e.clientX, e.clientY)) petThePet(); else if (petMode) petClick(e.clientX, e.clientY);
+    else if (!carClick(e.clientX, e.clientY)) select(pick(e.clientX, e.clientY));
   }
   drag = null;
   setCursor(hovered ? 'hover' : 'idle'); petCursor(e);
@@ -778,6 +783,7 @@ canvas.addEventListener('pointerup', e => {
 // Double-click: Zoom Selected on an element, zoom extents on empty space.
 canvas.addEventListener('dblclick', e => {
   if (e.button !== 0 || walk || petMode) return;
+  if (carClick(e.clientX, e.clientY, true)) return; // double-click: driver's seat
   const m = pick(e.clientX, e.clientY);
   select(m);
   frameTo(dblClickView(state, m ? posedEl(m.userData.el) : null, bounds));
@@ -877,7 +883,10 @@ function helpRows() {
     [['Enter'], 'apply the typed value'], [['Tab'], 'apply, then the next axis'],
     [['P'], 'pet mode: click a floor to send the pet there'], [['M'], 'mute or unmute the cat sound'], [['Click cat'], 'pet the cat'], [['G'], 'walk in first person (esc exits)'], [['W', 'A', 'S', 'D'], 'walk: move'], [['Q', 'E'], 'walk: lower / raise the eye'],
     [['Shift'], 'walk: run'], [['C'], 'walk: collision on / off'], [['Click'], 'walk: select an element; on empty space, look with the mouse (right drag if no lock)'],
-  ]);
+  ]).concat((DATA.paths || []).some(path => carPathKind(path))
+    ? [[['Click car'], 'follow the car'], [['Double-click car'], "driver's seat"],
+       [['Pause'], 'pause or play the traffic'], [['Cars'], 'cars on or off']]
+    : []);
 }
 function updateHint() {
   helpPanel.innerHTML = helpRows().map(([keys, what], i) =>
@@ -976,6 +985,7 @@ function simTick(now) {
   simLast = now;
   perf.gap(now);
   simulation.advance(dt);
+  syncTraffic();
   render();
 }
 function startSimLoop() {
@@ -985,6 +995,160 @@ function startSimLoop() {
 }
 function stopSimLoop() { cancelAnimationFrame(simRaf); simRaf = 0; simLast = 0; }
 startSimLoop();
+
+// ---------- Site traffic (issue #318) ----------
+// Car Paths curves and points drive box vehicles. The paths are never
+// drawn. Clay colour shows the trip kind. The CC0 Kenney Car Kit models
+// are not in this repository; a page that supplies them scales each model
+// per axis to real size and merges per model into one instanced mesh (see
+// references/site-traffic.md). Box cars are the fallback, with a warning.
+const traffic = createTrafficSim({ data: DATA, seed: simulation.config.seed });
+let carsOn = true, trafficPaused = false, followCarId = null, driverSeat = false;
+let lastFollowPos = null;
+const vehicleGroup = new THREE.Group();
+scene.add(vehicleGroup);
+const vehicleMeshes = new Map();
+const clayMaterials = {};
+function clayMaterial(trip) {
+  if (!clayMaterials[trip]) {
+    clayMaterials[trip] = new THREE.MeshLambertMaterial({ color: TRIP_COLORS[trip] || TRIP_COLORS.through });
+  }
+  return clayMaterials[trip];
+}
+function boxVehicle(trip) {
+  const size = VEHICLE_SIZES[trip] || VEHICLE_SIZES.through;
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2] * 0.62),
+    clayMaterial(trip));
+  body.position.z = size[2] * 0.31;
+  group.add(body);
+  if (trip === 'delivery' || trip === 'parked-truck') {
+    const cargo = new THREE.Mesh(new THREE.BoxGeometry(size[0] * 0.62, size[1], size[2] * 0.42),
+      clayMaterial(trip));
+    cargo.position.set(-size[0] * 0.16, 0, size[2] * 0.79);
+    group.add(cargo);
+  } else if (trip === 'helicopter') {
+    const rotor = new THREE.Mesh(new THREE.BoxGeometry(size[0], 0.7, 0.25),
+      clayMaterial('through'));
+    rotor.position.z = size[2];
+    rotor.name = 'rotor';
+    group.add(rotor);
+  } else {
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(size[0] * 0.45, size[1] * 0.86, size[2] * 0.42),
+      clayMaterial(trip));
+    cabin.position.set(-size[0] * 0.04, 0, size[2] * 0.79);
+    group.add(cabin);
+  }
+  if (trip === 'ambulance') {
+    for (const [name, x, color] of [['light-a', -2, '#c0392b'], ['light-b', 2, '#2456a6']]) {
+      const light = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 1.2),
+        new THREE.MeshBasicMaterial({ color }));
+      light.position.set(x, 0, size[2] + 0.4);
+      light.name = name;
+      group.add(light);
+    }
+  }
+  group.traverse(node => { node.userData.trip = trip; });
+  return group;
+}
+function syncTraffic() {
+  if (!traffic.enabled) return;
+  const snap = traffic.get();
+  const seen = new Set();
+  const place = (id, trip, pos, headingDeg, flashing) => {
+    seen.add(id);
+    let mesh = vehicleMeshes.get(id);
+    if (!mesh) {
+      mesh = boxVehicle(trip);
+      mesh.traverse(node => { node.userData.carId = id; });
+      vehicleMeshes.set(id, mesh);
+      vehicleGroup.add(mesh);
+    }
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.rotation.z = (headingDeg * Math.PI) / 180;
+    const rotor = mesh.getObjectByName('rotor');
+    if (rotor) rotor.rotation.z = traffic.time * 14;
+    const lightA = mesh.getObjectByName('light-a');
+    const lightB = mesh.getObjectByName('light-b');
+    if (lightA && lightB) {
+      const phase = Math.floor(traffic.time * 3) % 2 === 0;
+      lightA.visible = flashing && phase;
+      lightB.visible = flashing && !phase;
+    }
+    return mesh;
+  };
+  for (const car of snap.cars) place(car.id, car.trip, car.pos, car.headingDeg, car.flashing);
+  snap.parkedTrucks.forEach((truck, i) =>
+    place('truck-' + i, 'parked-truck', truck.pos, truck.heading || 0, false));
+  if (snap.helicopter) place('helicopter', 'helicopter', snap.helicopter.pos, 0, false);
+  for (const [id, mesh] of vehicleMeshes) {
+    if (!seen.has(id)) { vehicleGroup.remove(mesh); vehicleMeshes.delete(id); }
+  }
+  vehicleGroup.visible = carsOn;
+  if (followCarId !== null) {
+    const car = snap.cars.find(c => c.id === followCarId);
+    if (!car) { followCarId = null; lastFollowPos = null; }
+    else if (driverSeat) {
+      const rad = (car.headingDeg * Math.PI) / 180;
+      state.target = [car.pos[0] + Math.cos(rad) * 45, car.pos[1] + Math.sin(rad) * 45, car.pos[2] + 6];
+      state.azimuth = rad + Math.PI;
+      state.elevation = 0.1;
+      state.distance = 48;
+      lastFollowPos = car.pos.slice();
+    } else if (lastFollowPos) {
+      state.target = state.target.map((v, i) => v + car.pos[i] - lastFollowPos[i]);
+      lastFollowPos = car.pos.slice();
+    } else {
+      lastFollowPos = car.pos.slice();
+    }
+  }
+}
+function carClick(px, py, driver = false) {
+  if (!traffic.enabled || !carsOn) return false;
+  raycaster.setFromCamera(ndcAt(px, py), activeCam);
+  const hit = raycaster.intersectObjects(vehicleGroup.children, true)
+    .find(h => h.object.userData.carId !== undefined && typeof h.object.userData.carId === 'number');
+  if (!hit) return false;
+  followCarId = hit.object.userData.carId;
+  driverSeat = driver;
+  lastFollowPos = null;
+  syncTraffic();
+  toast(driver ? "driver's seat" : 'following car ' + followCarId);
+  requestRender();
+  return true;
+}
+if (traffic.enabled) {
+  console.warn('am-model-viewer: Kenney Car Kit models are not bundled; ' +
+    'site traffic uses box cars. See references/site-traffic.md.');
+  document.getElementById('traffictools').hidden = false;
+  simStepFns.push(ctx => { if (carsOn) traffic.step(ctx.dt); });
+  simResetFns.push(() => {
+    traffic.reset();
+    followCarId = null;
+    lastFollowPos = null;
+    syncTraffic();
+  });
+  const pauseBtn = document.getElementById('pausebtn');
+  const carsBtn = document.getElementById('carsbtn');
+  const setTrafficPaused = on => {
+    trafficPaused = !!on;
+    pauseBtn.textContent = trafficPaused ? 'play' : 'pause';
+    pauseBtn.setAttribute('aria-pressed', String(trafficPaused));
+    simFrozen = trafficPaused;
+    if (trafficPaused) stopSimLoop(); else startSimLoop();
+  };
+  const setCarsOn = on => {
+    carsOn = !!on;
+    carsBtn.setAttribute('aria-pressed', String(carsOn));
+    vehicleGroup.visible = carsOn;
+    requestRender();
+  };
+  pauseBtn.addEventListener('click', () => setTrafficPaused(!trafficPaused));
+  carsBtn.addEventListener('click', () => setCarsOn(!carsOn));
+  window.__trafficControls = { setTrafficPaused, setCarsOn };
+  syncTraffic();
+}
 
 // ---------- Architectural Visualization: Explode, Peel, Ghost Context, Pins ----------
 const levelZMap = {};
@@ -1853,15 +2017,25 @@ window.__bim = {
   sim: {
     get: () => simulation.get(),
     paths: () => simulation.paths,
-    frame: t => { const r = simulation.frame(t); render(); return r; },
-    step: dt => { const n = simulation.advance(dt); render(); return n; },
+    frame: t => { const r = simulation.frame(t); syncTraffic(); render(); return r; },
+    step: dt => { const n = simulation.advance(dt); syncTraffic(); render(); return n; },
     freeze: on => { simFrozen = !!on; if (simFrozen) stopSimLoop(); else startSimLoop(); },
     onStep: fn => { simStepFns.push(fn); },
     onReset: fn => { simResetFns.push(fn); },
-    reset: () => { const r = simulation.reset(); render(); return r; },
+    reset: () => { const r = simulation.reset(); syncTraffic(); render(); return r; },
+  },
+  traffic: {
+    get: () => traffic.get(),
+    step: dt => { traffic.step(dt); syncTraffic(); render(); return traffic.get(); },
+    freeze: on => { if (window.__trafficControls) window.__trafficControls.setTrafficPaused(on); },
+    pause: on => { if (window.__trafficControls) window.__trafficControls.setTrafficPaused(on); },
+    cars: on => { if (window.__trafficControls) window.__trafficControls.setCarsOn(on); },
+    follow: (id, driver = false) => { followCarId = id; driverSeat = driver; lastFollowPos = null; syncTraffic(); render(); },
+    following: () => followCarId,
+    vehicles: () => vehicleGroup.children.length,
   },
   // Deterministic capture hook: draw the simulation at time t (whole steps).
-  debug: { frame: t => { const r = simulation.frame(t); render(); return r; } },
+  debug: { frame: t => { const r = simulation.frame(t); syncTraffic(); render(); return r; } },
   // Live clip range of the active camera (issue #288): a fit that never ran leaves the
   // constructor range, and far / near stays huge. browser-check.js asserts the ratio.
   camera: () => ({ projection: state.projection, near: activeCam.near, far: activeCam.far }),

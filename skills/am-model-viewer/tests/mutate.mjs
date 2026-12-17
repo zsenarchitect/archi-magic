@@ -108,8 +108,16 @@ const MUTANTS = [
     'clock.accumulator -= clock.step;\n    ran++;', 'clock.accumulator = 0;\n    ran++;'],
   ['sim: wait p90 reads the max instead',
     'sorted[Math.ceil(0.9 * sorted.length) - 1]', 'sorted[sorted.length - 1]'],
+  ['traffic: link tolerance 35 ft links opposite lanes',
+    'linkToleranceFt: 8,', 'linkToleranceFt: 35,'],
+  ['traffic: U-turn links allowed',
+    'maxTurnDeg: 100,', 'maxTurnDeg: 180,'],
+  ['traffic: stop queues uncapped',
+    'queueCap: 3,', 'queueCap: 99,'],
+  ['traffic: minor roads unweighted for through traffic',
+    'minorWeight: 3,', 'minorWeight: 1,'],
 ];
-const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs'].map(f => join(here, f));
+const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs', 'traffic.test.mjs'].map(f => join(here, f));
 let survivors = 0;
 for (const [name, from, to] of MUTANTS) {
   let text = source;
