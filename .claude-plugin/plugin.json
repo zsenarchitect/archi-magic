@@ -15,8 +15,6 @@
   "dependencies": [
     "archi-magic-core",
     "archi-magic-revit",
-    "archi-magic-rhino",
-    "superpowers",
-    "frontend-design"
+    "archi-magic-rhino"
   ]
 }
