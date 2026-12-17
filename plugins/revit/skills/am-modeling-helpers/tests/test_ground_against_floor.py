@@ -135,7 +135,7 @@ class DocGuardTest(unittest.TestCase):
         self.assertIn("Level.ProjectElevation", recipe)
         self.assertIn("natural", recipe)
         self.assertIn("graded", recipe)
-        access = (REPO_ROOT / "skills" / "am-accessibility-plan" /
+        access = (REPO_ROOT / "plugins" / "revit" / "skills" / "am-accessibility-plan" /
                   "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("ground-against-floor", access)
 
