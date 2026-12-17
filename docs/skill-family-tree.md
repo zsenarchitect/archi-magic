@@ -30,6 +30,7 @@ flowchart TB
     am_revit_api_docs["am-revit-api-docs"]
     am_revit_crash_doctor["am-revit-crash-doctor"]
     am_rhino_setup["am-rhino-setup"]
+    am_scan_to_bim["am-scan-to-bim"]
     am_site_terrain["am-site-terrain"]
     am_sketchup_scripting["am-sketchup-scripting"]
   end
@@ -101,6 +102,7 @@ flowchart TB
   am_pyrevit7_setup --> am_doctor
   am_rhino_model_health --> am_rhino_layer_cleanup
   am_safe_change --> am_issue_board
+  am_scan_to_bim -->|geometry| am_ifc_check
   am_schedule_view -->|sheet-list| am_pdf_set_compile
   am_schedule_view --> am_safe_change
   am_shared_text_check -->|findings| am_safe_change
@@ -165,6 +167,7 @@ flowchart TB
 | `am-rhino-setup` | L1 | rhino | meta | - | - | - |
 | `am-rhino2revit` | L3 | revit | write | geometry | - | - |
 | `am-safe-change` | L3 | revit | gate | findings change-set tracker | - | am-issue-board |
+| `am-scan-to-bim` | L1 | files | write | - | geometry | am-ifc-check |
 | `am-schedule-view` | L2 | revit | read | - | sheet-list | am-pdf-set-compile am-safe-change |
 | `am-shared-text-check` | L2 | revit | read | - | findings | am-safe-change |
 | `am-site-terrain` | L1 | files | write | - | geometry | am-blender-model |
