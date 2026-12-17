@@ -48,7 +48,7 @@ function Assert-True([string]$name, [bool]$ok, [string]$detail) {
 }
 function Read-Settings([string]$p) { return ([IO.File]::ReadAllText($p) | ConvertFrom-Json) }
 
-$envNames = @('USERPROFILE', 'APPDATA', 'CLAUDE_CONFIG_DIR', 'ProgramFiles', 'PATH')
+$envNames = @('USERPROFILE', 'APPDATA', 'CLAUDE_CONFIG_DIR', 'ProgramFiles', 'ARCHI_MAGIC_PROGRAM_FILES', 'PATH')
 function Invoke-Setup([string]$HomeDir, [string[]]$ArgList, [switch]$WithNode) {
     $saved = @{}
     foreach ($n in $envNames) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
@@ -60,6 +60,8 @@ function Invoke-Setup([string]$HomeDir, [string[]]$ArgList, [switch]$WithNode) {
         [Environment]::SetEnvironmentVariable('APPDATA', (Join-Path $HomeDir 'appdata'), 'Process')
         [Environment]::SetEnvironmentVariable('CLAUDE_CONFIG_DIR', (Join-Path $HomeDir 'claude'), 'Process')
         [Environment]::SetEnvironmentVariable('ProgramFiles', (Join-Path $HomeDir 'pf'), 'Process')
+        # Windows does not pass a changed ProgramFiles to child processes; the script reads this instead.
+        [Environment]::SetEnvironmentVariable('ARCHI_MAGIC_PROGRAM_FILES', (Join-Path $HomeDir 'pf'), 'Process')
         [Environment]::SetEnvironmentVariable('PATH', $path, 'Process')
         $exe = Join-Path $PSHOME 'powershell.exe'
         # Native stderr with EAP=Stop is a terminating error in PS 5.1; collect it as text instead.
