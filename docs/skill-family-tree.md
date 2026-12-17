@@ -61,6 +61,7 @@ flowchart TB
   end
   subgraph L3["L3 Gate and writers"]
     am_corner_guard["am-corner-guard"]
+    am_detail_sheet["am-detail-sheet"]
     am_floor_drain["am-floor-drain"]
     am_import_from_manufacturer_rvt["am-import-from-manufacturer-rvt"]
     am_naming_standards["am-naming-standards"]
@@ -125,6 +126,7 @@ flowchart TB
 | `am-corner-guard` | L3 | revit | write | - | - | - |
 | `am-d5-lite` | L1 | none | write | - | image-set | - |
 | `am-design-principles` | L2 | none | read | - | findings | - |
+| `am-detail-sheet` | L3 | revit | write | - | - | - |
 | `am-doctor` | L1 | revit | meta | - | - | - |
 | `am-enscape-prep` | L2 | revit | write | - | findings | am-safe-change |
 | `am-excel-vba` | L1 | office | write | - | - | - |
