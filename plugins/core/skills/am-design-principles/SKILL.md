@@ -1,6 +1,6 @@
 ---
 name: am-design-principles
-description: Review a building layout, scheme, or drawing set against 96 checkable design rules for ordering, space organization, circulation, proportion and scale, form, construction systems, drawing expression, interior design, and terminology. Use it for layout review, scheme self-check, and drawing-expression checks before a design review. Each rule gives a check method, a failure signal, and the situations it applies to. Eighteen checks run as a script on a layout description JSON file. Use when the user asks "review my layout", "check the design principles", "scheme self-check", "is this plan well organized", "review the drawing expression". NOT a code review, NOT a structural calculation, NOT for Revit model health (use am-model-health), and NOT for accessibility routes (use am-accessibility-plan).
+description: Review a building layout, scheme, or drawing set against 96 checkable design rules for ordering, space organization, circulation, proportion and scale, form, construction systems, drawing expression, interior design, and terminology. Use it for layout review, scheme self-check, and drawing-expression checks before a design review. Each rule gives a check method, a failure signal, and the situations it applies to. Eighteen checks run as a script on a layout description JSON file. Use when the user asks "review my layout", "check the design principles", "scheme self-check", "is this plan well organized", "review the drawing expression", "fit rooms", "subdivide a space", "draw a layout". NOT a code review, NOT a structural calculation, NOT for Revit model health (use am-model-health), and NOT for accessibility routes (use am-accessibility-plan).
 metadata:
   layer: "L2"
   app: "none"
@@ -29,9 +29,17 @@ Verify each value against local code and the project engineers.
 - Drawing-expression check: test whether drawings state the design clearly.
 - Design-text review: check claims such as symmetry or a proportion system.
 - Interior review: judge interior space, environmental systems, finishes, and furnishings.
+- Before you draw a layout: confirm the spatial hierarchy first.
+  Read `references/layout-first-pass.md` before you fit rooms,
+  subdivide a space, or draw a layout. Rank the rooms primary,
+  secondary, service. Name what must not change. Get a yes on a
+  zoning diagram before dimensions. After one rejected option,
+  stop and ask which rule it broke.
 
 Do not use this skill to change a model.
 Hand model changes to the skill that owns the change.
+Drawing a layout is not a model change. The layout first pass
+above still applies before any drawing script runs.
 
 ## The five layers
 

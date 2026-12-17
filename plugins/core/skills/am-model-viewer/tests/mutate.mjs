@@ -108,8 +108,23 @@ const MUTANTS = [
     'clock.accumulator -= clock.step;\n    ran++;', 'clock.accumulator = 0;\n    ran++;'],
   ['sim: wait p90 reads the max instead',
     'sorted[Math.ceil(0.9 * sorted.length) - 1]', 'sorted[sorted.length - 1]'],
+  ['walkthrough: corridor surfaces make walls',
+    "if (s.kind === 'corridor') continue; // corridor surfaces make no walls", 'if (false) continue;'],
+  ['walkthrough: shared edges are not merged (one wall per room)',
+    "const key = [wtKey(a), wtKey(b)].sort().join('|') + '|' + Math.round(s.z * 100);",
+    "const key = [wtKey(a), wtKey(b)].sort().join('|') + '|' + Math.round(s.z * 100) + '|' + s.sourceId;"],
+  ['walkthrough: partition ends pair nearest only (every other room loses its door)',
+    'if (opposite) add(opposite.j);', 'if (false) add(opposite.j);'],
+  ['walkthrough: heading eases the long way round on a U-turn',
+    'export function angleDelta(a, b) { return wrapAngle(b - a); }',
+    'export function angleDelta(a, b) { return b - a; }'],
+  ['walkthrough: chase camera steps back through walls (no walkable check)',
+    'let clear = walkableAt(model, cand[0], cand[1]);', 'let clear = true;'],
+  ['walkthrough: minimap south up (cone disagrees with the view)',
+    'layout.originY + (layout.bounds.max[1] - y) * layout.scale',
+    'layout.originY + (y - layout.bounds.min[1]) * layout.scale'],
 ];
-const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs'].map(f => join(here, f));
+const tests = ['orientation.test.mjs', 'camera-input.test.mjs', 'interaction.test.mjs', 'gumball.test.mjs', 'typed.test.mjs', 'viewcube.test.mjs', 'walk.test.mjs', 'adaptive.test.mjs', 'pet.test.mjs', 'scope.test.mjs', 'flat.test.mjs', 'source.test.mjs', 'simulation.test.mjs', 'walkthrough.test.mjs'].map(f => join(here, f));
 let survivors = 0;
 for (const [name, from, to] of MUTANTS) {
   let text = source;
