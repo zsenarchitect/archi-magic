@@ -366,12 +366,12 @@ try {
     # External dependency pin structural guards (offline).
     $t = New-Tree 'mp3'
     $mp = Join-Path $t '.claude-plugin\marketplace.json'
-    Set-Text $mp (([IO.File]::ReadAllText($mp)) -replace 'Pinned to v7\.0\.2', 'Pinned to 7.0.2')
+    Set-Text $mp (([IO.File]::ReadAllText($mp)) -replace 'Pinned to v(\d+\.\d+\.\d+)', 'Pinned to $1')
     Expect 'break: malformed pinned-version label -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'invalid pinned-version label'
 
     $t = New-Tree 'mp4'
     $mp = Join-Path $t '.claude-plugin\marketplace.json'
-    Set-Text $mp (([IO.File]::ReadAllText($mp)) -replace '22f0b463e7a5e579904dd6211a520321035526f7', '22f0b46')
+    Set-Text $mp (([IO.File]::ReadAllText($mp)) -replace '"sha": "[0-9a-f]{40}"', '"sha": "abc"')
     Expect 'break: non-40-hex external sha -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '40-char lowercase hex commit SHA'
 
     $t = New-Tree 'mp5'
