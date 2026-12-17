@@ -43,6 +43,15 @@ export function validateData(data) {
         || Array.isArray(data.simulation.walkthrough))) {
     problems.push('"simulation.walkthrough" must be an object when present.');
   }
+  // Optional foot-traffic operating plan (issue #321) inside the
+  // simulation object. Only the outer shape is checked here;
+  // footTrafficConfig in the core merges it into DEFAULT_SIM.
+  if (data.simulation && typeof data.simulation === 'object' && !Array.isArray(data.simulation)
+      && data.simulation.footTraffic !== undefined
+      && (!data.simulation.footTraffic || typeof data.simulation.footTraffic !== 'object'
+        || Array.isArray(data.simulation.footTraffic))) {
+    problems.push('"simulation.footTraffic" must be an object when present.');
+  }
   return problems.slice(0, 20);
 }
 

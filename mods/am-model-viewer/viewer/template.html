@@ -218,6 +218,26 @@
     font-size: var(--fs-micro); color: var(--ink-2); text-transform: lowercase; }
   #minimaplegend .dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--round);
     border: var(--hair) solid var(--line-strong); vertical-align: -1px; margin-right: 4px; }
+  /* Foot traffic (issue 321): clock, timeline, efficiency card, heat legend.
+     Role and heat colour are the hue exception; the chrome stays gray. */
+  #footsec[hidden] { display: none; }
+  #footclock { font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  #foottimeline { display: block; width: 100%; height: 44px; background: var(--bg);
+    border: var(--hair) solid var(--line-strong); }
+  #footjump { width: 100%; margin-top: var(--space-2); }
+  #footcard { margin-top: var(--space-2); font-size: var(--fs-micro); color: var(--ink-2); }
+  #footcard table { width: 100%; border-collapse: collapse; }
+  #footcard td { padding: 2px 0; border-bottom: var(--hair) solid var(--line); }
+  #footcard td:last-child { text-align: right; color: var(--ink);
+    font-variant-numeric: tabular-nums; }
+  #heatlegend { display: block; width: 100%; margin-top: var(--space-2); padding: 0;
+    border: var(--hair) solid var(--line-strong); background: none; cursor: pointer;
+    text-align: left; font: inherit; font-size: var(--fs-micro); color: var(--ink-2); }
+  #heatbar { display: block; height: 10px; }
+  #heatlegend span { display: block; padding: 2px 6px; }
+  #footrules { margin-top: var(--space-2); font-size: var(--fs-micro); color: var(--ink-2); }
+  #footrules li { margin: 2px 0; }
+  .tag.stationtag { display: none; }
   #viewname { position: absolute; left: var(--space-4); top: var(--space-3); z-index: 2; pointer-events: none; }
   /* Walk readout (bottom left) */
   #walkinfo { position: absolute; left: 14px; bottom: 14px; z-index: 4; display: none; padding: 4px 8px; background: var(--bg);
@@ -414,6 +434,10 @@
         <button data-colormode="category" aria-pressed="true" title="Color by category (gray values)">category</button>
         <button data-colormode="material" aria-pressed="false" title="Color by the main material of each element">material</button>
       </div>
+      <div class="seg" role="group" aria-label="Foot traffic" id="foottools" hidden>
+        <button id="peoplebtn" aria-pressed="true" title="People on or off">people</button>
+        <button id="heatbtn" aria-pressed="true" title="Heat map on or off">heat</button>
+      </div>
       <div class="seg" role="group" aria-label="Site traffic" id="traffictools" hidden>
         <button id="pausebtn" aria-pressed="false" title="Pause or play the site traffic">pause</button>
         <button id="carsbtn" aria-pressed="true" title="Cars on or off">cars</button>
@@ -456,6 +480,17 @@
     </div>
   </div>
   <aside>
+    <section class="sec" id="footsec" hidden>
+      <div class="head"><span class="am-micro">foot traffic</span><span class="r"><span class="am-index" id="footplan">--</span></span></div>
+      <div id="footclock">--:--</div>
+      <canvas id="foottimeline" width="612" height="88" aria-label="People on the floor by hour. Drag the slider to jump to an hour."></canvas>
+      <input id="footjump" type="range" min="0" max="23.75" step="0.25" value="7" aria-label="Jump to hour">
+      <button id="heatlegend" type="button" aria-pressed="false" title="Heat focus: dim the floor and hide people">
+        <i id="heatbar"></i><span>heat: time per cell, scale at the 98th percentile. Click for focus.</span>
+      </button>
+      <div id="footcard"></div>
+      <details id="footrules"><summary>rulebook</summary><ul id="footrulelist"></ul></details>
+    </section>
     <section class="sec" id="minimapsec" hidden>
       <div class="head"><span class="am-micro">minimap</span><span class="r"><span class="am-index" id="followidx">--</span></span></div>
       <canvas id="minimap" width="612" height="440" aria-label="Minimap: corridors, walls, people, calls and the camera cone. Click a dot to follow that person."></canvas>
@@ -547,7 +582,8 @@ const perf = (() => {
 const scene = new THREE.Scene();
 scene.background = null;
 // Neutral (hue-free) light, bright enough that lit faces read close to their token value.
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 1.7));
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 1.7);
+scene.add(hemiLight);
 const sun = new THREE.DirectionalLight(0xffffff, 1.0);
 sun.position.set(-0.5, -0.8, 1.6); // from the south-west, above (world Z up)
 scene.add(sun);
@@ -561,6 +597,9 @@ let wtModel = null, wtGroup = null, wtSignTags = [], wtPeople = [], wtCalls = []
 let wtFollow = null, wtFollowRaf = 0, wtFollowLast = 0, wtFrozen = false, wtSavedView = null, wtDebugAim = null;
 const wtPersonMeshes = new Map(), wtCallMeshes = new Map(), wtElevatorPanels = [];
 let wtMaterials = null;
+let footSim = null, footFrozen = false, footPeopleOn = true, footHeatOn = true;
+let footHeatFocus = false, footStationTags = [], footHeatUniforms = null;
+let footHeatTexture = null, footLastSync = 0;
 const SELECTED = toColor(pal.selected, '#f4f4f1');
 const OUTLINE = toColor(pal.outline, '#0a0a0a');
 const EDGE = toColor(pal.edge, '#0a0a0a');
@@ -597,6 +636,15 @@ setScene(state, bounds);
 // Base color of one mesh in the current color mode. Material mode falls back to the category color.
 function baseColor(mesh) {
   const catRgb = catColor[mesh.userData.el.category || 'Generic'];
+  // Care-team station rooms are tinted (issue #321). The tint rides on
+  // the base colour, so hover, selection and theme changes keep it.
+  if (mesh.userData.stationTint) {
+    const base = colorMode === 'material' && materialColor(mesh.userData.el)
+      ? (mesh.userData.matColor || (mesh.userData.matColor = new THREE.Color()
+          .setRGB(...materialColor(mesh.userData.el).map(v => v / 255), THREE.SRGBColorSpace)))
+      : catRgb;
+    return base.clone().lerp(mesh.userData.stationTint, 0.35);
+  }
   if (colorMode !== 'material') return catRgb;
   const rgb = materialColor(mesh.userData.el);
   if (!rgb) return catRgb;
@@ -908,7 +956,11 @@ function helpRows() {
     [['P'], 'pet mode: click a floor to send the pet there'], [['M'], 'mute or unmute the cat sound'], [['Click cat'], 'pet the cat'], [['G'], 'walk in first person (esc exits)'], [['W', 'A', 'S', 'D'], 'walk: move'], [['Q', 'E'], 'walk: lower / raise the eye'],
     [['Shift'], 'walk: run'], [['C'], 'walk: collision on / off'], [['Click'], 'walk: select an element; on empty space, look with the mouse (right drag if no lock)'],
     [['F'], 'follow a person through the plan (esc stops)'], [['Click person'], 'follow that person; click a minimap dot too'],
-  ]).concat((DATA.paths || []).some(path => carPathKind(path))
+  ]).concat(DATA.simulation && DATA.simulation.footTraffic
+    ? [[['People'], 'people on or off'], [['Heat'], 'heat map on or off'],
+       [['Heat bar'], 'heat focus: dim the floor, hide people'],
+       [['Timeline'], 'drag to jump to an hour; people respawn spread out']]
+    : []).concat((DATA.paths || []).some(path => carPathKind(path))
     ? [[['Click car'], 'follow the car'], [['Double-click car'], "driver's seat"],
        [['Pause'], 'pause or play the traffic'], [['Cars'], 'cars on or off']]
     : []);
@@ -985,6 +1037,7 @@ function render() {
     d.style.top = ((1 - v.y) / 2) * h + 'px';
   }
   wtRenderFrame(w, h);
+  footRenderFrame(w, h);
   drawCube();
   drawGumball();
   updatePins();
@@ -1016,6 +1069,7 @@ function simTick(now) {
   perf.gap(now);
   simulation.advance(dt);
   syncTraffic();
+  syncFoot();
   render();
 }
 function startSimLoop() {
@@ -2047,7 +2101,7 @@ function wtPersonMesh(person) {
 
 function wtSetPeople(list) {
   wtPeople = (Array.isArray(list) ? list : []).filter(p => p && p.pos).map(p => ({
-    id: p.id, role: p.role || 'person',
+    id: p.id, role: p.role || 'person', hidden: !!p.hidden,
     pos: [p.pos[0], p.pos[1], Number.isFinite(p.pos[2]) ? p.pos[2] : (wtModel ? wtModel.floorZ : 0)],
     heading: Number.isFinite(p.heading) ? p.heading : 0,
   }));
@@ -2058,6 +2112,7 @@ function wtSetPeople(list) {
     if (!mesh) { mesh = wtPersonMesh(person); wtPersonMeshes.set(String(person.id), mesh); scene.add(mesh); }
     mesh.position.set(person.pos[0], person.pos[1], person.pos[2]);
     mesh.rotation.z = person.heading;
+    mesh.visible = !person.hidden && !footHeatFocus;
   }
   for (const [id, mesh] of wtPersonMeshes) {
     if (!seen.has(id)) { scene.remove(mesh); wtPersonMeshes.delete(id); }
@@ -2069,7 +2124,9 @@ function wtSetPeople(list) {
 
 function wtSetCalls(list) {
   wtCalls = (Array.isArray(list) ? list : []).filter(c => c && c.pos).map(c => ({
-    id: c.id, pos: [c.pos[0], c.pos[1], Number.isFinite(c.pos[2]) ? c.pos[2] : (wtModel ? wtModel.floorZ : 0)],
+    id: c.id, kind: c.kind || 'call',
+    color: c.color || (c.kind === 'alarm' ? '#d97706' : '#c0392b'),
+    pos: [c.pos[0], c.pos[1], Number.isFinite(c.pos[2]) ? c.pos[2] : (wtModel ? wtModel.floorZ : 0)],
   }));
   const seen = new Set();
   for (const call of wtCalls) {
@@ -2077,11 +2134,12 @@ function wtSetCalls(list) {
     let mesh = wtCallMeshes.get(String(call.id));
     if (!mesh) {
       mesh = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 32),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color('#c0392b'), side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(call.color), side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
       mesh.castShadow = false; mesh.receiveShadow = false;
       wtCallMeshes.set(String(call.id), mesh);
       scene.add(mesh);
     }
+    mesh.material.color.set(call.color);
     mesh.position.set(call.pos[0], call.pos[1], call.pos[2] + 0.15);
   }
   for (const [id, mesh] of wtCallMeshes) {
@@ -2092,11 +2150,16 @@ function wtSetCalls(list) {
   return wtCalls.length;
 }
 
+let wtLegendKey = '';
 function wtLegend() {
   const roles = [...new Set(wtPeople.map(p => p.role))];
+  const key = roles.join(',') + '|' + wtCalls.map(c => c.kind).join(',');
+  if (key === wtLegendKey) return;
+  wtLegendKey = key;
   minimapLegend.innerHTML = roles.map(role =>
     '<span><span class="dot" style="background:' + roleColor(role) + '"></span>' + escHtml(role) + '</span>').join('')
-    + (wtCalls.length ? '<span><span class="dot" style="background:#c0392b"></span>nurse call</span>' : '')
+    + (wtCalls.some(c => c.kind !== 'alarm') ? '<span><span class="dot" style="background:#c0392b"></span>nurse call</span>' : '')
+    + (wtCalls.some(c => c.kind === 'alarm') ? '<span><span class="dot" style="background:#d97706"></span>monitor alarm</span>' : '')
     + '<span>cone: camera view</span>';
 }
 
@@ -2205,7 +2268,8 @@ function wtBeforeRender() {
   const visible = eyeLevel ? new Set(visiblePeople(wtPeople, activeCam.position.toArray()).map(p => String(p.id))) : null;
   for (const person of wtPeople) {
     const mesh = wtPersonMeshes.get(String(person.id));
-    if (mesh) mesh.visible = !visible || visible.has(String(person.id));
+    if (mesh) mesh.visible = !person.hidden && !footHeatFocus
+      && (!visible || visible.has(String(person.id)));
   }
 }
 
@@ -2263,7 +2327,7 @@ function wtDrawMinimap() {
   for (const [a, b] of list.doors) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
   for (const call of list.calls) {
     ctx.beginPath(); ctx.arc(call.at[0], call.at[1], call.radius, 0, Math.PI * 2);
-    ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.strokeStyle = call.color || '#c0392b'; ctx.lineWidth = 3; ctx.stroke();
   }
   for (const person of list.people) {
     ctx.beginPath(); ctx.arc(person.at[0], person.at[1], 7, 0, Math.PI * 2);
@@ -2293,6 +2357,231 @@ minimapCanvas.addEventListener('click', e => {
 
 followBtn.addEventListener('click', () => { if (wtFollow) wtStopFollow(true); else wtFollowFirst(); });
 wtBuildScene();
+
+
+// ---------- Foot traffic (issue #321) ----------
+// People walk the walkable plan surfaces under a role rulebook and a
+// configurable operating plan (DEFAULT_SIM in the core, overridden by
+// simulation.footTraffic in the file). People go to the walk-through
+// through setPeople, calls and alarms through setCalls. The heat map
+// is painted inside the floor layers' own shader with onBeforeCompile,
+// sampled by world x/y and mixed in before the colour-space step. It
+// is never a separate plane: the floor layers use stacked polygon
+// offsets, and a heat plane vanished at an angle in the pilot while a
+// larger offset drew it over walls and people. Walls and people cover
+// the heat by the normal depth test, at every angle.
+function footPatchHeatShader() {
+  const heat = footSim.heatData();
+  if (!heat.bounds || !heat.cols) return;
+  const data = new Uint8Array(heat.cols * heat.rows * 4);
+  footHeatTexture = new THREE.DataTexture(data, heat.cols, heat.rows);
+  footHeatTexture.magFilter = THREE.LinearFilter;
+  footHeatTexture.minFilter = THREE.LinearFilter;
+  footHeatTexture.needsUpdate = true;
+  const span = [Math.max(1, heat.bounds.max[0] - heat.bounds.min[0]),
+    Math.max(1, heat.bounds.max[1] - heat.bounds.min[1])];
+  footHeatUniforms = {
+    uHeatTex: { value: footHeatTexture },
+    uHeatBounds: { value: new THREE.Vector4(heat.bounds.min[0], heat.bounds.min[1], span[0], span[1]) },
+    uHeatOn: { value: 1 },
+    uHeatFocus: { value: 0 },
+  };
+  // Patch every floor material. Category and material colour modes
+  // share these material objects in this viewer; a page with separate
+  // display-mode materials (Shaded, Clay, Pen) must patch each one.
+  for (const mesh of meshes) {
+    if (!isFlatMesh(mesh.userData.el.mesh.vertices || [])) continue;
+    const material = mesh.material;
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, footHeatUniforms);
+      shader.vertexShader = 'varying vec2 vHeatWorld;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n vHeatWorld = position.xy;');
+      shader.fragmentShader = ('uniform sampler2D uHeatTex;\n'
+        + 'uniform vec4 uHeatBounds;\nuniform float uHeatOn;\n'
+        + 'uniform float uHeatFocus;\nvarying vec2 vHeatWorld;\n')
+        + shader.fragmentShader.replace('#include <colorspace_fragment>', `
+        {
+          vec2 heatUv = (vHeatWorld - uHeatBounds.xy) / uHeatBounds.zw;
+          float heat = (heatUv.x >= 0.0 && heatUv.x <= 1.0
+            && heatUv.y >= 0.0 && heatUv.y <= 1.0)
+            ? texture2D(uHeatTex, heatUv).r : 0.0;
+          vec3 heatColor = mix(vec3(0.97, 0.86, 0.44), vec3(0.90, 0.49, 0.13),
+            smoothstep(0.0, 0.6, heat));
+          heatColor = mix(heatColor, vec3(0.75, 0.22, 0.17),
+            smoothstep(0.6, 1.0, heat));
+          float veil = uHeatFocus * 0.65;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.35, veil);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, heatColor,
+            uHeatOn * heat * (0.55 + 0.4 * uHeatFocus));
+        }
+        #include <colorspace_fragment>`);
+    };
+    material.customProgramCacheKey = () => 'am-foot-heat';
+    material.needsUpdate = true;
+  }
+}
+function footUpdateHeatTexture() {
+  if (!footSim || !footHeatTexture) return;
+  const heat = footSim.heatData();
+  const data = footHeatTexture.image.data;
+  heat.values.forEach((v, i) => {
+    data[i * 4] = Math.round(Math.min(1, v) * 255);
+    data[i * 4 + 3] = 255;
+  });
+  footHeatTexture.needsUpdate = true;
+  if (footHeatUniforms) {
+    footHeatUniforms.uHeatOn.value = footHeatOn ? 1 : 0;
+    footHeatUniforms.uHeatFocus.value = footHeatFocus ? 1 : 0;
+  }
+}
+function footCardHtml(card) {
+  const num = (v, digits) => (v === null || v === undefined || !Number.isFinite(v)
+    ? '--' : v.toFixed(digits));
+  const rows = [
+    ['plan', card.label],
+    ['nurse miles / 12 h', num(card.nurseMiles12h, 2)
+      + ' (benchmark ' + card.benchmarkMiles12h.join('-') + ')'],
+    ['RN room visits / shift', num(card.visitsPerShift, 0)],
+    ['rooms / RN', num(card.roomsPerRN, 1)],
+    ['nurse-call wait avg / p90', num(card.callWaitAvgMin, 1) + ' / '
+      + num(card.callWaitP90Min, 1) + ' min'],
+    ['calls made / answered / waiting',
+      card.callsMade + ' / ' + card.callsAnswered + ' / ' + card.callsWaiting],
+    ['alarms made / answered / waiting',
+      card.alarmsMade + ' / ' + card.alarmsAnswered + ' / ' + card.alarmsWaiting],
+    ['discharges / hour', num(card.dischargesPerHour, 2)],
+    ['people on floor / visible', card.peopleOnFloor + ' / ' + card.peopleVisible],
+    ['heat lobby / corridor', num(card.heat.lobbyAvg, 0) + ' / '
+      + num(card.heat.corridorAvg, 0) + ' s per cell'],
+  ];
+  return '<table>' + rows.map(([k, v]) => '<tr><td>' + escHtml(k) + '</td><td>'
+    + escHtml(String(v)) + '</td></tr>').join('') + '</table>';
+}
+function footDrawTimeline(card) {
+  const canvas = document.getElementById('foottimeline');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const hours = footSim.timeline();
+  const max = Math.max(1, ...hours.map(h => h.total));
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = css('--v5') || '#c9c9c4';
+  hours.forEach((h, i) => {
+    const bw = W / 24;
+    const bh = (h.total / max) * (H - 18);
+    ctx.fillRect(i * bw + 1, H - 14 - bh, bw - 2, bh);
+  });
+  ctx.fillStyle = css('--ink') || '#0a0a0a';
+  ctx.font = '20px sans-serif';
+  ctx.fillText('0', 2, H - 2);
+  ctx.fillText('12', W / 2 - 10, H - 2);
+  ctx.fillText('24', W - 28, H - 2);
+  const x = (card.hour / 24) * W;
+  ctx.fillRect(x - 1, 0, 3, H - 14);
+}
+function syncFoot(force) {
+  if (!footSim || !footSim.enabled) return;
+  const now = performance.now();
+  if (!force && now - footLastSync < 200) {
+    // People still move every frame; the card and heat refresh slower.
+    if (footPeopleOn) wtSetPeople(footSim.people());
+    wtSetCalls(footSim.callsList());
+    return;
+  }
+  footLastSync = now;
+  if (footPeopleOn) wtSetPeople(footSim.people());
+  else wtSetPeople([]);
+  wtSetCalls(footSim.callsList());
+  const card = footSim.card();
+  document.getElementById('footclock').textContent = card.clock + ' ' + card.dayNight;
+  document.getElementById('footplan').textContent = card.label;
+  document.getElementById('footcard').innerHTML = footCardHtml(card);
+  const jump = document.getElementById('footjump');
+  if (document.activeElement !== jump) jump.value = String(card.hour);
+  footDrawTimeline(card);
+  footUpdateHeatTexture();
+  // Day and night: the scene light follows the simulation clock.
+  const day = card.dayNight === 'day';
+  sun.intensity = day ? 1.0 : 0.45;
+  hemiLight.intensity = day ? 1.7 : 0.9;
+}
+function footRenderFrame(w, h) {
+  if (!footStationTags.length) return;
+  const v = new THREE.Vector3();
+  for (const { station, d } of footStationTags) {
+    v.fromArray(station.tag.center).project(activeCam);
+    const show = v.z > -1 && v.z < 1;
+    d.style.display = show ? 'block' : 'none';
+    d.style.left = ((v.x + 1) / 2) * w + 'px';
+    d.style.top = ((1 - v.y) / 2) * h + 'px';
+  }
+}
+function footInit() {
+  // No operating plan in the file: no model build, no section, no loop.
+  if (!DATA.simulation || !DATA.simulation.footTraffic) return;
+  footSim = createFootTrafficSim({ data: DATA, seed: simulation.config.seed });
+  if (!footSim.enabled) return;
+  if (footSim.model.noDoor.length) {
+    console.warn('am-model-viewer: destinations with no door:', footSim.model.noDoor);
+  }
+  document.getElementById('footsec').hidden = false;
+  document.getElementById('foottools').hidden = false;
+  // Station rooms tinted, with an HTML tag in every view.
+  for (const station of footSim.model.stations) {
+    if (station.surfaceId !== null && station.surfaceId !== undefined) {
+      const mesh = meshes.find(m => String(m.userData.el.id) === String(station.surfaceId));
+      if (mesh) {
+        mesh.userData.stationTint = new THREE.Color(roleColor('station-' + station.index));
+        tint(mesh);
+      }
+    }
+    const d = document.createElement('div');
+    d.className = 'tag stationtag';
+    d.textContent = station.label;
+    labelsEl.append(d);
+    footStationTags.push({ station, d });
+  }
+  footPatchHeatShader();
+  // Heat colour is the hue exception, set here so page CSS stays tokens.
+  document.getElementById('heatbar').style.background =
+    'linear-gradient(to right, #f4f4f1, #f7dc6f, #e67e22, #c0392b)';
+  document.getElementById('footrulelist').innerHTML = footSim.rulebook()
+    .map(line => '<li>' + escHtml(line) + '</li>').join('');
+  simStepFns.push(ctx => { if (!footFrozen) footSim.step(ctx.dt); });
+  simResetFns.push(() => { footSim.reset(); syncFoot(true); });
+  const peopleBtn = document.getElementById('peoplebtn');
+  const heatBtn = document.getElementById('heatbtn');
+  peopleBtn.addEventListener('click', () => {
+    footPeopleOn = !footPeopleOn;
+    peopleBtn.setAttribute('aria-pressed', String(footPeopleOn));
+    syncFoot(true);
+    requestRender();
+  });
+  heatBtn.addEventListener('click', () => {
+    footHeatOn = !footHeatOn;
+    heatBtn.setAttribute('aria-pressed', String(footHeatOn));
+    footUpdateHeatTexture();
+    requestRender();
+  });
+  // Heat focus: click the heat bar, the floor dims and people hide.
+  // The veil is painted in the floor shader, like the heat itself.
+  const legend = document.getElementById('heatlegend');
+  legend.addEventListener('click', () => {
+    footHeatFocus = !footHeatFocus;
+    legend.setAttribute('aria-pressed', String(footHeatFocus));
+    footUpdateHeatTexture();
+    syncFoot(true);
+    requestRender();
+  });
+  document.getElementById('footjump').addEventListener('change', e => {
+    footSim.jumpTo(Number(e.target.value));
+    syncFoot(true);
+    requestRender();
+  });
+  syncFoot(true);
+}
+footInit();
+
 
 function wtGet() {
   return {
@@ -2452,12 +2741,12 @@ window.__bim = {
   sim: {
     get: () => simulation.get(),
     paths: () => simulation.paths,
-    frame: t => { const r = simulation.frame(t); syncTraffic(); render(); return r; },
-    step: dt => { const n = simulation.advance(dt); syncTraffic(); render(); return n; },
+    frame: t => { const r = simulation.frame(t); syncTraffic(); syncFoot(true); render(); return r; },
+    step: dt => { const n = simulation.advance(dt); syncTraffic(); syncFoot(true); render(); return n; },
     freeze: on => { simFrozen = !!on; if (simFrozen) stopSimLoop(); else startSimLoop(); },
     onStep: fn => { simStepFns.push(fn); },
     onReset: fn => { simResetFns.push(fn); },
-    reset: () => { const r = simulation.reset(); syncTraffic(); render(); return r; },
+    reset: () => { const r = simulation.reset(); if (footSim) footSim.reset(); syncTraffic(); syncFoot(true); render(); return r; },
   },
   traffic: {
     get: () => traffic.get(),
@@ -2469,8 +2758,24 @@ window.__bim = {
     following: () => followCarId,
     vehicles: () => vehicleGroup.children.length,
   },
+  footTraffic: {
+    get: () => (footSim ? footSim.get() : { enabled: false }),
+    step: dt => { if (footSim) footSim.step(dt); syncFoot(true); render();
+      return footSim ? footSim.get() : { enabled: false }; },
+    freeze: on => { footFrozen = !!on; },
+    jumpTo: hour => { if (footSim) footSim.jumpTo(hour); syncFoot(true); render();
+      return footSim ? footSim.get() : { enabled: false }; },
+    people: () => (footSim ? footSim.people() : []),
+    calls: () => (footSim ? footSim.callsList() : []),
+    card: () => (footSim ? footSim.card() : null),
+    heat: () => (footSim ? footSim.heatData() : null),
+    rulebook: () => (footSim ? footSim.rulebook() : []),
+    heatFocus: on => { footHeatFocus = !!on; footUpdateHeatTexture(); syncFoot(true); render(); },
+    reset: () => { if (footSim) footSim.reset(); syncFoot(true); render();
+      return footSim ? footSim.get() : { enabled: false }; },
+  },
   // Deterministic capture hook: draw the simulation at time t (whole steps).
-  debug: { frame: t => { const r = simulation.frame(t); syncTraffic(); render(); return r; } },
+  debug: { frame: t => { const r = simulation.frame(t); syncTraffic(); syncFoot(true); render(); return r; } },
   // Live clip range of the active camera (issue #288): a fit that never ran leaves the
   // constructor range, and far / near stays huge. browser-check.js asserts the ratio.
   camera: () => ({ projection: state.projection, near: activeCam.near, far: activeCam.far }),
