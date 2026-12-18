@@ -246,6 +246,63 @@ def collect_car_paths(raw_layers, objects, layer_by_index, unit_scale):
     return paths
 
 
+# Station points read back from the model (issue #324): point objects
+# on a "...::Stations" layer, or "...::Stations::<team>", export as
+# paths with kind "station". The object name is the station label.
+# A designer moves the point, and the next publish uses the new place.
+STATION_LAYER_NAMES = ("Stations", "Station Points")
+
+
+def parse_station_layer(full_path):
+    """Return the team name of a Stations layer, "" for no team, or None.
+
+    "...::Stations" gives "". "...::Stations::<team>" gives the team.
+    A layer that is not a Stations layer gives None.
+    """
+    parts = [part.strip() for part in str(full_path or "").split("::") if part.strip()]
+    for name in STATION_LAYER_NAMES:
+        if name in parts:
+            at = len(parts) - 1 - parts[::-1].index(name)
+            return parts[at + 1] if at + 1 < len(parts) else ""
+    return None
+
+
+def collect_station_paths(raw_layers, objects, layer_by_index, unit_scale):
+    """Station point paths from Stations layers.
+
+    Hidden objects and objects on hidden layers do not export, the
+    same as elements. One point per object: the first geometry point.
+    """
+    paths = []
+    for obj in objects:
+        if getattr(obj, "IsDeleted", False) or getattr(obj, "IsHidden", False):
+            continue
+        attrs = getattr(obj, "Attributes", None)
+        layer_index = int(getattr(attrs, "LayerIndex", 0)) if attrs is not None else 0
+        info = layer_by_index.get(layer_index)
+        if info is None or not info.get("effective_visible", True):
+            continue
+        team = parse_station_layer(info["full_path"])
+        if team is None:
+            continue
+        points = _car_path_points(getattr(obj, "Geometry", None), unit_scale)
+        if not points:
+            continue
+        name = str(getattr(attrs, "Name", "") or "").strip() if attrs is not None else ""
+        entry = {
+            "id": str(getattr(obj, "Id", "")),
+            "kind": "station",
+            "layer": info["full_path"],
+            "points": [points[0]],
+        }
+        if name:
+            entry["name"] = name
+        if team:
+            entry["team"] = team
+        paths.append(entry)
+    return paths
+
+
 def stall_companion_paths(stalls, layer_path=None):
     """Stall rows in exporter shape, for a companion file (issue #318).
 
@@ -1069,6 +1126,8 @@ def build_rhino_export(
     # Car Paths curves and points become paths, never elements. An unknown
     # kind stops the export here, before any file is written.
     car_paths = collect_car_paths(raw_layers, all_objects, layer_by_index, unit_scale)
+    station_paths = collect_station_paths(
+        raw_layers, all_objects, layer_by_index, unit_scale)
 
     elements = []
     seen_ids = set()
@@ -1096,6 +1155,8 @@ def build_rhino_export(
         full_path = linfo["full_path"] if linfo is not None else "Default"
         if parse_car_path_layer(full_path) is not None:
             continue  # a car path: the viewer drives on it, never draws it
+        if parse_station_layer(full_path) is not None:
+            continue  # a station point: the simulation reads it back
         if option_root and layer_root_name(full_path) != str(option_root):
             skipped["filtered"] += 1
             continue
@@ -1231,7 +1292,7 @@ def build_rhino_export(
     if rooms is not None:
         data["rooms"] = list(rooms)
 
-    all_paths = car_paths + list(paths or [])
+    all_paths = car_paths + station_paths + list(paths or [])
     if all_paths:
         if privacy_mode == "public":
             # Keep the route, drop the words: a public path keeps id, kind,
@@ -1246,6 +1307,9 @@ def build_rhino_export(
                          if k in path}
                 if path.get("kind") in CAR_PATH_KINDS:
                     clean["layer"] = "Car Path - " + str(path["kind"])
+                elif path.get("kind") == "station":
+                    # Keep the point, drop the words: no name, no team.
+                    clean["layer"] = "Stations"
                 elif path.get("layer"):
                     clean["layer"] = layer_leaf_name(str(path["layer"]))
                 clean_paths.append(clean)
@@ -1264,6 +1328,7 @@ def build_rhino_export(
         "layered": sum(1 for el in elements if el.get("layer")),
         "paths": len(data.get("paths") or []),
         "car_paths": len(car_paths),
+        "station_paths": len(station_paths),
         "triangles": triangles,
         "truncated": truncated,
         "unit_scale_to_feet": round(unit_scale, 8),
