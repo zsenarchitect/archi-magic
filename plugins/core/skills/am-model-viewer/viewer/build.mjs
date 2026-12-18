@@ -61,6 +61,15 @@ export function validateData(data) {
         || Array.isArray(data.simulation.figures))) {
     problems.push('"simulation.figures" must be an object when present.');
   }
+  // Optional guided-tour config (issue #324) inside the simulation
+  // object. Only the outer shape is checked here; tourConfig in the
+  // core drops bad shots and counts them.
+  if (data.simulation && typeof data.simulation === 'object' && !Array.isArray(data.simulation)
+      && data.simulation.tour !== undefined
+      && (!data.simulation.tour || typeof data.simulation.tour !== 'object'
+        || Array.isArray(data.simulation.tour))) {
+    problems.push('"simulation.tour" must be an object when present.');
+  }
   return problems.slice(0, 20);
 }
 
