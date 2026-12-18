@@ -237,6 +237,28 @@
   #heatlegend span { display: block; padding: 2px 6px; }
   #footrules { margin-top: var(--space-2); font-size: var(--fs-micro); color: var(--ink-2); }
   #footrules li { margin: 2px 0; }
+  /* Plan config panel (issue 324): edit staffing, stations and call
+     rates; save named plans; compare two plans side by side. */
+  #planpanel { margin-top: var(--space-2); font-size: var(--fs-micro);
+    color: var(--ink-2); }
+  #planfields { display: grid; gap: 4px; margin-top: var(--space-2); }
+  #planfields label { display: grid; grid-template-columns: 1fr 110px;
+    gap: var(--space-2); align-items: center; }
+  #planfields input, #planfields select, #planfields textarea,
+  #planpanel input, #planpanel select { font: inherit; color: var(--ink);
+    background: var(--bg); border: var(--hair) solid var(--line-strong);
+    padding: 2px 6px; min-width: 0; }
+  #planfields textarea { grid-column: 1 / 3; }
+  .planrow { display: flex; gap: var(--space-2); margin-top: var(--space-2);
+    flex-wrap: wrap; align-items: center; }
+  #planerr { color: var(--ink); margin-top: var(--space-2); }
+  #plancompare { margin-top: var(--space-2); }
+  #plancompare table { width: 100%; border-collapse: collapse; }
+  #plancompare td, #plancompare th { padding: 2px 4px; text-align: right;
+    border-bottom: var(--hair) solid var(--line);
+    font-variant-numeric: tabular-nums; }
+  #plancompare td:first-child, #plancompare th:first-child {
+    text-align: left; }
   .tag.stationtag { display: none; }
   /* Guided tour (issue 324): caption and fade over the viewport; the
      side panels step aside while the tour plays. */
@@ -510,6 +532,26 @@
       </button>
       <div id="footcard"></div>
       <details id="footrules"><summary>rulebook</summary><ul id="footrulelist"></ul></details>
+      <details id="planpanel"><summary>plan config</summary>
+        <div id="planfields"></div>
+        <div id="planerr" role="alert"></div>
+        <div class="planrow">
+          <input id="plansavename" placeholder="plan name" aria-label="Saved plan name">
+          <button class="btn sm" id="plansave" type="button">save plan</button>
+        </div>
+        <div class="planrow">
+          <select id="plancompare-a" aria-label="Compare plan A"></select>
+          <select id="plancompare-b" aria-label="Compare plan B"></select>
+          <button class="btn sm" id="plancomparebtn" type="button">compare</button>
+        </div>
+        <div class="planrow" id="planheatrow" hidden>
+          <span>heat:</span>
+          <button class="btn sm" id="planheat-a" type="button">plan A</button>
+          <button class="btn sm" id="planheat-b" type="button">plan B</button>
+          <button class="btn sm" id="planheat-live" type="button">live</button>
+        </div>
+        <div id="plancompare"></div>
+      </details>
     </section>
     <section class="sec" id="minimapsec" hidden>
       <div class="head"><span class="am-micro">minimap</span><span class="r"><span class="am-index" id="followidx">--</span></span></div>
@@ -2650,25 +2692,7 @@ function footUpdateHeatTexture() {
   }
 }
 function footCardHtml(card) {
-  const num = (v, digits) => (v === null || v === undefined || !Number.isFinite(v)
-    ? '--' : v.toFixed(digits));
-  const rows = [
-    ['plan', card.label],
-    ['nurse miles / 12 h', num(card.nurseMiles12h, 2)
-      + ' (benchmark ' + card.benchmarkMiles12h.join('-') + ')'],
-    ['RN room visits / shift', num(card.visitsPerShift, 0)],
-    ['rooms / RN', num(card.roomsPerRN, 1)],
-    ['nurse-call wait avg / p90', num(card.callWaitAvgMin, 1) + ' / '
-      + num(card.callWaitP90Min, 1) + ' min'],
-    ['calls made / answered / waiting',
-      card.callsMade + ' / ' + card.callsAnswered + ' / ' + card.callsWaiting],
-    ['alarms made / answered / waiting',
-      card.alarmsMade + ' / ' + card.alarmsAnswered + ' / ' + card.alarmsWaiting],
-    ['discharges / hour', num(card.dischargesPerHour, 2)],
-    ['people on floor / visible', card.peopleOnFloor + ' / ' + card.peopleVisible],
-    ['heat lobby / corridor', num(card.heat.lobbyAvg, 0) + ' / '
-      + num(card.heat.corridorAvg, 0) + ' s per cell'],
-  ];
+  const rows = statsCardLines(card);
   return '<table>' + rows.map(([k, v]) => '<tr><td>' + escHtml(k) + '</td><td>'
     + escHtml(String(v)) + '</td></tr>').join('') + '</table>';
 }
@@ -2730,17 +2754,19 @@ function footRenderFrame(w, h) {
     d.style.top = ((1 - v.y) / 2) * h + 'px';
   }
 }
-function footInit() {
-  // No operating plan in the file: no model build, no section, no loop.
-  if (!DATA.simulation || !DATA.simulation.footTraffic) return;
-  footSim = createFootTrafficSim({ data: DATA, seed: simulation.config.seed });
-  if (!footSim.enabled) return;
-  if (footSim.model.noDoor.length) {
-    console.warn('am-model-viewer: destinations with no door:', footSim.model.noDoor);
+let footPlanCfg = null, footPlanStore = null, footCompare = null;
+// (Re)wire the page to the current footSim: station tints and tags,
+// heat shader, rulebook. A plan edit rebuilds the sim and calls this
+// again, so the card and heat update with the new plan at once.
+function footWireSim() {
+  for (const { d } of footStationTags) d.remove();
+  footStationTags = [];
+  for (const mesh of meshes) {
+    if (mesh.userData.stationTint) {
+      mesh.userData.stationTint = null;
+      tint(mesh);
+    }
   }
-  document.getElementById('footsec').hidden = false;
-  document.getElementById('foottools').hidden = false;
-  // Station rooms tinted, with an HTML tag in every view.
   for (const station of footSim.model.stations) {
     if (station.surfaceId !== null && station.surfaceId !== undefined) {
       const mesh = meshes.find(m => String(m.userData.el.id) === String(station.surfaceId));
@@ -2756,11 +2782,177 @@ function footInit() {
     footStationTags.push({ station, d });
   }
   footPatchHeatShader();
-  // Heat colour is the hue exception, set here so page CSS stays tokens.
   document.getElementById('heatbar').style.background =
     'linear-gradient(to right, #f4f4f1, #f7dc6f, #e67e22, #c0392b)';
   document.getElementById('footrulelist').innerHTML = footSim.rulebook()
     .map(line => '<li>' + escHtml(line) + '</li>').join('');
+}
+function footApplyPlan(cfg, keepHour) {
+  const hour = keepHour && footSim && footSim.enabled
+    ? footSim.card().hour : null;
+  footPlanCfg = footTrafficConfig(DATA, cfg);
+  footSim = createFootTrafficSim({ data: DATA, config: footPlanCfg,
+    seed: simulation.config.seed });
+  if (!footSim.enabled) return false;
+  if (hour !== null) footSim.jumpTo(hour);
+  footWireSim();
+  planRefreshFields();
+  syncFoot(true);
+  requestRender();
+  return true;
+}
+function planStorage() {
+  try {
+    const probe = '__am_plan_probe__';
+    window.localStorage.setItem(probe, '1');
+    window.localStorage.removeItem(probe);
+    return window.localStorage;
+  } catch (e) {
+    const memory = {};
+    return { getItem: k => (k in memory ? memory[k] : null),
+      setItem: (k, v) => { memory[k] = String(v); } };
+  }
+}
+function planRefreshFields() {
+  const box = document.getElementById('planfields');
+  if (!box || !footPlanCfg) return;
+  for (const field of PLAN_FIELDS) {
+    const input = box.querySelector('[data-plan-field="'
+      + field.key + '"]');
+    if (!input) continue;
+    const row = input.closest('label');
+    if (row) row.hidden = !!field.hospitalOnly
+      && footPlanCfg.preset !== 'hospital';
+    if (document.activeElement !== input) {
+      input.value = String(planFieldValue(footPlanCfg, field.key));
+    }
+  }
+  planRefreshSaved();
+}
+function planRefreshSaved() {
+  if (!footPlanStore) return;
+  const names = footPlanStore.list();
+  for (const id of ['plancompare-a', 'plancompare-b']) {
+    const select = document.getElementById(id);
+    const keep = select.value;
+    select.innerHTML = '<option value="">current plan</option>'
+      + names.map(name => '<option value="' + escHtml(name) + '">'
+        + escHtml(name) + '</option>').join('');
+    select.value = names.includes(keep) ? keep : '';
+  }
+}
+function planConfigOf(selectId) {
+  const name = document.getElementById(selectId).value;
+  return name && footPlanStore ? footPlanStore.get(name) : footPlanCfg;
+}
+function planBuildPanel() {
+  footPlanStore = createPlanStore(planStorage());
+  const box = document.getElementById('planfields');
+  box.innerHTML = '';
+  for (const field of PLAN_FIELDS) {
+    const label = document.createElement('label');
+    label.textContent = field.label;
+    let input;
+    if (field.kind === 'preset') {
+      input = document.createElement('select');
+      input.innerHTML = Object.values(FOOT_TRAFFIC_PRESETS)
+        .map(p => '<option value="' + p.id + '">' + escHtml(p.label)
+          + '</option>').join('');
+    } else if (field.kind === 'stations') {
+      input = document.createElement('textarea');
+      input.rows = 3;
+    } else {
+      input = document.createElement('input');
+      if (field.kind === 'number') {
+        input.type = 'number';
+        input.min = String(field.min);
+        input.max = String(field.max);
+        input.step = String(field.step);
+      }
+    }
+    input.dataset.planField = field.key;
+    input.setAttribute('aria-label', field.label);
+    input.addEventListener('change', () => {
+      const result = applyPlanEdit(footPlanCfg, field.key, input.value);
+      document.getElementById('planerr').textContent = result.error || '';
+      if (!result.error || field.kind === 'stations') {
+        footApplyPlan(result.config, true);
+      } else {
+        planRefreshFields();
+      }
+    });
+    label.append(input);
+    box.append(label);
+  }
+  document.getElementById('plansave').addEventListener('click', () => {
+    const nameInput = document.getElementById('plansavename');
+    const result = footPlanStore.save(nameInput.value || footPlanCfg.label,
+      footPlanCfg);
+    document.getElementById('planerr').textContent = result.error || '';
+    if (!result.error) {
+      toast('plan saved: ' + result.name);
+      planRefreshSaved();
+    }
+  });
+  document.getElementById('plancomparebtn').addEventListener('click', () => {
+    planCompare();
+  });
+  for (const side of ['a', 'b']) {
+    document.getElementById('planheat-' + side).addEventListener('click',
+      () => planShowHeat(side));
+  }
+  document.getElementById('planheat-live').addEventListener('click', () => {
+    footUpdateHeatTexture();
+    requestRender();
+  });
+  planRefreshFields();
+}
+function planCompare() {
+  const hour = footSim && footSim.enabled ? footSim.card().hour : null;
+  footCompare = runPlanComparison(DATA, planConfigOf('plancompare-a'),
+    planConfigOf('plancompare-b'),
+    { seconds: 120, seed: simulation.config.seed, hour });
+  const head = '<tr><th></th><th>' + escHtml(footCompare.a.label)
+    + '</th><th>' + escHtml(footCompare.b.label) + '</th><th>delta</th></tr>';
+  const rows = footCompare.rows.map(row => '<tr><td>' + escHtml(row[0])
+    + '</td><td>' + escHtml(row[1]) + '</td><td>' + escHtml(row[2])
+    + '</td><td>' + escHtml(row[3]) + '</td></tr>').join('');
+  document.getElementById('plancompare').innerHTML =
+    '<table>' + head + rows + '</table>';
+  document.getElementById('planheatrow').hidden = false;
+  return footCompare;
+}
+function planShowHeat(side) {
+  if (!footCompare || !footHeatTexture) return;
+  const heat = footCompare[side].heat;
+  if (!heat || heat.values.length !== footHeatTexture.image.data.length / 4) {
+    toast('heat grid differs; live heat stays');
+    return;
+  }
+  const data = footHeatTexture.image.data;
+  heat.values.forEach((v, i) => {
+    data[i * 4] = Math.round(Math.min(1, v) * 255);
+    data[i * 4 + 3] = 255;
+  });
+  footHeatTexture.needsUpdate = true;
+  toast('heat: plan ' + side.toUpperCase() + ' ('
+    + footCompare[side].label + ')');
+  requestRender();
+}
+function footInit() {
+  // No operating plan in the file: no model build, no section, no loop.
+  if (!DATA.simulation || !DATA.simulation.footTraffic) return;
+  footPlanCfg = footTrafficConfig(DATA);
+  footSim = createFootTrafficSim({ data: DATA, config: footPlanCfg,
+    seed: simulation.config.seed });
+  if (!footSim.enabled) return;
+  if (footSim.model.noDoor.length) {
+    console.warn('am-model-viewer: destinations with no door:', footSim.model.noDoor);
+  }
+  document.getElementById('footsec').hidden = false;
+  document.getElementById('foottools').hidden = false;
+  footWireSim();
+  planBuildPanel();
   simStepFns.push(ctx => { if (!footFrozen) footSim.step(ctx.dt); });
   simResetFns.push(() => { footSim.reset(); syncFoot(true); });
   const peopleBtn = document.getElementById('peoplebtn');
@@ -3311,6 +3503,23 @@ window.__bim = {
     heatFocus: on => { footHeatFocus = !!on; footUpdateHeatTexture(); syncFoot(true); render(); },
     reset: () => { if (footSim) footSim.reset(); syncFoot(true); render();
       return footSim ? footSim.get() : { enabled: false }; },
+  },
+  plan: {
+    get: () => ({ config: footPlanCfg, saved: footPlanStore
+      ? footPlanStore.list() : [],
+      stations: footSim && footSim.enabled ? footSim.get().stations : [] }),
+    step: dt => { if (footSim) footSim.step(dt); syncFoot(true); render();
+      return footSim ? footSim.card() : null; },
+    freeze: on => { footFrozen = !!on; },
+    edit: (key, value) => { const result = applyPlanEdit(footPlanCfg, key, value);
+      if (!result.error || key === 'stations') {
+        footApplyPlan(result.config, true);
+      }
+      return result; },
+    apply: cfg => footApplyPlan(cfg, true),
+    save: name => footPlanStore.save(name, footPlanCfg),
+    list: () => footPlanStore.list(),
+    compare: () => planCompare(),
   },
   tour: {
     get: () => (tourPlayer ? tourPlayer.get()

@@ -3808,15 +3808,122 @@ export const DEFAULT_SIM = {
   },
 };
 
-// Preset shapes. The engine is generic: a preset names its roles and
-// gives one agenda function per role. Only the hospital preset has
-// content. Office, school and lab keep the shape and no content.
+// Preset shapes. The engine is generic: a preset names its roles, one
+// primary role (the call responder), a default operating plan in the
+// same config shape, and one agenda list per role. Hospital numbers
+// carry researched sources in DEFAULT_SIM. Office, school, lab and
+// transit numbers are experience defaults: plain starting points a
+// client team edits in the plan panel, not cited research. Each
+// preset says so in its sources list, and the rulebook repeats it.
 export const FOOT_TRAFFIC_PRESETS = {
   hospital: { id: 'hospital', label: 'Hospital bed floor',
-    roles: ['nurse', 'doctor', 'visitor', 'patient', 'support', 'wheelchair'] },
-  office: { id: 'office', label: 'Office', roles: [] },
-  school: { id: 'school', label: 'School', roles: [] },
-  lab: { id: 'lab', label: 'Lab', roles: [] },
+    roles: ['nurse', 'doctor', 'visitor', 'patient', 'support', 'wheelchair'],
+    primaryRole: 'nurse', plan: null, agenda: null,
+    sources: ['researched defaults in DEFAULT_SIM (see references)'] },
+  office: { id: 'office', label: 'Office floor',
+    roles: ['worker', 'visitor', 'support'], primaryRole: 'worker',
+    sources: ['experience-default: counts, ratios and task minutes'],
+    plan: { label: 'Office floor (default plan)', preset: 'office',
+      startHour: 8, occupancy: 0.8, stationRoomsPerTeam: 12,
+      staffing: { roomsPerNurseDay: 1, roomsPerNurseNight: 12,
+        counts: { nurse: null, doctor: null, wheelchair: null,
+          visitor: [[0, 9, 0], [9, 12, 4], [12, 14, 6], [14, 17, 4], [17, 24, 0]],
+          support: [[0, 7, 2], [7, 18, 3], [18, 22, 4], [22, 24, 1]] } },
+      calls: { perPatientDay: 1.5, answerMinutes: [5, 15] },
+      speeds: { worker: 4.0, visitor: 3.5, support: 3.8 } },
+    agenda: {
+      worker: [
+        { place: 'station', purpose: 'focus work', minutes: [45, 90], rule: 'O1' },
+        { place: 'room', purpose: 'meeting', minutes: [25, 50], rule: 'O1' },
+        { place: 'lobby', purpose: 'coffee break', minutes: [5, 10], rule: 'O2' },
+        { place: 'room', purpose: 'meeting', minutes: [25, 50], rule: 'O1' },
+        { place: 'station', purpose: 'focus work', minutes: [45, 90], rule: 'O1' }],
+      visitor: [
+        { place: 'room', purpose: 'meeting', minutes: [30, 60], rule: 'O3' },
+        { place: 'elevator', purpose: 'leave', minutes: 0, rule: 'O3', leave: true }],
+      support: [
+        { place: 'rooms', purpose: 'service round', minutes: [5, 10], rule: 'O4' },
+        { place: 'support', purpose: 'restocking', minutes: [10, 20], rule: 'O4' },
+        { place: 'lobby', purpose: 'front desk', minutes: [10, 20], rule: 'O4' }],
+    } },
+  school: { id: 'school', label: 'School floor',
+    roles: ['teacher', 'student', 'support'], primaryRole: 'teacher',
+    sources: ['experience-default: counts, ratios and task minutes'],
+    plan: { label: 'School floor (default plan)', preset: 'school',
+      startHour: 7, occupancy: 0.9, stationRoomsPerTeam: 8,
+      staffing: { roomsPerNurseDay: 1, roomsPerNurseNight: 20,
+        counts: { nurse: null, doctor: null, wheelchair: null, visitor: null,
+          student: [[0, 7, 0], [7, 8, 20], [8, 15, 36], [15, 17, 12], [17, 24, 0]],
+          support: [[0, 7, 2], [7, 16, 4], [16, 20, 3], [20, 24, 0]] } },
+      calls: { perPatientDay: 0.8, answerMinutes: [3, 8] },
+      speeds: { teacher: 3.8, student: 4.4, support: 3.8 } },
+    agenda: {
+      teacher: [
+        { place: 'room', purpose: 'class', minutes: [40, 50], rule: 'S1' },
+        { place: 'station', purpose: 'staff room', minutes: [10, 20], rule: 'S2' },
+        { place: 'room', purpose: 'class', minutes: [40, 50], rule: 'S1' },
+        { place: 'lobby', purpose: 'hall duty', minutes: [10, 15], rule: 'S2' }],
+      student: [
+        { place: 'room', purpose: 'class', minutes: [40, 50], rule: 'S3' },
+        { place: 'lobby', purpose: 'break', minutes: [10, 15], rule: 'S3' },
+        { place: 'room', purpose: 'class', minutes: [40, 50], rule: 'S3' }],
+      support: [
+        { place: 'rooms', purpose: 'cleaning round', minutes: [8, 15], rule: 'S4' },
+        { place: 'support', purpose: 'restocking', minutes: [10, 20], rule: 'S4' }],
+    } },
+  lab: { id: 'lab', label: 'Lab floor',
+    roles: ['researcher', 'technician', 'visitor'],
+    primaryRole: 'researcher',
+    sources: ['experience-default: counts, ratios and task minutes'],
+    plan: { label: 'Lab floor (default plan)', preset: 'lab',
+      startHour: 8, occupancy: 0.75, stationRoomsPerTeam: 10,
+      staffing: { roomsPerNurseDay: 2, roomsPerNurseNight: 16,
+        counts: { nurse: null, doctor: null, wheelchair: null,
+          technician: [[0, 7, 1], [7, 18, 6], [18, 22, 2], [22, 24, 1]],
+          visitor: [[0, 10, 0], [10, 12, 2], [12, 16, 3], [16, 24, 0]],
+          support: null } },
+      calls: { perPatientDay: 2.0, answerMinutes: [5, 12] },
+      speeds: { researcher: 3.9, technician: 4.0, visitor: 3.5 } },
+    agenda: {
+      researcher: [
+        { place: 'room', purpose: 'bench work', minutes: [60, 120], rule: 'L1' },
+        { place: 'support', purpose: 'instrument room', minutes: [15, 30], rule: 'L2' },
+        { place: 'station', purpose: 'write-up', minutes: [30, 60], rule: 'L1' },
+        { place: 'lobby', purpose: 'break', minutes: [5, 10], rule: 'L2' }],
+      technician: [
+        { place: 'rooms', purpose: 'equipment service', minutes: [10, 20], rule: 'L3' },
+        { place: 'support', purpose: 'stores', minutes: [10, 20], rule: 'L3' },
+        { place: 'station', purpose: 'log book', minutes: [10, 15], rule: 'L3' }],
+      visitor: [
+        { place: 'room', purpose: 'lab tour', minutes: [20, 40], rule: 'L4' },
+        { place: 'elevator', purpose: 'leave', minutes: 0, rule: 'L4', leave: true }],
+    } },
+  transit: { id: 'transit', label: 'Transit hall',
+    roles: ['staff', 'passenger', 'support'], primaryRole: 'staff',
+    sources: ['experience-default: counts, ratios and task minutes'],
+    plan: { label: 'Transit hall (default plan)', preset: 'transit',
+      startHour: 6, occupancy: 0.6, stationRoomsPerTeam: 6,
+      staffing: { roomsPerNurseDay: 4, roomsPerNurseNight: 8,
+        counts: { nurse: null, doctor: null, wheelchair: null, visitor: null,
+          passenger: [[0, 5, 4], [5, 7, 25], [7, 9, 60], [9, 16, 30],
+            [16, 19, 55], [19, 23, 20], [23, 24, 6]],
+          support: [[0, 5, 2], [5, 23, 5], [23, 24, 2]] } },
+      calls: { perPatientDay: 3.0, answerMinutes: [2, 6] },
+      speeds: { staff: 4.2, passenger: 4.6, support: 3.8 } },
+    agenda: {
+      staff: [
+        { place: 'lobby', purpose: 'patrol', minutes: [15, 25], rule: 'T1' },
+        { place: 'station', purpose: 'control point', minutes: [10, 20], rule: 'T1' },
+        { place: 'rooms', purpose: 'platform check', minutes: [10, 20], rule: 'T2' }],
+      passenger: [
+        { place: 'lobby', purpose: 'wait', minutes: [3, 10], rule: 'T3' },
+        { place: 'room', purpose: 'platform', minutes: [5, 15], rule: 'T3' },
+        { place: 'elevator', purpose: 'depart', minutes: 0, rule: 'T3', leave: true }],
+      support: [
+        { place: 'lobby', purpose: 'cleaning', minutes: [15, 25], rule: 'T4' },
+        { place: 'rooms', purpose: 'zone check', minutes: [8, 15], rule: 'T4' },
+        { place: 'support', purpose: 'restocking', minutes: [10, 20], rule: 'T4' }],
+    } },
 };
 
 const ftIsObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -3842,7 +3949,15 @@ export function footTrafficConfig(data, overrides) {
   const fromFile = ftIsObject(data) && ftIsObject(data.simulation)
     && ftIsObject(data.simulation.footTraffic) ? data.simulation.footTraffic : null;
   const has = !!(fromFile || ftIsObject(overrides));
-  let cfg = mergeSimConfig(DEFAULT_SIM, fromFile || {});
+  // A non-hospital preset brings its own default plan in the same
+  // shape. It merges under the file plan, so one edited number in the
+  // file or the plan panel wins over the preset default.
+  const presetId = simText((ftIsObject(overrides) && overrides.preset)
+    || (fromFile && fromFile.preset)) || 'hospital';
+  const presetPlan = (FOOT_TRAFFIC_PRESETS[presetId]
+    && FOOT_TRAFFIC_PRESETS[presetId].plan) || {};
+  let cfg = mergeSimConfig(DEFAULT_SIM, presetPlan);
+  cfg = mergeSimConfig(cfg, fromFile || {});
   cfg = mergeSimConfig(cfg, ftIsObject(overrides) ? overrides : {});
   const num = (v, d, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
   cfg.enabled = has && cfg.enabled !== false;
@@ -3854,6 +3969,26 @@ export function footTrafficConfig(data, overrides) {
   cfg.preset = simText(cfg.preset) || 'hospital';
   if (!Array.isArray(cfg.stations)) cfg.stations = null;
   return cfg;
+}
+
+// Station points read back from the model (issue #324): paths with
+// kind "station", one point each. The path name is the station label.
+// The optional "team" key names the care team. A designer moves the
+// point in Rhino or Revit, and the next publish uses the new place,
+// so the round trip closes. Config station points still win; model
+// points win over the k-means teams.
+export function stationsFromPaths(data) {
+  const out = [];
+  for (const path of normalizePaths(data).paths) {
+    if (path.kind !== 'station' || !path.points.length) continue;
+    const point = path.points[0];
+    out.push({ point: [point[0], point[1]],
+      label: simText(path.name) || 'Station ' + (out.length + 1),
+      team: simText(path.team) || simText(path.name)
+        || 'Team ' + (out.length + 1),
+      source: 'model' });
+  }
+  return out;
 }
 
 // Fat-line edges are not floor. LineSegments2 and Line2 objects report
@@ -4243,6 +4378,25 @@ export function peopleByHour(config, roomCount) {
   const cfg = footTrafficConfig(null, config);
   const rooms = Math.max(0, roomCount || 0);
   const occupied = Math.round(rooms * cfg.occupancy);
+  const preset = FOOT_TRAFFIC_PRESETS[cfg.preset];
+  if (preset && preset.id !== 'hospital') {
+    const out = [];
+    for (let hour = 0; hour < 24; hour++) {
+      const day = hour >= 7 && hour < 19;
+      const row = { hour, total: 0 };
+      for (const role of preset.roles) {
+        const count = countAtHour(cfg.staffing.counts[role], hour)
+          ?? (role === preset.primaryRole && rooms
+            ? Math.max(1, Math.ceil(rooms / (day
+              ? cfg.staffing.roomsPerNurseDay
+              : cfg.staffing.roomsPerNurseNight))) : 0);
+        row[role] = count;
+        row.total += count;
+      }
+      out.push(row);
+    }
+    return out;
+  }
   const out = [];
   for (let hour = 0; hour < 24; hour++) {
     const day = hour >= 7 && hour < 19;
@@ -4272,6 +4426,31 @@ const ftHourText = h => {
 export function rulebookText(config, roomCount) {
   const cfg = footTrafficConfig(null, config);
   const rooms = roomCount || 0;
+  const preset = FOOT_TRAFFIC_PRESETS[cfg.preset];
+  if (preset && preset.id !== 'hospital' && preset.agenda) {
+    const lines = ['Plan: ' + cfg.label + ' (' + cfg.preset + ' preset).'];
+    for (const role of preset.roles) {
+      for (const step of preset.agenda[role] || []) {
+        const minutes = Array.isArray(step.minutes)
+          ? step.minutes[0] + '-' + step.minutes[1] : step.minutes;
+        lines.push(step.rule + ' ' + role + ': ' + step.purpose + ' at '
+          + step.place + ', ' + minutes + ' min.');
+      }
+    }
+    lines.push('S1 Staffing: 1 ' + preset.primaryRole + ' per '
+      + cfg.staffing.roomsPerNurseDay + ' rooms by day, 1 per '
+      + cfg.staffing.roomsPerNurseNight + ' at night; occupancy '
+      + Math.round(cfg.occupancy * 100) + '%.');
+    lines.push('C1 Calls: ' + cfg.calls.perPatientDay
+      + ' per room-day, answered by the nearest staffed station, '
+      + cfg.calls.answerMinutes[0] + '-' + cfg.calls.answerMinutes[1]
+      + ' min in the room.');
+    for (const source of preset.sources || []) {
+      lines.push('Source: ' + source + '.');
+    }
+    if (rooms) lines.push('Floor: ' + rooms + ' rooms in this plan.');
+    return lines;
+  }
   const lines = [
     'Plan: ' + cfg.label + ' (' + cfg.preset + ' preset).',
     'N1 Handover and bedside report at shift start, '
@@ -4422,17 +4601,27 @@ export function buildFootTrafficModel(data, overrides) {
   const lobbyDist = new Map(rooms.map(r => [r.id, gridDistance(grid, lobbyCenter, r.cell)]));
   const numbered = rooms.slice().sort((a, b) => lobbyDist.get(a.id) - lobbyDist.get(b.id));
   numbered.forEach((room, i) => { room.number = 101 + i; });
-  // Care teams and stations. Config points win; else k-means teams.
+  // Care teams and stations. Config points win, then station points
+  // read back from the model, else k-means teams.
   let teams = [];
   let stations = [];
-  if (Array.isArray(cfg.stations) && cfg.stations.length) {
-    stations = cfg.stations.map((point, i) => {
-      const cell = nearestWalkableCell(grid, point);
-      return { id: 'station-' + (i + 1), index: i, point: cell ? cell.center : point,
-        label: 'Station ' + (i + 1), surfaceId: null, rooms: [] };
+  const modelStations = stationsFromPaths(data);
+  const stationPoints = Array.isArray(cfg.stations) && cfg.stations.length
+    ? cfg.stations.map((point, i) => ({ point,
+        label: 'Station ' + (i + 1), team: 'Team ' + (i + 1),
+        source: 'config' }))
+    : modelStations;
+  if (stationPoints.length) {
+    stations = stationPoints.map((entry, i) => {
+      const cell = nearestWalkableCell(grid, entry.point);
+      return { id: 'station-' + (i + 1), index: i,
+        point: cell ? cell.center : entry.point,
+        label: entry.label, team: entry.team, source: entry.source,
+        surfaceId: null, rooms: [] };
     });
     teams = stations.map((station, i) => ({ id: 'team-' + (i + 1), index: i,
-      center: station.point, seed: station.point, rooms: [] }));
+      label: station.team, center: station.point, seed: station.point,
+      rooms: [] }));
     for (const room of rooms) {
       let bi = 0, bd = Infinity;
       stations.forEach((s, i) => {
@@ -4489,8 +4678,11 @@ export function createFootTrafficSim(opts) {
   const preset = customPreset || FOOT_TRAFFIC_PRESETS[cfg.preset]
     || FOOT_TRAFFIC_PRESETS.hospital;
   const hospital = preset.id === 'hospital' && !customPreset;
+  const generic = !hospital && !customPreset && !!preset.agenda
+    && typeof preset.agenda === 'object';
+  const primaryRole = preset.primaryRole || 'nurse';
   const enabled = cfg.enabled && model.available && !!model.grid
-    && (hospital || typeof preset.agenda === 'function');
+    && (hospital || generic || typeof preset.agenda === 'function');
   const grid = model.grid;
   const rooms = model.rooms || [];
   const destById = new Map((model.destinations || []).map(d => [String(d.id), d]));
@@ -4587,7 +4779,7 @@ export function createFootTrafficSim(opts) {
   const onFloor = () => sim.agents.filter(a => a.state !== 'gone' && a.state !== 'pending');
 
   function assignNurseRooms() {
-    const nurses = agentsOf('nurse');
+    const nurses = agentsOf(generic ? primaryRole : 'nurse');
     nurses.forEach((nurse, i) => {
       const teamRooms = rooms.filter(r => r.teamIndex === nurse.teamIndex);
       const teamNurses = nurses.filter(n => n.teamIndex === nurse.teamIndex);
@@ -4604,6 +4796,17 @@ export function createFootTrafficSim(opts) {
     const hour = hourOf(abs);
     const day = isDay(abs);
     const counts = cfg.staffing.counts;
+    if (generic) {
+      const want = {};
+      for (const role of preset.roles) {
+        want[role] = countAtHour(counts[role], hour)
+          ?? (role === primaryRole && rooms.length
+            ? Math.max(1, Math.ceil(rooms.length / (day
+              ? cfg.staffing.roomsPerNurseDay
+              : cfg.staffing.roomsPerNurseNight))) : 0);
+      }
+      return want;
+    }
     const occupied = rooms.filter(r => roomState.get(r.id)?.occupied).length;
     return {
       nurse: countAtHour(counts.nurse, hour) ?? (rooms.length
@@ -4619,7 +4822,7 @@ export function createFootTrafficSim(opts) {
   function spawnAgent(role, spread) {
     const counts = agentsOf(role).length;
     const agent = newAgent(role);
-    if (role === 'nurse') {
+    if (role === 'nurse' || (generic && role === primaryRole)) {
       agent.teamIndex = stations.length ? counts % stations.length : 0;
       agent.stationIndex = agent.teamIndex;
       assignNurseRooms();
@@ -4629,7 +4832,8 @@ export function createFootTrafficSim(opts) {
       agent.homeRoomId = occupied.length ? rng.pick(occupied).id : null;
     }
     if (spread) placeSpread(agent);
-    else if (role === 'nurse' || role === 'wheelchair') {
+    else if (role === 'nurse' || role === 'wheelchair'
+      || (generic && role === primaryRole)) {
       const station = stationOf(agent);
       agent.pos = (station ? station.point : lobbyPoint()).slice();
       agent.state = 'dwelling';
@@ -4683,9 +4887,11 @@ export function createFootTrafficSim(opts) {
     agent.heading = rng.range(0, Math.PI * 2);
   }
   function reconcile(spread) {
-    if (!hospital && typeof preset.agenda !== 'function') return;
+    if (!hospital && !generic && typeof preset.agenda !== 'function') return;
     const want = desiredCounts(sim.clockAbs);
-    for (const role of ['nurse', 'doctor', 'visitor', 'support', 'wheelchair']) {
+    const roles = generic ? preset.roles
+      : ['nurse', 'doctor', 'visitor', 'support', 'wheelchair'];
+    for (const role of roles) {
       let have = agentsOf(role).length;
       while (have < want[role]) { spawnAgent(role, spread); have++; }
       if (have > want[role]) {
@@ -4820,7 +5026,49 @@ export function createFootTrafficSim(opts) {
     }
     return [];
   }
+  function genericAgenda(agent) {
+    const steps = (preset.agenda && preset.agenda[agent.role]) || [];
+    const occupied = rooms.filter(r => roomState.get(r.id)?.occupied);
+    const pool = occupied.length ? occupied : rooms;
+    const out = [];
+    for (const step of steps) {
+      if (step.place === 'rooms') {
+        const list = agent.assignedRoomIds.length
+          ? agent.assignedRoomIds.map(id => destById.get(String(id)))
+            .filter(Boolean)
+          : pool.slice(0, 4);
+        for (const room of list.slice(0, 6)) {
+          out.push(task('room', room.id, step.purpose, step.minutes,
+            step.rule));
+        }
+      } else if (step.place === 'room') {
+        const assigned = agent.assignedRoomIds
+          .map(id => destById.get(String(id))).filter(Boolean);
+        const room = assigned.length ? rng.pick(assigned)
+          : (pool.length ? rng.pick(pool) : null);
+        if (room) out.push(task('room', room.id, step.purpose,
+          step.minutes, step.rule));
+      } else if (step.place === 'support') {
+        const dest = (model.destinations || [])
+          .find(d => d.kind === 'support' || d.kind === 'imaging');
+        if (dest) out.push(task(dest.kind, dest.id, step.purpose,
+          step.minutes, step.rule));
+        else out.push(task('station', agent.stationIndex, step.purpose,
+          step.minutes, step.rule));
+      } else if (step.place === 'elevator') {
+        out.push(task('elevator', null, step.purpose, step.minutes,
+          step.rule, step.leave ? { leaveFloor: true } : {}));
+      } else if (step.place === 'lobby') {
+        out.push(task('lobby', null, step.purpose, step.minutes, step.rule));
+      } else {
+        out.push(task('station', agent.stationIndex, step.purpose,
+          step.minutes, step.rule));
+      }
+    }
+    return out;
+  }
   function agendaFor(agent) {
+    if (generic) return genericAgenda(agent);
     if (customPreset && typeof preset.agenda === 'function') {
       return preset.agenda(agent, { config: cfg, model, hour: hourOf(sim.clockAbs),
         task }) || [];
@@ -4832,7 +5080,7 @@ export function createFootTrafficSim(opts) {
   function dispatch(call) {
     const room = destById.get(String(call.roomId));
     if (!room) return false;
-    const nurses = agentsOf('nurse').map(n => ({
+    const nurses = agentsOf(generic ? primaryRole : 'nurse').map(n => ({
       id: n.id, stationIndex: n.stationIndex,
       atStation: n.state === 'dwelling' && n.place && n.place.kind === 'station'
         && !n.current?.callId,
@@ -4855,7 +5103,8 @@ export function createFootTrafficSim(opts) {
     const t = task('room', call.roomId, call.kind === 'alarm' ? 'monitor alarm' : 'nurse call',
       call.kind === 'alarm' ? cfg.alarms.answerMinutes : cfg.calls.answerMinutes,
       call.kind === 'alarm' ? 'N3' : 'N2', { callId: call.id, priority: 10 });
-    const interruptible = !nurse.current
+    if (generic) t.purpose = 'call';
+    const interruptible = !nurse.current || generic
       || ['charting', 'rounding', 'med pass', 'restocking', 'handover']
         .includes(nurse.current.purpose);
     if (!pick.queued && interruptible && nurse.state !== 'pending') {
@@ -4916,6 +5165,25 @@ export function createFootTrafficSim(opts) {
   }
   function minuteEvents() {
     const abs = sim.clockAbs, hour = hourOf(abs), day = dayOf(abs);
+    if (generic) {
+      // Generic presets keep calls and staffing. Discharge, meds,
+      // alarms and cleans are hospital rulebook work.
+      for (const room of rooms) {
+        const state = roomState.get(room.id);
+        if (!state || !state.occupied) continue;
+        if (!state.nextCallAbs) {
+          state.nextCallAbs = abs
+            + exponentialHours(cfg.calls.perPatientDay / 24) * 3600;
+        }
+        if (abs >= state.nextCallAbs) {
+          state.nextCallAbs = abs
+            + exponentialHours(cfg.calls.perPatientDay / 24) * 3600;
+          makeCall('call', room.id);
+        }
+      }
+      reconcile(false);
+      return;
+    }
     if (dischargeDay !== day) scheduleDischarges(day);
     while (dischargeTimes.length && dischargeTimes[0] <= abs) {
       dischargeTimes.shift();
@@ -5055,7 +5323,7 @@ export function createFootTrafficSim(opts) {
     }
     if (!agent.queue.length) {
       // Waiting calls go to the first nurse who comes free.
-      if (agent.role === 'nurse') {
+      if (agent.role === 'nurse' || (generic && agent.role === primaryRole)) {
         const waiting = sim.calls.find(c => c.state === 'waiting' && !c.assignedNurseId);
         if (waiting && dispatch(waiting)) return;
       }
@@ -5111,9 +5379,11 @@ export function createFootTrafficSim(opts) {
       const call = sim.calls.find(c => c.id === t.callId);
       if (call) answerCall(call, agent);
     }
-    if (agent.role === 'nurse' && t.placeKind === 'room'
-      && ['nurse call', 'monitor alarm', 'med pass', 'rounding', 'bedside report']
-        .includes(t.purpose)) {
+    if (((agent.role === 'nurse'
+        && ['nurse call', 'monitor alarm', 'med pass', 'rounding', 'bedside report']
+          .includes(t.purpose))
+      || (generic && agent.role === primaryRole && t.callId))
+      && t.placeKind === 'room') {
       agent.visits++;
       totals.nurseVisits++;
       recordSimEvent(stats, { kind: 'room-visit', group: 'nurse' });
@@ -5351,7 +5621,7 @@ export function createFootTrafficSim(opts) {
         heat[ftCellIndex(grid, c, r)] += dtSched;
       }
     }
-    totals.nurseSeconds += agentsOf('nurse')
+    totals.nurseSeconds += agentsOf(generic ? primaryRole : 'nurse')
       .filter(a => a.state !== 'pending').length * dtSched;
     for (const room of rooms) {
       const state = roomState.get(room.id);
@@ -5379,6 +5649,7 @@ export function createFootTrafficSim(opts) {
         monitored: i < monitoredCount, prone: i < proneCount,
         patientId: null, needsClean: false, nextCallAbs: 0, admitAtAbs: 0 });
     });
+    if (generic) return;
     for (const room of rooms) {
       const state = roomState.get(room.id);
       if (!state.occupied) continue;
@@ -5493,15 +5764,19 @@ export function createFootTrafficSim(opts) {
   sim.card = () => {
     const elapsedSec = Math.max(1, sim.clockAbs - runStartAbs);
     const elapsedHours = elapsedSec / 3600;
-    const nurses = agentsOf('nurse').filter(a => a.state !== 'pending').length;
+    const nurses = agentsOf(generic ? primaryRole : 'nurse')
+      .filter(a => a.state !== 'pending').length;
     const avgNurses = Math.max(1, totals.nurseSeconds / elapsedSec || nurses || 1);
-    const nurseFt = totals.distanceByRole.nurse || 0;
+    const nurseFt = totals.distanceByRole[generic ? primaryRole : 'nurse'] || 0;
     const heatNow = heatSummary();
     const floor = onFloor();
     const nonPatient = floor.filter(a => a.role !== 'patient');
     const inside = nonPatient.filter(a => a.hidden).length;
     return {
-      label: cfg.label, preset: preset.id,
+      label: cfg.label, preset: preset.id, primaryRole,
+      staffMiles12h: (nurseFt / 5280) / avgNurses / elapsedHours * 12,
+      staff: nurses, byRole: Object.fromEntries(preset.roles.map(role =>
+        [role, agentsOf(role).filter(a => a.state !== 'pending').length])),
       clock: ftHourText(hourOf(sim.clockAbs)), hour: hourOf(sim.clockAbs),
       dayNight: isDay(sim.clockAbs) ? 'day' : 'night',
       elapsedHours,
@@ -5569,9 +5844,10 @@ export function createFootTrafficSim(opts) {
       time: sim.time, people: card.peopleOnFloor, visible: card.peopleVisible,
       byRole, calls: sim.callsList(), card,
       stations: stations.map(s => ({ id: s.id, label: s.label, point: s.point,
+        team: s.team || null, source: s.source || 'k-means',
         surfaceId: s.surfaceId, rooms: s.rooms.map(r => r.number) })),
-      teams: (model.teams || []).map(t => ({ id: t.id, center: t.center,
-        rooms: t.rooms.map(r => r.number) })),
+      teams: (model.teams || []).map(t => ({ id: t.id, label: t.label || null,
+        center: t.center, rooms: t.rooms.map(r => r.number) })),
       noDoor: model.noDoor || [], filteredLines: model.filteredLines || 0,
       stats: sim.statsSnapshot() };
   };
@@ -5632,6 +5908,13 @@ export const ROLE_PALETTES = {
   support: { primary: '#2e7d4f', torso: '#2e7d4f', arm: '#2e7d4f', leg: '#26543a', hips: '#26543a', shoe: '#3a3a38' },
   wheelchair: { primary: '#c9a227', torso: '#8a6d1f', arm: '#8a6d1f', leg: '#4a4a48', hips: '#4a4a48',
     shoe: '#3a3a38', seat: '#6b6b68', back: '#6b6b68', frame: '#c9a227', wheel: '#c9a227', caster: '#9a9a96' },
+  worker: { primary: '#2471a3', torso: '#2471a3', arm: '#2471a3', leg: '#2e3440', hips: '#2e3440', shoe: '#3a3a38' },
+  teacher: { primary: '#148f77', torso: '#148f77', arm: '#148f77', leg: '#2e3440', hips: '#2e3440', shoe: '#3a3a38' },
+  student: { primary: '#b7950b', torso: '#b7950b', arm: '#b7950b', leg: '#4a5a6a', hips: '#4a5a6a', shoe: '#f4f4f1' },
+  researcher: { primary: '#f2f2ee', torso: '#f2f2ee', arm: '#f2f2ee', leg: '#148f77', hips: '#148f77', shoe: '#3a3a38' },
+  technician: { primary: '#ca6f1e', torso: '#ca6f1e', arm: '#ca6f1e', leg: '#4a4a48', hips: '#4a4a48', shoe: '#3a3a38' },
+  staff: { primary: '#922b21', torso: '#922b21', arm: '#922b21', leg: '#2e3440', hips: '#2e3440', shoe: '#3a3a38' },
+  passenger: { primary: '#5d6d7e', torso: '#5d6d7e', arm: '#5d6d7e', leg: '#3a3a38', hips: '#3a3a38', shoe: '#f4f4f1' },
   person: { primary: '#6b6b68', torso: '#6b6b68', arm: '#6b6b68', leg: '#3a3a38', hips: '#3a3a38', shoe: '#2e2e2c' },
 };
 // Visitor outfits vary by seed inside the orange family, clear of the
@@ -6995,4 +7278,204 @@ export function downloadName(title, ext) {
   const base = String(title || 'model').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
   return base + '.' + String(ext || 'bin').replace(/[^a-z0-9]/gi, '');
+}
+
+// ---- Plan config panel, named plans and comparison (issue #324) ----
+// The client team edits the operating plan in a side panel: staffing,
+// stations and call rates. Edits apply to a copy of the plan, clamp to
+// sane bounds, and rebuild the simulation, so the efficiency card and
+// the heat map update at once. A plan saves under a name in browser
+// storage. Two saved plans run headless for the same simulated time
+// and compare side by side, card and heat. The pure logic is here;
+// the page draws the panel. See references/plan-config.md.
+export const PLAN_FIELDS = [
+  { key: 'label', label: 'plan name', kind: 'text' },
+  { key: 'preset', label: 'preset', kind: 'preset' },
+  { key: 'staffing.roomsPerNurseDay', label: 'rooms per staff, day',
+    kind: 'number', min: 0.5, max: 60, step: 0.5 },
+  { key: 'staffing.roomsPerNurseNight', label: 'rooms per staff, night',
+    kind: 'number', min: 0.5, max: 120, step: 0.5 },
+  { key: 'staffing.patientsPerDoctor', label: 'patients per doctor',
+    kind: 'number', min: 1, max: 100, step: 1, hospitalOnly: true },
+  { key: 'occupancy', label: 'occupancy (0-1)', kind: 'number',
+    min: 0, max: 1, step: 0.01 },
+  { key: 'calls.perPatientDay', label: 'calls per room-day',
+    kind: 'number', min: 0, max: 50, step: 0.1 },
+  { key: 'stationRoomsPerTeam', label: 'rooms per team (auto stations)',
+    kind: 'number', min: 1, max: 200, step: 1 },
+  { key: 'startHour', label: 'start hour', kind: 'number',
+    min: 0, max: 23.75, step: 0.25 },
+  { key: 'stations', label: 'stations, one "x, y" per line (empty: model or auto)',
+    kind: 'stations' },
+];
+
+const planGet = (obj, key) => key.split('.')
+  .reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj);
+function planSet(obj, key, value) {
+  const parts = key.split('.');
+  let at = obj;
+  for (const part of parts.slice(0, -1)) {
+    if (!at[part] || typeof at[part] !== 'object') at[part] = {};
+    at = at[part];
+  }
+  at[parts[parts.length - 1]] = value;
+}
+
+// Station points as panel text: one "x, y" per line. Bad lines drop
+// and count; they never throw and never silently move a station.
+export function parseStationsText(text) {
+  const points = [];
+  let dropped = 0;
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(/[,\s]+/).filter(Boolean).map(Number);
+    if (parts.length >= 2 && parts.slice(0, 2).every(Number.isFinite)) {
+      points.push([parts[0], parts[1]]);
+    } else dropped++;
+  }
+  return { points, dropped };
+}
+export function formatStationsText(stations) {
+  if (!Array.isArray(stations)) return '';
+  return stations.filter(p => Array.isArray(p) && p.length >= 2)
+    .map(p => p[0] + ', ' + p[1]).join('\n');
+}
+
+// One panel edit in, a new validated plan out. The input plan is not
+// changed. An unknown field or a bad number keeps the old value and
+// says so in "error"; the panel shows it, never hides it.
+export function applyPlanEdit(config, key, value) {
+  const field = PLAN_FIELDS.find(f => f.key === key);
+  const cfg = footTrafficConfig(null, config);
+  if (!field) return { config: cfg, error: 'unknown plan field: ' + key };
+  if (field.kind === 'text') {
+    const text = simText(value);
+    if (!text) return { config: cfg, error: 'plan name must not be empty' };
+    cfg.label = text;
+  } else if (field.kind === 'preset') {
+    if (!FOOT_TRAFFIC_PRESETS[value]) {
+      return { config: cfg, error: 'unknown preset: ' + value };
+    }
+    // A preset switch starts from that preset default plan. The name
+    // the user typed stays.
+    const next = footTrafficConfig(null, { preset: value, label: cfg.label });
+    return { config: next, error: null };
+  } else if (field.kind === 'stations') {
+    const parsed = parseStationsText(value);
+    cfg.stations = parsed.points.length ? parsed.points : null;
+    return { config: footTrafficConfig(null, cfg),
+      error: parsed.dropped
+        ? parsed.dropped + ' station line(s) dropped as unreadable' : null,
+      dropped: parsed.dropped };
+  } else {
+    const num = Number(value);
+    if (!Number.isFinite(num)) {
+      return { config: cfg, error: field.label + ' must be a number' };
+    }
+    planSet(cfg, key, Math.min(field.max, Math.max(field.min, num)));
+  }
+  return { config: footTrafficConfig(null, cfg), error: null };
+}
+export function planFieldValue(config, key) {
+  const cfg = footTrafficConfig(null, config);
+  if (key === 'stations') return formatStationsText(cfg.stations);
+  const value = planGet(cfg, key);
+  return value === undefined ? '' : value;
+}
+
+// Named plans in injected storage (localStorage in the page, a plain
+// object in tests). One key holds all plans as JSON. A corrupt store
+// reads as empty and says so; it never throws into the page.
+export const PLAN_STORE_KEY = 'am-model-viewer.plans/1';
+export function createPlanStore(storage) {
+  const read = () => {
+    try {
+      const raw = storage && storage.getItem
+        ? storage.getItem(PLAN_STORE_KEY) : null;
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed : {};
+    } catch { return {}; }
+  };
+  const write = plans => {
+    if (storage && storage.setItem) {
+      storage.setItem(PLAN_STORE_KEY, JSON.stringify(plans));
+    }
+  };
+  return {
+    list() { return Object.keys(read()).sort(); },
+    get(name) {
+      const plans = read();
+      return plans[name] ? footTrafficConfig(null, plans[name]) : null;
+    },
+    save(name, config) {
+      const clean = simText(name);
+      if (!clean) return { error: 'a saved plan needs a name' };
+      const plans = read();
+      plans[clean] = footTrafficConfig(null, config);
+      write(plans);
+      return { error: null, name: clean, plans: Object.keys(plans).sort() };
+    },
+    remove(name) {
+      const plans = read();
+      delete plans[name];
+      write(plans);
+      return Object.keys(plans).sort();
+    },
+  };
+}
+
+// Two cards side by side: [label, a, b, delta] rows as text. Missing
+// numbers read as --, never as zero.
+export function comparePlanCards(cardA, cardB) {
+  const rows = [];
+  const num = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '--');
+  const add = (label, a, b, digits) => {
+    const delta = Number.isFinite(a) && Number.isFinite(b)
+      ? num(b - a, digits) : '--';
+    rows.push([label, num(a, digits), num(b, digits), delta]);
+  };
+  const a = cardA || {}, b = cardB || {};
+  add('people on floor', a.peopleOnFloor, b.peopleOnFloor, 0);
+  add('staff miles / 12 h', a.staffMiles12h ?? a.nurseMiles12h,
+    b.staffMiles12h ?? b.nurseMiles12h, 2);
+  add('room visits / shift', a.visitsPerShift, b.visitsPerShift, 0);
+  add('rooms per staff', a.roomsPerRN, b.roomsPerRN, 1);
+  add('call wait avg, min', a.callWaitAvgMin, b.callWaitAvgMin, 1);
+  add('call wait p90, min', a.callWaitP90Min, b.callWaitP90Min, 1);
+  add('calls waiting', a.callsWaiting, b.callsWaiting, 0);
+  add('heat lobby, s per cell', a.heat && a.heat.lobbyAvg,
+    b.heat && b.heat.lobbyAvg, 0);
+  add('heat corridor, s per cell', a.heat && a.heat.corridorAvg,
+    b.heat && b.heat.corridorAvg, 0);
+  return rows;
+}
+
+// Run two plans headless for the same simulated time and compare.
+// opts: { seconds (real step seconds, default 120), seed, hour }.
+// Each side returns its card and heat data, so the page can show the
+// two cards and swap the heat map between the plans.
+export function runPlanComparison(data, configA, configB, opts) {
+  const o = ftIsObject(opts) ? opts : {};
+  const seconds = Number.isFinite(o.seconds)
+    ? Math.min(3600, Math.max(1, o.seconds)) : 120;
+  const run = config => {
+    const sim = createFootTrafficSim({ data, config,
+      seed: o.seed === undefined ? 7 : o.seed });
+    if (!sim.enabled) return { enabled: false, card: null, heat: null,
+      label: footTrafficConfig(data, config).label };
+    if (Number.isFinite(o.hour)) sim.jumpTo(o.hour);
+    let left = seconds;
+    while (left > 0) {
+      const dt = Math.min(5, left);
+      sim.step(dt);
+      left -= dt;
+    }
+    return { enabled: true, label: sim.config.label,
+      preset: sim.config.preset, card: sim.card(), heat: sim.heatData(),
+      stations: sim.get().stations };
+  };
+  const a = run(configA), b = run(configB);
+  return { a, b, rows: comparePlanCards(a.card, b.card), seconds };
 }
