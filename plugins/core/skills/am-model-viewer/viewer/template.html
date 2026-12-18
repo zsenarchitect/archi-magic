@@ -238,6 +238,18 @@
   #footrules { margin-top: var(--space-2); font-size: var(--fs-micro); color: var(--ink-2); }
   #footrules li { margin: 2px 0; }
   .tag.stationtag { display: none; }
+  /* Guided tour (issue 324): caption and fade over the viewport; the
+     side panels step aside while the tour plays. */
+  #app.touring { grid-template-columns: minmax(0, 1fr); }
+  #app.touring aside { display: none; }
+  #tourfade { position: absolute; inset: 0; z-index: 6; background: var(--ink);
+    opacity: 0; pointer-events: none; }
+  #tourcaption { position: absolute; left: 50%; bottom: var(--space-4); z-index: 7;
+    transform: translateX(-50%); display: none; max-width: 80%; padding: 6px 14px;
+    background: var(--bg); color: var(--ink); border: var(--hair) solid var(--line-strong);
+    font-size: var(--fs-micro); letter-spacing: var(--track-micro);
+    text-transform: uppercase; text-align: center; pointer-events: none; }
+  #tourcaption.on { display: block; }
   #viewname { position: absolute; left: var(--space-4); top: var(--space-3); z-index: 2; pointer-events: none; }
   /* Walk readout (bottom left) */
   #walkinfo { position: absolute; left: 14px; bottom: 14px; z-index: 4; display: none; padding: 4px 8px; background: var(--bg);
@@ -442,6 +454,12 @@
         <button id="pausebtn" aria-pressed="false" title="Pause or play the site traffic">pause</button>
         <button id="carsbtn" aria-pressed="true" title="Cars on or off">cars</button>
       </div>
+      <div class="seg" role="group" aria-label="Tour and stills" id="tourtools">
+        <button id="tourbtn" aria-pressed="false" title="Guided tour: seven shots, about 75 s (esc stops)">tour</button>
+        <button id="recordbtn" aria-pressed="false" title="Record the tour as video (MP4 where supported, else WebM)">record</button>
+        <button id="stillsbtn" title="Download plan, axon and eye-level stills as PNG">stills</button>
+        <button id="slidesbtn" title="Download the stills as one PDF for a deck">slides</button>
+      </div>
       <button class="btn" id="fit" title="Zoom extents">zoom extents</button>
       <button class="link" id="theme" title="Switch day / night until the next 07:00 or 19:00">paper / night</button>
     </div>
@@ -461,6 +479,8 @@
     <div id="zzz" aria-hidden="true"><span>z</span><span>z</span><span>Z</span></div>
     <div id="hearts" aria-hidden="true"></div>
     <div id="xhair" aria-hidden="true"></div>
+    <div id="tourfade" aria-hidden="true"></div>
+    <div id="tourcaption" role="status"></div>
     <div id="walkinfo" aria-live="polite"><div id="walkhint">click an element to select it, click empty space to look around, esc to exit</div><div id="walkread"></div></div>
     <div id="cubewrap">
       <button id="cubehome" type="button" title="Home: the default perspective" aria-label="Home: the default perspective"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.2 L8 3.2 L13.5 8.2 M4.6 6.6 V12.8 H11.4 V6.6"/></svg></button>
@@ -600,6 +620,7 @@ let wtMaterials = null;
 let footSim = null, footFrozen = false, footPeopleOn = true, footHeatOn = true;
 let footHeatFocus = false, footStationTags = [], footHeatUniforms = null;
 let footHeatTexture = null, footLastSync = 0;
+let tourEyeLevel = false; // guided tour eye-level shot (issue #324)
 const SELECTED = toColor(pal.selected, '#f4f4f1');
 const OUTLINE = toColor(pal.outline, '#0a0a0a');
 const EDGE = toColor(pal.edge, '#0a0a0a');
@@ -960,7 +981,11 @@ function helpRows() {
     ? [[['People'], 'people on or off'], [['Heat'], 'heat map on or off'],
        [['Heat bar'], 'heat focus: dim the floor, hide people'],
        [['Timeline'], 'drag to jump to an hour; people respawn spread out']]
-    : []).concat((DATA.paths || []).some(path => carPathKind(path))
+    : []).concat([[['Tour'], 'guided tour, about 75 s (esc stops)'],
+      [['Record'], 'record the tour as MP4 or WebM video'],
+      [['Stills'], 'plan, axon and eye-level PNG stills'],
+      [['Slides'], 'the stills as one PDF for a deck']])
+    .concat((DATA.paths || []).some(path => carPathKind(path))
     ? [[['Click car'], 'follow the car'], [['Double-click car'], "driver's seat"],
        [['Pause'], 'pause or play the traffic'], [['Cars'], 'cars on or off']]
     : []);
@@ -1794,6 +1819,7 @@ window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 'g' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (walk) exitWalkMode(); else enterWalkMode(); return; }
   if (k === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (wtFollow) wtStopFollow(true); else wtFollowFirst(); return; }
+  if (k === 'escape' && tourActive()) { e.preventDefault(); tourStop(true); return; }
   if (k === 'escape' && wtFollow) { e.preventDefault(); wtStopFollow(true); return; }
   if (k === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey && !gdrag) { e.preventDefault(); setPetMode(!petMode); return; }
   if (k === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && pet) { e.preventDefault(); petMuted = !petMuted; toast(petMuted ? 'cat sound off' : 'cat sound on'); return; }
@@ -2456,7 +2482,7 @@ function wtBeforeRender() {
     const s = 1 + 0.25 * Math.sin(performance.now() / 250);
     mesh.scale.set(s, s, 1);
   }
-  const eyeLevel = !!wtFollow || !!walk;
+  const eyeLevel = !!wtFollow || !!walk || tourEyeLevel;
   const visible = eyeLevel ? new Set(visiblePeople(wtPeople, activeCam.position.toArray()).map(p => String(p.id))) : null;
   figSyncPeople(visible);
 }
@@ -2770,6 +2796,307 @@ function footInit() {
 }
 footInit();
 
+// ---------- Guided tour, video record and stills (issue #324) ----------
+// The tour plays the shots buildTour makes: config shots from
+// simulation.tour, else seven generic shots from the bounds and the
+// foot-traffic anchors. Esc restores the view, clock and heat state
+// from before the tour. Record plays the tour while a MediaRecorder
+// captures a 2D canvas that combines the WebGL frame, the fade and
+// the caption: H.264 MP4 where the browser supports it, else WebM,
+// no new libraries. Stills render plan, axon and eye-level views at
+// fixed size with the stats card and legend under each one; slides
+// pack the same pages into one PDF (buildPdf in the core).
+let tourPlayer = null, tourRaf = 0, tourLast = 0, tourSaved = null;
+let tourShotSeen = -1, tourRecording = null;
+const tourBtn = document.getElementById('tourbtn');
+const recordBtn = document.getElementById('recordbtn');
+const tourCaptionEl = document.getElementById('tourcaption');
+const tourFadeEl = document.getElementById('tourfade');
+function tourActive() { return !!tourPlayer; }
+function tourAnchors() {
+  const model = footSim && footSim.enabled ? footSim.model : null;
+  const corridor = model && model.walkable && model.walkable.length
+    ? model.walkable.reduce((a, s2) => (s2.bounds.max[0] - s2.bounds.min[0]
+      > a.bounds.max[0] - a.bounds.min[0] ? s2 : a)).center : null;
+  return {
+    bounds,
+    floorZ: model && Number.isFinite(model.floorZ) ? model.floorZ : bounds.min[2],
+    lobby: model && model.lobby ? model.lobby.center : null,
+    station: model && model.stations && model.stations[0]
+      ? model.stations[0].point : null,
+    roomDoor: model && model.rooms && model.rooms[0]
+      ? model.rooms[0].door : null,
+    corridor: corridor && model ? [model.lobby.center, corridor,
+      model.stations && model.stations[0] ? model.stations[0].point : corridor]
+      : null,
+  };
+}
+function tourBuild() { return buildTour(DATA, tourAnchors()); }
+function tourFollowEnv() {
+  if (!footSim || !footSim.enabled) return {};
+  const people = footSim.people().filter(p => !p.hidden);
+  const person = people.find(p => p.role === 'nurse') || people[0];
+  return person ? { follow: { pos: person.pos, heading: person.heading } } : {};
+}
+function tourApplyCamera(cam) {
+  const d = [cam.pos[0] - cam.target[0], cam.pos[1] - cam.target[1],
+    cam.pos[2] - cam.target[2]];
+  const dist = Math.max(0.5, Math.hypot(d[0], d[1], d[2]));
+  state.projection = cam.projection;
+  state.fov = cam.fov;
+  state.target = cam.target.slice();
+  state.distance = dist;
+  state.viewHeight = 2 * dist * Math.tan((cam.fov * Math.PI) / 360);
+  state.azimuth = Math.atan2(d[1], d[0]);
+  state.elevation = Math.asin(Math.max(-1, Math.min(1, d[2] / dist)));
+}
+function tourShotEnter(now) {
+  if (now.shotIndex === tourShotSeen) return;
+  tourShotSeen = now.shotIndex;
+  tourCaptionEl.textContent = now.caption || '';
+  tourCaptionEl.classList.toggle('on', !!now.caption);
+  if (footSim && footSim.enabled && now.clockHour !== null
+    && now.clockHour !== undefined) {
+    footSim.jumpTo(now.clockHour);
+    syncFoot(true);
+  }
+  if (now.heat === 'focus' && !footHeatFocus) {
+    footHeatFocus = true;
+    document.getElementById('heatlegend').setAttribute('aria-pressed', 'true');
+    footUpdateHeatTexture(); syncFoot(true);
+  } else if (now.heat === 'off' && footHeatFocus) {
+    footHeatFocus = false;
+    document.getElementById('heatlegend').setAttribute('aria-pressed', 'false');
+    footUpdateHeatTexture(); syncFoot(true);
+  }
+}
+function tourTick(nowMs) {
+  if (!tourPlayer) return;
+  const dt = tourLast ? Math.min(0.1, (nowMs - tourLast) / 1000) : 0;
+  tourLast = nowMs;
+  const now = tourPlayer.step(dt, tourFollowEnv());
+  tourShotEnter(now);
+  tourEyeLevel = !!now.eyeLevel;
+  if (now.camera) tourApplyCamera(now.camera);
+  tourFadeEl.style.opacity = String(now.fade || 0);
+  render();
+  if (tourRecording) tourRecordFrame(now);
+  if (now.done) { tourStop(true); return; }
+  tourRaf = requestAnimationFrame(tourTick);
+}
+function tourStart() {
+  if (tourPlayer) return false;
+  const tour = tourBuild();
+  if (!tour.enabled || !tour.shots.length) {
+    toast('no tour in this file'); return false;
+  }
+  if (walk) exitWalkMode();
+  if (wtFollow) wtStopFollow(false);
+  tourSaved = { view: { ...state, target: state.target.slice() }, viewName,
+    hour: footSim && footSim.enabled ? footSim.card().hour : null,
+    heatFocus: footHeatFocus, heatOn: footHeatOn };
+  tourPlayer = createTourPlayer(tour);
+  tourShotSeen = -1;
+  document.getElementById('app').classList.add('touring');
+  tourBtn.setAttribute('aria-pressed', 'true');
+  setViewName('tour');
+  tourLast = 0;
+  tourRaf = requestAnimationFrame(tourTick);
+  toast('tour: ' + Math.round(tour.totalSeconds) + ' s (esc stops)');
+  return true;
+}
+function tourStop(restore) {
+  if (!tourPlayer) return;
+  cancelAnimationFrame(tourRaf); tourRaf = 0;
+  tourPlayer = null;
+  tourEyeLevel = false;
+  tourFadeEl.style.opacity = '0';
+  tourCaptionEl.classList.remove('on');
+  document.getElementById('app').classList.remove('touring');
+  tourBtn.setAttribute('aria-pressed', 'false');
+  if (tourRecording) tourRecordFinish();
+  if (restore && tourSaved) {
+    Object.assign(state, tourSaved.view);
+    state.target = tourSaved.view.target.slice();
+    setViewName(tourSaved.viewName || 'perspective');
+    if (footSim && footSim.enabled && tourSaved.hour !== null) {
+      footSim.jumpTo(tourSaved.hour);
+    }
+    footHeatFocus = tourSaved.heatFocus;
+    footHeatOn = tourSaved.heatOn;
+    document.getElementById('heatlegend')
+      .setAttribute('aria-pressed', String(footHeatFocus));
+    document.getElementById('heatbtn')
+      .setAttribute('aria-pressed', String(footHeatOn));
+    footUpdateHeatTexture();
+    syncFoot(true);
+  }
+  tourSaved = null;
+  requestRender();
+}
+tourBtn.addEventListener('click', () => {
+  if (tourPlayer) tourStop(true); else tourStart();
+});
+
+// Record: composite canvas (WebGL frame + fade + caption) into a
+// MediaRecorder. The render pixel ratio rises so the video is at
+// least 1080 px tall; the size comes from recordSize in the core.
+function tourRecordFrame(now) {
+  const rec = tourRecording;
+  if (!rec) return;
+  const ctx = rec.ctx, W = rec.canvas.width, H = rec.canvas.height;
+  ctx.fillStyle = css('--bg') || '#f4f4f1';
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(renderer.domElement, 0, 0, W, H);
+  if (now.fade > 0) {
+    ctx.globalAlpha = now.fade;
+    ctx.fillStyle = css('--ink') || '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
+  if (now.caption) {
+    ctx.font = Math.round(H * 0.028) + 'px sans-serif';
+    const w = ctx.measureText(now.caption.toUpperCase()).width + 36;
+    ctx.fillStyle = css('--bg') || '#f4f4f1';
+    ctx.fillRect((W - w) / 2, H - H * 0.09, w, H * 0.05);
+    ctx.fillStyle = css('--ink') || '#0a0a0a';
+    ctx.textAlign = 'center';
+    ctx.fillText(now.caption.toUpperCase(), W / 2, H - H * 0.055);
+  }
+}
+function tourRecordFinish() {
+  const rec = tourRecording;
+  tourRecording = null;
+  recordBtn.setAttribute('aria-pressed', 'false');
+  if (rec && rec.recorder && rec.recorder.state !== 'inactive') {
+    rec.recorder.stop(); // onstop downloads the file
+  }
+}
+function tourRecordStart() {
+  if (typeof MediaRecorder === 'undefined') {
+    toast('this browser cannot record video'); return false;
+  }
+  const mime = recordMimeType(t => MediaRecorder.isTypeSupported(t));
+  if (!mime) { toast('no MP4 or WebM recording in this browser'); return false; }
+  const size = recordSize(vp.clientWidth, vp.clientHeight);
+  const canvas2 = document.createElement('canvas');
+  canvas2.width = size.width; canvas2.height = size.height;
+  const stream = canvas2.captureStream(30);
+  const recorder = new MediaRecorder(stream, { mimeType: mime,
+    videoBitsPerSecond: 12000000 });
+  const chunks = [];
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => {
+    const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+    downloadBlob(new Blob(chunks, { type: mime }),
+      downloadName((DATA.source && DATA.source.title) || 'model', ext));
+    toast('tour video saved (' + ext.toUpperCase() + ')');
+  };
+  tourRecording = { canvas: canvas2, ctx: canvas2.getContext('2d'),
+    recorder, mime };
+  recordBtn.setAttribute('aria-pressed', 'true');
+  if (!tourPlayer && !tourStart()) { tourRecording = null; return false; }
+  recorder.start(250);
+  toast('recording the tour (' + mime + ')');
+  return true;
+}
+recordBtn.addEventListener('click', () => {
+  if (tourRecording) tourStop(true); else tourRecordStart();
+});
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+// Stills: render each fixed view at 1920 x 1080, draw the stats card
+// and legend under it on a 2D canvas, download PNG. Slides pack the
+// same composed pages as JPEG into one PDF.
+function stillCompose(view) {
+  const anchors = tourAnchors();
+  const saved = { ...state, target: state.target.slice() };
+  const savedPr = renderer.getPixelRatio();
+  const still = stillView(view, bounds, { floorZ: anchors.floorZ,
+    at: anchors.lobby, lookAt: anchors.station });
+  Object.assign(state, still);
+  state.target = still.target.slice();
+  renderer.setPixelRatio(1);
+  renderer.setSize(STILLS.width, STILLS.height, false);
+  state.aspect = STILLS.width / STILLS.height;
+  activeCam = applyView(THREE, state, cams, state.aspect);
+  wtBeforeRender();
+  renderer.render(scene, activeCam);
+  const card = footSim && footSim.enabled ? footSim.card() : null;
+  const roles = footSim && footSim.enabled
+    ? Object.keys(footSim.get().byRole || {}) : [];
+  const page = slidePages({ title: (DATA.source && DATA.source.title) || 'Model',
+    stills: [{ view, caption: view }], card, roles })[0];
+  const out = document.createElement('canvas');
+  out.width = STILLS.width;
+  out.height = STILLS.height + 260;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = css('--bg') || '#f4f4f1';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(renderer.domElement, 0, 0, STILLS.width, STILLS.height);
+  ctx.fillStyle = css('--ink') || '#0a0a0a';
+  ctx.font = '600 34px sans-serif';
+  ctx.fillText(page.title + ' - ' + page.caption, 48, STILLS.height + 56);
+  ctx.font = '24px sans-serif';
+  page.stats.slice(0, 6).forEach(([k, v], i) => {
+    ctx.fillText(k + ': ' + v, 48 + (i % 3) * 620,
+      STILLS.height + 104 + Math.floor(i / 3) * 36);
+  });
+  let lx = 48;
+  ctx.font = '22px sans-serif';
+  for (const item of page.legend) {
+    if (item.color) {
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.arc(lx + 9, STILLS.height + 205, 9, 0, Math.PI * 2);
+      ctx.fill();
+      lx += 26;
+    }
+    ctx.fillStyle = css('--ink') || '#0a0a0a';
+    ctx.fillText(item.label, lx, STILLS.height + 213);
+    lx += ctx.measureText(item.label).width + 36;
+    if (lx > STILLS.width - 320) break;
+  }
+  Object.assign(state, saved);
+  state.target = saved.target.slice();
+  renderer.setPixelRatio(savedPr);
+  requestRender();
+  return { canvas: out, page };
+}
+function stillsDownload() {
+  const title = (DATA.source && DATA.source.title) || 'model';
+  for (const view of STILLS.views) {
+    const { canvas: out } = stillCompose(view);
+    out.toBlob(blob => { if (blob) downloadBlob(blob,
+      downloadName(title + '-' + view, 'png')); }, 'image/png');
+  }
+  toast('stills saved: plan, axon, eye level');
+}
+async function slidesDownload() {
+  const title = (DATA.source && DATA.source.title) || 'model';
+  const pages = [];
+  for (const view of STILLS.views) {
+    const { canvas: out, page } = stillCompose(view);
+    const blob = await new Promise(res => out.toBlob(res, 'image/jpeg', 0.9));
+    if (!blob) { toast('slides failed: no image for ' + view); return; }
+    pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()),
+      width: out.width, height: out.height,
+      title: page.title + ' - ' + page.caption,
+      lines: page.stats.concat(page.legend.map(x => x.label)) });
+  }
+  downloadBlob(new Blob([buildPdf(pages)], { type: 'application/pdf' }),
+    downloadName(title + '-slides', 'pdf'));
+  toast('slides saved as PDF');
+}
+document.getElementById('stillsbtn').addEventListener('click', stillsDownload);
+document.getElementById('slidesbtn').addEventListener('click', slidesDownload);
+
 
 function wtGet() {
   return {
@@ -2984,6 +3311,42 @@ window.__bim = {
     heatFocus: on => { footHeatFocus = !!on; footUpdateHeatTexture(); syncFoot(true); render(); },
     reset: () => { if (footSim) footSim.reset(); syncFoot(true); render();
       return footSim ? footSim.get() : { enabled: false }; },
+  },
+  tour: {
+    get: () => (tourPlayer ? tourPlayer.get()
+      : { enabled: tourBuild().enabled, playing: false,
+          totalSeconds: tourBuild().totalSeconds,
+          shots: tourBuild().shots.map(x => x.id) }),
+    start: () => tourStart(),
+    stop: () => tourStop(true),
+    step: dt => { if (!tourPlayer) tourStart();
+      const now = tourPlayer.step(dt, tourFollowEnv());
+      tourShotEnter(now); tourEyeLevel = !!now.eyeLevel;
+      if (now.camera) tourApplyCamera(now.camera);
+      tourFadeEl.style.opacity = String(now.fade || 0);
+      render(); return now; },
+    seek: t => { if (!tourPlayer) tourStart();
+      const now = tourPlayer.seek(t, tourFollowEnv());
+      tourShotSeen = -1; tourShotEnter(now);
+      if (now.camera) tourApplyCamera(now.camera);
+      render(); return now; },
+    freeze: on => { if (tourPlayer) tourPlayer.freeze(on); },
+    record: () => tourRecordStart(),
+    recording: () => !!tourRecording,
+  },
+  stills: {
+    get: () => ({ views: STILLS.views.slice(), width: STILLS.width,
+      height: STILLS.height }),
+    view: name => stillView(name, bounds, tourAnchors()),
+    pages: () => slidePages({ title: (DATA.source && DATA.source.title) || 'Model',
+      stills: STILLS.views.map(view => ({ view, caption: view })),
+      card: footSim && footSim.enabled ? footSim.card() : null,
+      roles: footSim && footSim.enabled
+        ? Object.keys(footSim.get().byRole || {}) : [] }),
+    download: () => stillsDownload(),
+    slides: () => slidesDownload(),
+    freeze: () => {},
+    step: () => STILLS.views.slice(),
   },
   // Deterministic capture hook: draw the simulation at time t (whole steps).
   debug: { frame: t => { const r = simulation.frame(t); syncTraffic(); syncFoot(true); render(); return r; } },
