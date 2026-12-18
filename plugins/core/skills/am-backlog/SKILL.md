@@ -71,7 +71,7 @@ An epic or tracker item stays open until every child item has an evidenced dispo
 3. Run the local tests. Wait for all CI checks to pass on the final head.
 4. If the branch falls behind `main`, merge `main` into the branch. Never rebase. Never force-push. Branch protection is strict: the branch must be up to date with `main` before it can merge.
 5. Do not merge your own pull request. The owner merges, unless the owner already gave merge authorization for this work.
-6. Before you merge or report a merge, re-check the pull request: open, not draft, mergeable, head commit, and all checks green. Also look for new comments: on the pull request (comments, reviews, line comments), and on each linked issue since the work started. Run `bash scripts/merge-queue.sh --check-only <number>` to list them. Show new comments to the user. Do not merge until the user read them. After a merge, verify the merge commit is on `main`.
+6. Before you merge or report a merge, re-check the pull request: open, not draft, mergeable, head commit, and all checks green. Also look for new comments: on the pull request (comments, reviews, line comments), and on each linked issue since the work started. Run `bash scripts/merge-queue.sh --check-only <number>` to list them. It prints a SHA-256 digest of that exact comment snapshot. Show new comments to the user. Do not merge until the user read them. Then merge with `--ack <number>:<digest>` for that snapshot only. A changed snapshot stops the merge. After a merge, verify the merge commit is on `main`.
 
 ### 5. Close only with evidence
 

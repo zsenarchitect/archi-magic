@@ -4,11 +4,16 @@
 # Comment check: before it changes a pull request (before update-branch) and again just
 # before gh pr merge, the script stops when the pull request has any comment, review or
 # line comment, or when an issue that its body names (Closes, Fixes, Resolves or Refs #n)
-# got a comment after the work started. Read those comments, then use --ack <n>.
+# got a comment after the work started. The check prints a SHA-256 digest of that exact
+# comment snapshot. Read those comments, then use --ack <n>:<digest> for that snapshot
+# only. The snapshot just before the merge must have the same digest as the first
+# snapshot of the run, also when the snapshot is empty. A new, edited or deleted
+# comment changes the digest and stops the merge. The last read and gh pr merge are
+# two calls, so a comment can still land between them; the window is small, not zero.
 # --check-only <pr> ... runs only this check (any state, changes nothing, no lock).
 usage() {
   cat <<'EOF'
-Usage: bash scripts/merge-queue.sh [--dry-run] [--wait [--wait-timeout <seconds>]] [--ack <pr> ...] <pr>[:<sha>] [<pr>[:<sha>] ...]
+Usage: bash scripts/merge-queue.sh [--dry-run] [--wait [--wait-timeout <seconds>]] [--ack <pr>:<digest> ...] <pr>[:<sha>] [<pr>[:<sha>] ...]
        bash scripts/merge-queue.sh --check-only <pr> [<pr> ...]
 
 Merges the pull requests one at a time, in the order given, as ONE run.
@@ -34,8 +39,12 @@ Comment check:
     then #n) has a comment newer than the work start. The work start is the
     earlier of the pull request creation time and its first commit time.
   It prints each comment: where, author, time and the first 140 characters.
-  Read them. Then run again with --ack <n> to merge that pull request anyway.
-  When GitHub cannot be read, the check is a stop, never "no comments".
+  It also prints the SHA-256 digest of that exact comment snapshot.
+  Read the comments. Then run again with --ack <n>:<digest> to merge that pull
+  request anyway. The ack is valid for that snapshot only. The snapshot just
+  before the merge must match the first snapshot of the run, also when it is
+  empty. A new, edited or deleted comment changes the digest and stops the
+  merge. When GitHub cannot be read, the check is a stop, never "no comments".
 
 Rules:
   - Needs Write access (WRITE, MAINTAIN or ADMIN) on the repository.
@@ -48,12 +57,17 @@ Rules:
 Options:
   --dry-run   Print state, mergeStateStatus, head and the comment check result of
               each pull request. Changes nothing.
-  --ack <pr>  Skip the comment check for that pull request only. Can be repeated.
-              Use it after you read the comments.
+  --ack <pr>:<digest>
+              Accept the comment snapshot with that SHA-256 digest for that
+              pull request only. Can be repeated. Use it after you read the
+              comments that --check-only printed with that digest. An ack
+              without a digest is bad input and skips nothing.
   --check-only
               Run only the comment check for each pull request, in any state.
+              It prints the snapshot digest of each pull request.
               Changes nothing and needs no lock or Write access.
-              Exit 0: all clean. Exit 1: some pull request has comments.
+              Exit 0: all clean, or each ack matches its snapshot.
+              Exit 1: comments found, or an ack digest does not match.
               Exit 2: GitHub could not be read.
   --wait      When another run holds the lock, print one line and wait (check
               every 20 seconds) until the lock is gone or stale, then take it.
@@ -80,7 +94,8 @@ LOCK=${MERGE_QUEUE_LOCK:-${TMPDIR:-/tmp}/merge-queue-$(printf '%s' "$REPO" | tr 
 
 dry=0
 check_only=0
-ack=" "
+ack_prs=()
+ack_digests=()
 want_ack=0
 wait_lock=0
 wait_timeout=3600
@@ -93,8 +108,27 @@ for arg in "$@"; do
     wait_timeout=$arg; want_timeout=0; continue
   fi
   if [ "$want_ack" -eq 1 ]; then
-    case "$arg" in ''|*[!0-9]*) echo "--ack needs a pull request number: $arg"; exit 2 ;; esac
-    ack="$ack$arg "; want_ack=0; continue
+    case "$arg" in
+      *:*)
+        num=${arg%%:*}; digest=${arg#*:}
+        case "$num" in ''|*[!0-9]*) echo "--ack needs a pull request number: $arg"; exit 2 ;; esac
+        case "$digest" in ''|*[!0-9a-fA-F]*) echo "--ack needs a SHA-256 digest: $arg"; exit 2 ;; esac
+        if [ "${#digest}" -ne 64 ]; then echo "--ack digest must have 64 hex characters: $arg"; exit 2; fi
+        digest=$(printf '%s' "$digest" | tr 'A-F' 'a-f')
+        if [ "${#ack_prs[@]}" -gt 0 ]; then
+          for j in "${!ack_prs[@]}"; do
+            if [ "${ack_prs[$j]}" = "$num" ] && [ "${ack_digests[$j]}" != "$digest" ]; then
+              echo "--ack given twice for #$num with two digests"; exit 2
+            fi
+          done
+        fi
+        ack_prs+=("$num"); ack_digests+=("$digest") ;;
+      *)
+        echo "--ack needs <pr>:<digest>, not a number alone: $arg"
+        echo "Run --check-only first. Read the comments. Then ack the digest it prints."
+        exit 2 ;;
+    esac
+    want_ack=0; continue
   fi
   case "$arg" in
     -h|--help) usage; exit 0 ;;
@@ -117,7 +151,7 @@ for arg in "$@"; do
   esac
 done
 if [ "$want_timeout" -eq 1 ]; then echo "--wait-timeout needs a number of seconds"; exit 2; fi
-if [ "$want_ack" -eq 1 ]; then echo "--ack needs a pull request number"; exit 2; fi
+if [ "$want_ack" -eq 1 ]; then echo "--ack needs <pr>:<digest>"; exit 2; fi
 if [ "${#prs[@]}" -eq 0 ]; then usage; exit 2; fi
 case "$MIN_CHECKS" in ''|*[!0-9]*) echo "MIN_CHECKS must be a number"; exit 2 ;; esac
 
@@ -138,54 +172,217 @@ linked_issues() {
     | grep -oE '[0-9]+$' | sort -un | tr '\n' ' ' | sed 's/ $//'
 }
 
-# Print every comment that nobody has read yet. Return 0 when there is none, 1 when there
-# is some, 2 when a GitHub call failed (a failed read is never "no comments").
+# Print the SHA-256 of stdin as lower-case hex. Return 1 when no hash tool works,
+# so that a snapshot without a digest is a stop, never a pass.
+sha256_stdin() {
+  local out
+  if command -v sha256sum >/dev/null 2>&1; then
+    out=$(sha256sum) || return 1
+  elif command -v shasum >/dev/null 2>&1; then
+    out=$(shasum -a 256) || return 1
+  elif command -v openssl >/dev/null 2>&1; then
+    out=$(openssl dgst -sha256) || return 1
+    printf '%s' "${out##* }"
+    return 0
+  else
+    return 1
+  fi
+  printf '%s' "${out%% *}"
+}
+
+# The ack digest for pull request $1, or nothing when no ack was given for it.
+ack_digest_for() {
+  local j
+  if [ "${#ack_prs[@]}" -gt 0 ]; then
+    for j in "${!ack_prs[@]}"; do
+      if [ "${ack_prs[$j]}" = "$1" ]; then printf '%s' "${ack_digests[$j]}"; return 0; fi
+    done
+  fi
+}
+
+# First snapshot digest of this run, per pull request. The final snapshot before
+# the merge must match it, also when the snapshot is empty and no ack was given.
+snap_prs=()
+snap_digests=()
+store_snapshot() {
+  local j
+  if [ "${#snap_prs[@]}" -gt 0 ]; then
+    for j in "${!snap_prs[@]}"; do
+      if [ "${snap_prs[$j]}" = "$1" ]; then snap_digests[$j]=$2; return 0; fi
+    done
+  fi
+  snap_prs+=("$1"); snap_digests+=("$2")
+}
+snapshot_digest_for() {
+  local j
+  if [ "${#snap_prs[@]}" -gt 0 ]; then
+    for j in "${!snap_prs[@]}"; do
+      if [ "${snap_prs[$j]}" = "$1" ]; then printf '%s' "${snap_digests[$j]}"; return 0; fi
+    done
+  fi
+}
+
+# Add one paginated read to the snapshot that snapshot_comments is building.
+# $1 = canonical line prefix, $2 = the raw lines, $3 = "linked" when each line
+# starts with "<created_at><tab>" (only a linked-issue comment after the work
+# start counts as found, but every linked comment enters the digest, so an edit
+# or a deletion of an old one also changes the digest).
+# Each raw line is "<canonical JSON><tab><display line>". The canonical JSON has
+# no literal tab, so the first tab splits it from the display line. One read
+# gives both, so the digest always covers the comments that were printed.
+# Updates canon, display and SNAP_FOUND of the caller (bash dynamic scope).
+# Return 1 on a line that does not have this shape: a bad or incomplete read is
+# unverifiable, never "no comments".
+collect_part() {
+  local prefix=$1 part=$2 mode=${3:-} line rest created
+  [ -z "$part" ] && return 0
+  while IFS= read -r line; do
+    [ -z "$line" ] && return 1
+    created=""
+    rest=$line
+    if [ "$mode" = "linked" ]; then
+      case "$line" in *$'\t'*) ;; *) return 1 ;; esac
+      created=${line%%$'\t'*}
+      rest=${line#*$'\t'}
+      case "$created" in ????-??-??T*) ;; *) return 1 ;; esac
+    fi
+    case "$rest" in "$prefix"*$'\t'*) ;; *) return 1 ;; esac
+    canon="$canon${rest%%$'\t'*}"$'\n'
+    if [ "$mode" != "linked" ] || awk -v a="$created" -v b="$since" 'BEGIN { exit !(a > b) }'; then
+      display="$display${rest#*$'\t'}"$'\n'
+      SNAP_FOUND=1
+    fi
+  done <<< "$part"
+}
+
+# Read the full comment snapshot of pull request $1 and print it with its digest.
+# All three pull request sources come from paginated REST, never from gh pr view,
+# whose nested comment and review results are capped. Canonical digest fields:
+# issue and line comments use id, author, created_at, updated_at and body, plus
+# path and commit_id for a line comment; a review uses id, author, submitted_at,
+# state, body and commit_id. The canonical lines are sorted before the hash, so
+# the digest does not depend on API page order. A new, edited or deleted comment
+# changes the digest.
+# Sets SNAP_DIGEST and SNAP_FOUND (1 when a comment counts as unread).
+# Return 0 when the snapshot was read, 2 when a GitHub call failed or its answer
+# was bad (a failed read is never "no comments", and no digest is printed then).
 # Work start = the earlier of the pull request creation time and its earliest commit time.
 SHORT='(.body // "" | gsub("[\t\r\n]+"; " ") | .[0:140])'
-check_comments() {
-  local n=$1 since body issues i found="" part
-  case "$ack" in *" $n "*) echo "comment check: --ack given for #$n, not checked"; return 0 ;; esac
+SNAP_DIGEST=""
+SNAP_FOUND=0
+snapshot_comments() {
+  local n=$1 since body issues i part canon="" display=""
+  SNAP_DIGEST=""
+  SNAP_FOUND=0
   since=$(ghr gh pr view "$n" --repo "$REPO" --json createdAt,commits \
     --jq '.createdAt, (.commits[]? | .committedDate)') || { echo "comment check: cannot read #$n"; return 2; }
   since=$(printf '%s\n' "$since" | LC_ALL=C sort | grep -m1 .)
   if [ -z "$since" ]; then echo "comment check: no creation time for #$n"; return 2; fi
-  part=$(ghr gh pr view "$n" --repo "$REPO" --json comments,reviews --jq \
-    '(.comments[]? | "  PR #'"$n"' comment by \(.author.login // "unknown") at \(.createdAt): \('"$SHORT"')"),
-     (.reviews[]? | "  PR #'"$n"' review \(.state) by \(.author.login // "unknown") at \(.submittedAt): \('"$SHORT"')")') \
-    || { echo "comment check: cannot read comments of #$n"; return 2; }
-  [ -n "$part" ] && found="$part"
-  part=$(ghr gh api "repos/$REPO/pulls/$n/comments" --paginate --jq \
-    '.[] | "  PR #'"$n"' line comment by \(.user.login // "unknown") at \(.created_at) on \(.path): \('"$SHORT"')"') \
-    || { echo "comment check: cannot read line comments of #$n"; return 2; }
-  [ -n "$part" ] && found="$found"$'\n'"$part"
   body=$(ghr gh pr view "$n" --repo "$REPO" --json body --jq .body) \
     || { echo "comment check: cannot read the body of #$n"; return 2; }
   issues=$(printf '%s\n' "$body" | linked_issues)
+  part=$(ghr gh api "repos/$REPO/issues/$n/comments" --paginate --jq \
+    'if type != "array" then error("not an array") else .[] | ((["issue-comment", .id, (.user.login // ""), .created_at, .updated_at, .body] | @json) + "\t  PR #'"$n"' comment by \(.user.login // "unknown") at \(.created_at): \('"$SHORT"')") end') \
+    || { echo "comment check: cannot read comments of #$n"; return 2; }
+  collect_part '["issue-comment",' "$part" \
+    || { echo "comment check: cannot read comments of #$n (bad response)"; return 2; }
+  part=$(ghr gh api "repos/$REPO/pulls/$n/reviews" --paginate --jq \
+    'if type != "array" then error("not an array") else .[] | ((["review", .id, (.user.login // ""), .submitted_at, .state, .body, .commit_id] | @json) + "\t  PR #'"$n"' review \(.state) by \(.user.login // "unknown") at \(.submitted_at): \('"$SHORT"')") end') \
+    || { echo "comment check: cannot read reviews of #$n"; return 2; }
+  collect_part '["review",' "$part" \
+    || { echo "comment check: cannot read reviews of #$n (bad response)"; return 2; }
+  part=$(ghr gh api "repos/$REPO/pulls/$n/comments" --paginate --jq \
+    'if type != "array" then error("not an array") else .[] | ((["line-comment", .id, (.user.login // ""), .created_at, .updated_at, .body, .path, .commit_id] | @json) + "\t  PR #'"$n"' line comment by \(.user.login // "unknown") at \(.created_at) on \(.path): \('"$SHORT"')") end') \
+    || { echo "comment check: cannot read line comments of #$n"; return 2; }
+  collect_part '["line-comment",' "$part" \
+    || { echo "comment check: cannot read line comments of #$n (bad response)"; return 2; }
   for i in $issues; do
     part=$(ghr gh api "repos/$REPO/issues/$i/comments" --paginate --jq \
-      '.[] | "\(.created_at)\t  issue #'"$i"' comment by \(.user.login // "unknown") at \(.created_at): \('"$SHORT"')"') \
+      'if type != "array" then error("not an array") else .[] | ("\(.created_at)\t" + (["linked-issue-comment", '"$i"', .id, (.user.login // ""), .created_at, .updated_at, .body] | @json) + "\t  issue #'"$i"' comment by \(.user.login // "unknown") at \(.created_at): \('"$SHORT"')") end') \
       || { echo "comment check: cannot read issue #$i (linked from #$n)"; return 2; }
-    part=$(printf '%s\n' "$part" | awk -F'\t' -v s="$since" 'NF > 1 && $1 > s { print $2 }')
-    [ -n "$part" ] && found="$found"$'\n'"$part"
+    collect_part '["linked-issue-comment",' "$part" linked \
+      || { echo "comment check: cannot read issue #$i (linked from #$n, bad response)"; return 2; }
   done
-  found=$(printf '%s\n' "$found" | grep -v '^[[:space:]]*$')
-  if [ -n "$found" ]; then
+  SNAP_DIGEST=$( { printf 'merge-queue-comment-snapshot-v1\nrepo %s\npr %s\nsince %s\nlinked %s\n' \
+      "$REPO" "$n" "$since" "${issues:-none}"; printf '%s' "$canon" | LC_ALL=C sort; } | sha256_stdin ) \
+    || { echo "comment check: cannot hash the snapshot of #$n"; return 2; }
+  case "$SNAP_DIGEST" in ''|*[!0-9a-f]*) echo "comment check: cannot hash the snapshot of #$n"; return 2 ;; esac
+  if [ "${#SNAP_DIGEST}" -ne 64 ]; then echo "comment check: cannot hash the snapshot of #$n"; return 2; fi
+  if [ "$SNAP_FOUND" -eq 1 ]; then
     echo "comment check on #$n (work started $since; linked issues: ${issues:-none}) found:"
-    printf '%s\n' "$found"
-    return 1
+    printf '%s' "$display"
+  else
+    echo "comment check on #$n: no PR comments or reviews, no new comments on linked issues (${issues:-none}) since $since"
   fi
-  echo "comment check on #$n: no PR comments or reviews, no new comments on linked issues (${issues:-none}) since $since"
+  echo "comment snapshot digest for #$n: $SNAP_DIGEST"
   return 0
 }
 
+# Comment check for --check-only and --dry-run. Return 0 when the snapshot is
+# clean or the ack digest matches it, 1 when comments count as unread or the ack
+# digest does not match, 2 when GitHub could not be read.
+check_comments() {
+  local n=$1 ackd
+  snapshot_comments "$n" || return 2
+  ackd=$(ack_digest_for "$n")
+  if [ -n "$ackd" ]; then
+    if [ "$ackd" = "$SNAP_DIGEST" ]; then
+      echo "comment check: --ack digest matches the snapshot of #$n"
+      return 0
+    fi
+    echo "comment check: --ack digest for #$n does not match this snapshot"
+    echo "comment check: acked digest: $ackd"
+    echo "comment check: current digest: $SNAP_DIGEST"
+    return 1
+  fi
+  if [ "$SNAP_FOUND" -eq 1 ]; then return 1; fi
+  return 0
+}
+
+# Stop the run on the comment check of pull request $1. $2 is "preflight" (before
+# the run changes the pull request; stores the first snapshot digest) or "final"
+# (just before gh pr merge; the snapshot must still match the first one, also
+# when it is empty and no ack was given).
 stop_on_comments() {
-  local rc=0
-  check_comments "$1" || rc=$?
-  case $rc in
-    0) return 0 ;;
-    1) echo "STOP: read the comments above. Then run again with --ack $1 to merge #$1 anyway."; exit 1 ;;
-    *) echo "STOP: the comment check could not read GitHub for #$1. Nothing changed on it."; exit 1 ;;
-  esac
+  local n=$1 phase=$2 ackd first
+  if ! snapshot_comments "$n"; then
+    echo "STOP: the comment check could not read GitHub for #$n. Nothing changed on it."
+    exit 1
+  fi
+  if [ "$phase" = "final" ]; then
+    first=$(snapshot_digest_for "$n")
+    if [ -z "$first" ]; then
+      echo "STOP: no first comment snapshot for #$n in this run. Nothing merged on it."
+      exit 1
+    fi
+    if [ "$SNAP_DIGEST" != "$first" ]; then
+      echo "STOP: the comments of #$n changed after the first check of this run."
+      echo "STOP: first snapshot digest: $first"
+      echo "STOP: final snapshot digest: $SNAP_DIGEST"
+      echo "STOP: read the comments above. Then run again with --ack $n:$SNAP_DIGEST to merge #$n anyway."
+      exit 1
+    fi
+    echo "comment check: final snapshot of #$n matches the first snapshot"
+    return 0
+  fi
+  store_snapshot "$n" "$SNAP_DIGEST"
+  ackd=$(ack_digest_for "$n")
+  if [ -n "$ackd" ]; then
+    if [ "$ackd" = "$SNAP_DIGEST" ]; then
+      echo "comment check: --ack digest matches the snapshot of #$n"
+      return 0
+    fi
+    echo "STOP: the --ack digest for #$n does not match the current snapshot."
+    echo "STOP: acked digest: $ackd"
+    echo "STOP: current digest: $SNAP_DIGEST"
+    echo "STOP: read the comments above. Then run again with --ack $n:$SNAP_DIGEST to merge #$n anyway."
+    exit 1
+  fi
+  if [ "$SNAP_FOUND" -eq 1 ]; then
+    echo "STOP: read the comments above. Then run again with --ack $n:$SNAP_DIGEST to merge #$n anyway."
+    exit 1
+  fi
+  return 0
 }
 
 if [ "$check_only" -eq 1 ]; then
@@ -309,7 +506,7 @@ for i in "${!prs[@]}"; do
       *) echo "STOP: head of #$n is $reviewed, not the reviewed $pin; review again."; exit 1 ;;
     esac
   fi
-  stop_on_comments "$n"
+  stop_on_comments "$n" preflight
   merged=0
   for attempt in 1 2 3 4; do
     ms=$(wait_known "$n")
@@ -339,7 +536,7 @@ for i in "${!prs[@]}"; do
     if [ "$rc" -ne 0 ]; then echo "STOP at #$n"; gh pr checks "$n" --repo "$REPO"; exit 1; fi
     ms=$(wait_known "$n")
     if [ "$ms" = "CLEAN" ] || [ "$ms" = "HAS_HOOKS" ]; then
-      stop_on_comments "$n"
+      stop_on_comments "$n" final
       if gh pr merge "$n" --repo "$REPO" --merge --match-head-commit "$sha"; then
         echo "merged #$n at $sha"; merged=1; sleep 10; break
       fi
