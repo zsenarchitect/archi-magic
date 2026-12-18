@@ -188,8 +188,10 @@ test('config: DEFAULT_SIM sources, objects merge, arrays replace, rulebook from 
   assert.ok(timeline[14].total > timeline[2].total, 'day is busier than night');
   assert.deepEqual(FOOT_TRAFFIC_PRESETS.hospital.roles,
     ['nurse', 'doctor', 'visitor', 'patient', 'support', 'wheelchair']);
-  for (const id of ['office', 'school', 'lab']) {
-    assert.deepEqual(FOOT_TRAFFIC_PRESETS[id].roles, [], id + ' keeps the shape only');
+  for (const id of ['office', 'school', 'lab', 'transit']) {
+    assert.ok(FOOT_TRAFFIC_PRESETS[id].roles.length >= 3,
+      id + ' preset has content (issue #324)');
+    assert.ok(FOOT_TRAFFIC_PRESETS[id].agenda, id + ' agenda');
   }
 });
 

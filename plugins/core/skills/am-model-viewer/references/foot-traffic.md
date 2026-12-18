@@ -73,7 +73,9 @@ Rooms are numbered from the elevator lobby, by walking distance.
 Care teams are k-means clusters of the room positions. The seeds sit
 at the far ends of the plan. One team covers one wing or segment.
 Splitting by room number put all stations in one bend in the pilot.
-Config station points win over k-means. Station rooms are tinted.
+Config station points win over k-means.
+Station points read back from the model come between them.
+See [plan-config.md](plan-config.md). Station rooms are tinted.
 An HTML tag marks each station in every view.
 
 ## Rulebooks and the operating plan
@@ -81,8 +83,9 @@ An HTML tag marks each station in every view.
 Each person has an agenda of tasks. A task is place, purpose,
 minutes and rule number, in priority order. Calls and alarms
 interrupt the agenda. The engine is generic. A preset names its
-roles and gives one agenda function per role. The hospital preset
-ships with content. Office, school and lab keep the shape only.
+roles, one primary role, a default plan and one agenda list per
+role. Hospital, office, school, lab and transit presets ship with
+content. See [plan-config.md](plan-config.md).
 
 | Role | Rulebook |
 |---|---|
@@ -229,7 +232,8 @@ the shared shape. It also holds `jumpTo(hour)`, `people()`,
 
 Not verified:
 
-- Other floor types. Only the hospital preset has content.
+- Other floor types. Office, school, lab and transit presets run
+  on experience defaults, not measurements.
 - Plans with more than one floor. One floor is the design case.
 - Performance above about 150 walkers.
 - A run in a real browser tab. The headless tests cover the grid,
@@ -240,4 +244,5 @@ Not verified:
   low angle. Colour must show inside the building.
 - Response times as a sampled long-tail distribution. Waits here
   are emergent from dispatch and queues.
-- A plan editor in the page. The plan is config in the file.
+- The plan panel feel in a real browser tab. The panel edits,
+  saves and compares plans; see [plan-config.md](plan-config.md).
