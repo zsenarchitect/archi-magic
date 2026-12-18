@@ -6,6 +6,8 @@ import json
 import math
 import sys
 
+from cad_layout_batch import parse_tag_payload
+from cad_layout_metadata import empty_plan, verify_metadata_readback
 from cad_layout_preview import INPUT_LIMIT, contour_area, contour_area_tolerance, edges, fields, read_input
 from revit_probe_record import require_no_changes
 
@@ -26,7 +28,9 @@ def preview_payload(record):
     preview = json.loads(payload)
     if (preview["kind"] != "revit-cad-layout-preview" or preview["status"] != "proposed"
             or preview["model_write_approved"] is not False or preview["proposal"]["unresolved"]
-            or preview["provenance"]["status"] != "no_tags" or preview["existing_model_scan"]["status"] != "none_found"):
+            or preview["provenance"]["status"] != "no_tags" or preview["existing_model_scan"]["status"] != "none_found"
+            or (preview.get("metadata") or {}).get("status") not in (None, "proposed")
+            or (preview.get("metadata") or {}).get("unresolved")):
         raise ValueError("The preview did not qualify for the rollback probe.")
     return preview
 
@@ -36,7 +40,8 @@ def near(value, target, tolerance):
 
 
 def verify_measurements(preview, measurements):
-    fields(measurements, "wall_axes_mm wall_face_offsets_mm door_cuts rooms")
+    fields(measurements, "wall_axes_mm wall_face_offsets_mm door_cuts rooms "
+           "metadata_readback provenance_tags")
     proposal = preview["proposal"]
     tolerance = proposal["tolerance_mm"]
     walls = {wall["id"]: wall for wall in proposal["walls"]}
@@ -98,6 +103,30 @@ def verify_measurements(preview, measurements):
             if len(matches) != 1:
                 raise ValueError("The measured room finish edges differ from the reviewed outline.")
             unmatched.remove(matches[0])
+
+    verify_metadata_readback(preview.get("metadata") or empty_plan(),
+                             measurements["metadata_readback"])
+    manifest = preview["placement_manifest"]
+    tags = measurements["provenance_tags"]
+    if not isinstance(tags, list) or len(tags) != len(manifest["pieces"]):
+        raise ValueError("The provenance tag receipt differs from the reviewed scope.")
+    seen = set()
+    for row in tags:
+        fields(row, "piece_key kind target_key element_id element_uid payload payload_sha256")
+        piece = manifest["pieces"].get(row["piece_key"])
+        if (piece is None or row["piece_key"] in seen or row["kind"] != piece["kind"]
+                or row["target_key"] != piece.get("target_key")
+                or sha256(row["payload"]) != row["payload_sha256"]):
+            raise ValueError("A provenance tag receipt differs from the reviewed piece.")
+        seen.add(row["piece_key"])
+        tag = parse_tag_payload(row["payload"])
+        if (tag["scope"] != manifest["scope"]
+                or tag["lineage_sha256"] != manifest["lineage_sha256"]
+                or tag["plan_sha256"] != manifest["plan_sha256"]
+                or tag["piece_key"] != row["piece_key"] or tag["kind"] != row["kind"]
+                or tag["element_uid"] != row["element_uid"]
+                or tag["expected_sha256"] != piece["expected_sha256"]):
+            raise ValueError("A provenance tag payload differs from the reviewed manifest.")
 
 
 def verify(preview_run, dry_run, fresh_run):
