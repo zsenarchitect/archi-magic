@@ -265,3 +265,83 @@ def test_cli_refuses_empty_and_ambiguous_inventories(tmp_path):
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 1
     assert json.loads(output.read_text())["total_elements_audited"] == 1
+
+
+def test_seeded_fixture_hits_exactly(seeded_error_mep_elements):
+    findings = run_mep_audit(seeded_error_mep_elements)["findings"]
+    assert [(row["id"], row["ruleId"], row["elementId"]) for row in findings] == [
+        ("MEP-0001", "MEP-SYS-01", 201),
+        ("MEP-0002", "MEP-CON-02", 201),
+        ("MEP-0003", "MEP-FLOW-01", 201),
+        ("MEP-0004", "MEP-CON-01", 202),
+        ("MEP-0005", "MEP-SYS-01", 203),
+        ("MEP-0006", "MEP-CON-02", 203),
+        ("MEP-0007", "MEP-FLOW-01", 203),
+        ("MEP-0008", "MEP-CLR-01", 204),
+    ]
+
+
+def _equipment(**extra):
+    row = {
+        "id": 301, "category": "Electrical Equipment", "name": "Panel P-1",
+        "level": "Level 1",
+        "parameters": {"System Type": "Power", "System Name": "FA-01"},
+        "connectors": [{"isConnected": True, "domain": "Electrical"}],
+        "clearance_envelope": {"min_ft": [0, 0, 0], "max_ft": [3, 3, 7]},
+    }
+    row.update(extra)
+    return row
+
+
+def test_clearance_envelope_overlap_is_exact_and_touching_is_clean():
+    obstacle = {"id": 401, "category": "Walls", "min_ft": [2, 0, 0], "max_ft": [4, 3, 7]}
+    findings = run_mep_audit([_equipment()], obstacles=[obstacle])["findings"]
+    assert [(row["ruleId"], row["severity"], row["elementId"], row["obstacleId"]) for row in findings] == [
+        ("MEP-CLR-01", "error", 301, 401),
+    ]
+    assert findings[0]["location"] == {"x": 2.5, "y": 1.5, "z": 3.5}
+    touching = dict(obstacle, min_ft=[3, 0, 0])
+    assert run_mep_audit([_equipment()], obstacles=[touching])["findings"] == []
+
+
+def test_electrical_equipment_without_clearance_is_flagged():
+    row = _equipment()
+    del row["clearance_envelope"]
+    findings = run_mep_audit([row])["findings"]
+    assert [(item["ruleId"], item["elementId"]) for item in findings] == [("MEP-CLR-01", 301)]
+
+
+def _run(**extra):
+    row = {
+        "id": 302, "category": "Pipes", "level": "Level 1",
+        "parameters": {"System Type": "Domestic Cold Water", "System Name": "CW-01", "Size": "2 in"},
+        "connectors": [{"isConnected": True, "domain": "Piping"}],
+        "segment_ft": [[0, 1, 8], [10, 1, 8]],
+    }
+    row.update(extra)
+    return row
+
+
+def test_penetration_candidate_is_exact_and_sleeved_or_unrated_is_clean():
+    host = {"id": 402, "category": "Walls", "fire_rating": "1 HR",
+            "min_ft": [4, 0, 0], "max_ft": [5, 3, 10]}
+    findings = run_mep_audit([_run()], hosts=[host])["findings"]
+    assert [(row["ruleId"], row["severity"], row["elementId"], row["hostId"]) for row in findings] == [
+        ("MEP-PEN-01", "error", 302, 402),
+    ]
+    assert findings[0]["location"] == {"x": 4.5, "y": 1.0, "z": 8.0}
+    assert run_mep_audit([_run()], hosts=[dict(host, sleeve_run_ids=[302])])["findings"] == []
+    assert run_mep_audit([_run(sleeve_host_ids=["402"])], hosts=[host])["findings"] == []
+    assert run_mep_audit([_run()], hosts=[dict(host, fire_rating="")])["findings"] == []
+    miss = dict(host, min_ft=[4, 2, 0], max_ft=[5, 3, 10])
+    assert run_mep_audit([_run()], hosts=[miss])["findings"] == []
+
+
+def test_invalid_prepared_boxes_stop_the_audit():
+    from mep_qa import audit_context
+
+    with pytest.raises(ValueError):
+        audit_context({"elements": [_run()],
+                       "hosts": [{"id": 402, "min_ft": [5, 0, 0], "max_ft": [4, 3, 10]}]})
+    with pytest.raises(ValueError):
+        run_mep_audit([_equipment(clearance_envelope={"min_ft": [0, 0], "max_ft": [1, 1, 1]})])
