@@ -4,7 +4,8 @@ Audits MEP elements for:
 1. System classification and naming (MEP-SYS-01)
 2. Unconnected ends and open connectors (MEP-CON-01)
 3. Missing dimensions, sizing, or flow data (MEP-FLOW-01)
-4. Equipment maintenance clearance zones (MEP-CLR-01)
+4. Equipment maintenance clearance zones and envelopes (MEP-CLR-01)
+5. Penetration candidates in fire-rated hosts (MEP-PEN-01)
 
 Exports findings directly to am-issue-board format.
 """
@@ -213,12 +214,13 @@ def check_clearance_zones(element: Dict[str, Any]) -> List[Dict[str, Any]]:
     category = str(element.get("category", ""))
     params = element.get("parameters", {})
 
-    if "Mechanical Equipment" in category:
+    if "Mechanical Equipment" in category or "Electrical Equipment" in category:
         has_clearance = (
             params.get("Clearance Zone")
             or params.get("Service Clearance")
             or params.get("Maintenance Clearance")
             or element.get("hasClearanceBox")
+            or element.get("clearance_envelope")
         )
         if not has_clearance:
             findings.append({
@@ -227,35 +229,136 @@ def check_clearance_zones(element: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "elementId": element.get("id"),
                 "category": category,
                 "level": element.get("level", "Unassigned"),
-                "message": f"Mechanical equipment '{element.get('name', '')}' (ID {element.get('id')}) has no documented service clearance zone.",
+                "message": f"Equipment '{element.get('name', '')}' (ID {element.get('id')}) has no documented service clearance zone.",
                 "location": element.get("location"),
             })
 
     return findings
 
 
-def run_mep_audit(elements: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _point_ft(value, label):
+    if (not isinstance(value, (list, tuple)) or len(value) != 3
+            or not all(type(axis) in (int, float) and math.isfinite(axis) for axis in value)):
+        raise ValueError(f"{label} needs three finite coordinates in feet.")
+    return [float(axis) for axis in value]
+
+
+def _box_ft(row, label):
+    if not isinstance(row, dict):
+        raise ValueError(f"{label} needs a prepared bounding box.")
+    low = _point_ft(row.get("min_ft"), label + " min_ft")
+    high = _point_ft(row.get("max_ft"), label + " max_ft")
+    if any(low[axis] >= high[axis] for axis in range(3)):
+        raise ValueError(f"{label} needs min_ft below max_ft on every axis.")
+    return low, high
+
+
+def check_clearance_envelope(element, obstacles=()):
+    """Flag prepared clearance envelopes that overlap prepared obstacle boxes.
+
+    The envelope and the obstacle boxes are prepared evidence in host feet.
+    Faces that only touch do not overlap. The native reader does not supply
+    these boxes yet, so this check runs on the offline extract only.
+    """
+    findings = []
+    envelope = element.get("clearance_envelope")
+    if envelope is None:
+        return findings
+    low, high = _box_ft(envelope, "The clearance envelope")
+    for obstacle in obstacles:
+        o_low, o_high = _box_ft(obstacle, "Each clearance obstacle")
+        overlap = [(max(low[axis], o_low[axis]), min(high[axis], o_high[axis])) for axis in range(3)]
+        if any(start >= end for start, end in overlap):
+            continue
+        center = {axis: (start + end) / 2 for axis, (start, end) in zip("xyz", overlap)}
+        findings.append({
+            "ruleId": "MEP-CLR-01",
+            "severity": "error",
+            "elementId": element.get("id"),
+            "category": str(element.get("category", "")),
+            "level": element.get("level", "Unassigned"),
+            "obstacleId": obstacle.get("id"),
+            "message": f"Clearance envelope of element ID {element.get('id')} overlaps "
+                       f"{obstacle.get('category', 'obstacle')} ID {obstacle.get('id')}.",
+            "location": center,
+        })
+    return findings
+
+
+def _segment_box_interval(start, end, low, high):
+    """Return the parameter interval where the segment is inside the box."""
+    first, last = 0.0, 1.0
+    for axis in range(3):
+        delta = end[axis] - start[axis]
+        if delta == 0:
+            if not low[axis] < start[axis] < high[axis]:
+                return None
+            continue
+        near = (low[axis] - start[axis]) / delta
+        far = (high[axis] - start[axis]) / delta
+        first, last = max(first, min(near, far)), min(last, max(near, far))
+        if first >= last:
+            return None
+    return first, last
+
+
+def check_penetration_candidates(element, hosts=()):
+    """Flag runs that cross fire-rated host boxes without sleeve evidence.
+
+    The run centerline and the host boxes are prepared evidence in host
+    feet. A host is sleeved for this run when the host lists the run ID in
+    ``sleeve_run_ids`` or the run lists the host ID in ``sleeve_host_ids``.
+    Measured crossings stay with the penetration preview workflow.
+    """
+    findings = []
+    segment = element.get("segment_ft")
+    if segment is None:
+        return findings
+    if not isinstance(segment, (list, tuple)) or len(segment) != 2:
+        raise ValueError("The run segment needs two end points in feet.")
+    start = _point_ft(segment[0], "The run segment start")
+    end = _point_ft(segment[1], "The run segment end")
+    sleeved_hosts = {str(value) for value in element.get("sleeve_host_ids") or ()}
+    for host in hosts:
+        low, high = _box_ft(host, "Each penetration host")
+        rating = host.get("fire_rating")
+        if not rating or str(rating).strip().lower() in ("", "none", "unrated"):
+            continue
+        sleeved_runs = {str(value) for value in host.get("sleeve_run_ids") or ()}
+        if str(element.get("id")) in sleeved_runs or str(host.get("id")) in sleeved_hosts:
+            continue
+        interval = _segment_box_interval(start, end, low, high)
+        if interval is None:
+            continue
+        middle = (interval[0] + interval[1]) / 2
+        point = {axis: start[index] + middle * (end[index] - start[index])
+                 for index, axis in enumerate("xyz")}
+        findings.append({
+            "ruleId": "MEP-PEN-01",
+            "severity": "error",
+            "elementId": element.get("id"),
+            "category": str(element.get("category", "")),
+            "level": element.get("level", "Unassigned"),
+            "hostId": host.get("id"),
+            "message": f"{element.get('category', 'Run')} ID {element.get('id')} crosses "
+                       f"fire-rated {host.get('category', 'host')} ID {host.get('id')} "
+                       f"({rating}) with no sleeve or opening evidence.",
+            "location": point,
+        })
+    return findings
+
+
+def run_mep_audit(elements: List[Dict[str, Any]], obstacles=(), hosts=()) -> Dict[str, Any]:
     """Execute all MEP QA audit rules on provided element set."""
     all_findings: List[Dict[str, Any]] = []
     finding_id = 1
 
     for el in elements:
-        for f in check_mep_system(el):
-            f["id"] = f"MEP-{finding_id:04d}"
-            finding_id += 1
-            all_findings.append(f)
-
-        for f in check_open_connectors(el):
-            f["id"] = f"MEP-{finding_id:04d}"
-            finding_id += 1
-            all_findings.append(f)
-
-        for f in check_sizing_and_flow(el):
-            f["id"] = f"MEP-{finding_id:04d}"
-            finding_id += 1
-            all_findings.append(f)
-
-        for f in check_clearance_zones(el):
+        checks = (check_mep_system(el) + check_open_connectors(el)
+                  + check_sizing_and_flow(el) + check_clearance_zones(el)
+                  + check_clearance_envelope(el, obstacles)
+                  + check_penetration_candidates(el, hosts))
+        for f in checks:
             f["id"] = f"MEP-{finding_id:04d}"
             finding_id += 1
             all_findings.append(f)
@@ -293,6 +396,21 @@ def audit_input(data):
             raise ValueError("Each element needs a distinct positive Revit ID.")
         seen.add(identifier)
     return elements
+
+
+def audit_context(data):
+    """Return elements plus prepared obstacle and host boxes from an extract."""
+    elements = audit_input(data)
+    obstacles = data.get("obstacles", []) if isinstance(data, dict) else []
+    hosts = data.get("hosts", []) if isinstance(data, dict) else []
+    for label, rows in (("obstacles", obstacles), ("hosts", hosts)):
+        if not isinstance(rows, list) or len(rows) > 500:
+            raise ValueError(f"The extract {label} list needs at most 500 prepared boxes.")
+        for row in rows:
+            _box_ft(row, f"Each extract {label[:-1]}")
+            if not positive_id(str(row.get("id")) if type(row.get("id")) is int else row.get("id")):
+                raise ValueError(f"Each extract {label[:-1]} needs a positive Revit ID.")
+    return elements, obstacles, hosts
 
 
 SYSTEM_CATEGORIES = {
@@ -557,7 +675,7 @@ def main() -> int:
                     "snapshot" in data or str(data.get("kind", "")).startswith("mep-native-"))
                 if native and stream.tell() > 512 * 1024:
                     raise ValueError("The native MEP snapshot exceeds 512 KiB.")
-        result = run_native_audit(data) if native else run_mep_audit(audit_input(data))
+        result = run_native_audit(data) if native else run_mep_audit(*audit_context(data))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError) as error:
         print(f"MEP audit could not read the input. {error}", file=sys.stderr)
         return 2
