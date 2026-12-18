@@ -25,7 +25,7 @@ Recipes (the task-specific parts):
 
 - Toposolid alignment and floor conversion: [recipes/datums-and-geometry/toposolid.md](../recipes/datums-and-geometry/toposolid.md). Bind the reviewed preview to a digest and apply it with a guard (not run in Revit yet, issue #167). Review: [review terrain changes](../../../../../docs/plans/2026-11-12-toposolid-workflows.md#review-artifacts-for-the-fixture-probes). Preview the selected vertices or region and qualify the changes with rollback probes in a disposable Revit project.
 
-- [Preview MEP sizes from a reviewed rule table](../../../../../docs/rfcs/003-mep-support.md#review-only-sizing-table). [Preview a route between reviewed connector ends](../../../../../docs/rfcs/003-mep-support.md#review-only-route-preview).
+- [Preview MEP sizes from a reviewed rule table](../../../../../docs/rfcs/003-mep-support.md#review-only-sizing-table). [Preview MEP offset standardization](../../../../../docs/rfcs/003-mep-support.md#review-only-offset-standardization). [Preview a route between reviewed connector ends](../../../../../docs/rfcs/003-mep-support.md#review-only-route-preview).
 
 - Batch duplicate views: [reviewed names and templates](../../../../../docs/plans/2026-11-11-batch-view-duplication.md). Preview plain, detailing, or dependent copies and check exact names, template effects, and the native qualification steps.
 
