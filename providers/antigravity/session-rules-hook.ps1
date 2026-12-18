@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  Antigravity SessionStart hook: injects hooks/session-rules.md as a system message.
+  Antigravity SessionStart hook: injects plugins/core/hooks/session-rules.md as a system message.
 
 .DESCRIPTION
-  Reads hooks/session-rules.md from the archi-magic repository, replaces {PLUGIN_ROOT}
+  Reads plugins/core/hooks/session-rules.md from the archi-magic repository, replaces {PLUGIN_ROOT}
   with the repository root path, and writes Antigravity SessionStart protojson to stdout:
     {"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}
 
@@ -27,7 +27,7 @@ try {
         $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     }
     $resolvedRoot = (Resolve-Path -LiteralPath $RepoRoot).ProviderPath
-    $rulesPath = [IO.Path]::Combine($resolvedRoot, 'hooks', 'session-rules.md')
+    $rulesPath = [IO.Path]::Combine($resolvedRoot, 'plugins', 'core', 'hooks', 'session-rules.md')
     if (-not (Test-Path -LiteralPath $rulesPath -PathType Leaf)) {
         throw "session-rules.md not found: $rulesPath"
     }

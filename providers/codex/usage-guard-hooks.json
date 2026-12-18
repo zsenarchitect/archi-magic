@@ -7,8 +7,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\hooks\\usage-guard\\adapters\\codex-hook.ps1\"",
-            "commandWindows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\hooks\\usage-guard\\adapters\\codex-hook.ps1\"",
+            "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\plugins\\core\\hooks\\usage-guard\\adapters\\codex-hook.ps1\"",
+            "commandWindows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\plugins\\core\\hooks\\usage-guard\\adapters\\codex-hook.ps1\"",
             "timeout": 10
           }
         ]
@@ -19,8 +19,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\hooks\\usage-guard\\adapters\\codex-hook.ps1\"",
-            "commandWindows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\hooks\\usage-guard\\adapters\\codex-hook.ps1\"",
+            "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\plugins\\core\\hooks\\usage-guard\\adapters\\codex-hook.ps1\"",
+            "commandWindows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\plugins\\core\\hooks\\usage-guard\\adapters\\codex-hook.ps1\"",
             "timeout": 10
           }
         ]

@@ -142,11 +142,20 @@ function Invoke-Native([string]$Exe, [string[]]$ArgList) {
     return [pscustomobject]@{ Out = $out; Code = $code }
 }
 
+# Windows does not pass a changed ProgramFiles value to child processes, so the
+# hermetic test cannot fake a Rhino install through ProgramFiles alone (the first
+# full CI run, #626, found no Rhino under C:\Program Files). Tests set
+# ARCHI_MAGIC_PROGRAM_FILES to a temp folder instead; unset, behavior is unchanged.
+function Get-ProgramFilesRoot {
+    if ($env:ARCHI_MAGIC_PROGRAM_FILES) { return $env:ARCHI_MAGIC_PROGRAM_FILES }
+    return $env:ProgramFiles
+}
+
 function Get-RhinoDirs([string]$Version) {
     if ($Version -eq '8') { $names = @('Rhino 8') } else { $names = @('Rhino 9', 'Rhino 9 BETA', 'Rhino 9 WIP') }
     $found = @()
     foreach ($n in $names) {
-        $d = Join-Path $env:ProgramFiles $n
+        $d = Join-Path (Get-ProgramFilesRoot) $n
         if (Test-Path (Join-Path $d 'System\Rhino.exe')) { $found += $d }
     }
     return $found
@@ -318,7 +327,7 @@ $rhinoDirs = @(Get-RhinoDirs $RhinoVersion)
 # ---------------------------------------------------------------- Install
 if ($Install) {
     Say "== Prerequisites and $PackageName for Rhino $RhinoVersion =="
-    if ($rhinoDirs.Count -eq 0) { Fail 2 "Rhino $RhinoVersion is not installed under $env:ProgramFiles. Install it from https://www.rhino3d.com/download first." }
+    if ($rhinoDirs.Count -eq 0) { Fail 2 "Rhino $RhinoVersion is not installed under $(Get-ProgramFilesRoot). Install it from https://www.rhino3d.com/download first." }
     Say "Rhino ${RhinoVersion}: $($rhinoDirs[0])"
 
     $node = Get-Node

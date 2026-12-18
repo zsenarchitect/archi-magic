@@ -83,73 +83,15 @@ jobs:
         run: |
           .\scripts\check-skills.ps1
           exit $LASTEXITCODE
-      - name: Meta guard hook tests (temp folders)
-        run: |
-          .\hooks\tests\test-guard.ps1
-          exit $LASTEXITCODE
-      - name: SessionStart update check (offline tests)
-        run: |
-          .\plugins\core\hooks\tests\test-update-check.ps1
-          exit $LASTEXITCODE
-      - name: SessionStart feedback hook tests (temp folders)
-        run: |
-          .\plugins\core\hooks\tests\test-session-start-feedback.ps1
-          exit $LASTEXITCODE
-      - name: SessionEnd feedback hook tests (temp folders)
-        run: |
-          .\plugins\core\hooks\tests\test-session-end-feedback.ps1
-          exit $LASTEXITCODE
-      - name: Standards recheck reminder tests (temp folders, fixed clock)
-        run: |
-          .\plugins\core\hooks\tests\test-standards-recheck-reminder.ps1
-          exit $LASTEXITCODE
-      - name: am-feedback auto-post counter tests (temp folder)
-        run: |
-          .\plugins\core\skills\am-feedback\tests\test-feedback-state.ps1
-          exit $LASTEXITCODE
-      - name: am-doctor tests (hermetic, temp folders)
-        run: |
-          .\plugins\core\skills\am-doctor\tests\test-headless.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .\plugins\core\skills\am-doctor\tests\test-deps.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\plugins\core\skills\am-doctor\tests\test-mcp.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\plugins\core\skills\am-doctor\tests\test-policy.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Issue #258: ADDIN_NAME_CLASH, ADDIN_DUPLICATE, ADDIN_OTHER_ID and ADDIN_SHARED_ID findings.
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\plugins\core\skills\am-doctor\tests\test-addin-clash.ps1
-          exit $LASTEXITCODE
-      # The setup tests use stub pyrevit/claude programs and temp roots. They need no real pyRevit or Claude.
-      - name: am-pyrevit7-setup tests (hermetic stubs, temp roots)
-        run: |
-          # Issue #258: test-repoint-addin-names.ps1 checks pyRevit7.addin, the machine-wide AddInId and one per-user manifest.
-          foreach ($t in 'test-undo.ps1', 'test-fresh-mcp.ps1', 'test-stderr-paths.ps1', 'test-repoint-addin-names.ps1', 'test-repoint-new-year.ps1') {
-            "== $t"
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\plugins\revit\skills\am-pyrevit7-setup\tests\$t"
-            if ($LASTEXITCODE -ne 0) { "FAIL: $t exited $LASTEXITCODE"; exit $LASTEXITCODE }
-          }
-      - name: am-pyrevit-docs search fallback tests (closed local port, temp folders)
-        run: |
-          .\plugins\revit\skills\am-pyrevit-docs\tests\test-search-fallback.ps1
-          exit $LASTEXITCODE
-      - name: Repo checks mutation table (every break red, simulated split green)
-        run: |
-          .\scripts\tests\test-checks.ps1
-          exit $LASTEXITCODE
       # The runner test below runs the runner with its default Python (py -3),
       # which needs pytest; this job installs nothing else for Python.
       - name: Install pytest for the default Python (py -3)
         run: |
           py -3 -m pip install --quiet pytest
           exit $LASTEXITCODE
-      - name: Python test runner covers mods (mod folder runs, failing mod test is red)
+      - name: Every PowerShell test file (scripts/tests/run-ps-tests.ps1)
         run: |
-          .\scripts\tests\test-run-python-tests.ps1
-          exit $LASTEXITCODE
-      - name: am-welcome list-skills (fixture installed_plugins.json)
-        run: |
-          .\plugins\core\skills\am-welcome\tests\test-list-skills.ps1
+          .\scripts\tests\run-ps-tests.ps1
           exit $LASTEXITCODE
       - name: am-welcome list-skills prints every sibling skill
         run: |

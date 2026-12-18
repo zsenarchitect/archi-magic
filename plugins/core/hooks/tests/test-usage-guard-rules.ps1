@@ -1,15 +1,15 @@
 <#
 .SYNOPSIS
   Tests for the archi-magic work isolation rule and the usage guard pointer rule.
-  They read the rule text in hooks/session-rules.md, its copy in
+  They read the rule text in plugins/core/hooks/session-rules.md, its copy in
   providers/shared/ARCHI-MAGIC.md, and the "Where to run" paragraphs in three
   skills. Hermetic: only reads repository files.
 
-  powershell -NoProfile -ExecutionPolicy Bypass -File hooks\tests\test-usage-guard-rules.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File plugins\core\hooks\tests\test-usage-guard-rules.ps1
   Exit 0 = all cases pass.
 #>
 $ErrorActionPreference = 'Stop'
-$Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $utf8 = New-Object Text.UTF8Encoding $false
 $script:Fail = 0; $script:Asserts = 0
 
@@ -21,9 +21,9 @@ function Read-Text([string]$rel) {
     return ([IO.File]::ReadAllText((Join-Path $Root $rel), $utf8) -replace "`r`n", "`n")
 }
 
-$rulesPath = Join-Path $Root 'hooks\session-rules.md'
+$rulesPath = Join-Path $Root 'plugins\core\hooks\session-rules.md'
 $rulesBytes = [IO.File]::ReadAllBytes($rulesPath)
-$rules = Read-Text 'hooks\session-rules.md'
+$rules = Read-Text 'plugins\core\hooks\session-rules.md'
 $ruleLines = @($rules.Trim() -split "`n")
 
 # 1. The session rules stay ASCII and inside the line cap.
@@ -56,7 +56,7 @@ foreach ($b in @($iso + $ptr)) {
 
 # 5. Each skill that does archi-magic own work has a "Where to run" paragraph before the house rules.
 foreach ($skill in @('am-feedback', 'am-backlog', 'am-doctor')) {
-    $t = Read-Text ("skills\$skill\SKILL.md")
+    $t = Read-Text ("plugins\core\skills\$skill\SKILL.md")
     $at = $t.IndexOf('## Where to run')
     $hr = $t.IndexOf('## House rules (all am-* skills)')
     Assert-True "$skill`: Where to run, before the house rules" ($at -ge 0 -and $hr -gt $at) "at=$at houseRules=$hr"

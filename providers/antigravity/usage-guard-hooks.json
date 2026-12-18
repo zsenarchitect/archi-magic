@@ -3,14 +3,14 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\hooks\\usage-guard\\adapters\\antigravity-hook.ps1\"",
+        "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\plugins\\core\\hooks\\usage-guard\\adapters\\antigravity-hook.ps1\"",
         "timeout": 10
       }
     ],
     "PreInvocation": [
       {
         "type": "command",
-        "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\hooks\\usage-guard\\adapters\\antigravity-hook.ps1\"",
+        "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"<ARCHI_MAGIC_ROOT>\\plugins\\core\\hooks\\usage-guard\\adapters\\antigravity-hook.ps1\"",
         "timeout": 10
       }
     ]

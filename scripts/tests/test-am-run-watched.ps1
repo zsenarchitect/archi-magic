@@ -107,7 +107,7 @@ try {
     Write-Host 'Case: skill copies match the source'
     $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
     foreach ($c in 'am-adobe-scripting', 'am-autocad-scripting', 'am-sketchup-scripting', 'am-markup-intake') {
-        $copy = Join-Path $root "skills\$c\scripts\lib\am-run-watched.ps1"
+        $copy = Join-Path $root "plugins\core\skills\$c\scripts\lib\am-run-watched.ps1"
         Check ((Test-Path -LiteralPath $copy) -and ([Convert]::ToBase64String([IO.File]::ReadAllBytes($copy)) -eq [Convert]::ToBase64String($bytes))) "$c copy is identical"
     }
 } finally {
