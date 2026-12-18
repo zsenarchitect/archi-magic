@@ -69,7 +69,7 @@ An epic or tracker item collects child items. It closes last, after every child 
 - Re-check live state before you act: open or closed, draft or not, mergeable, head commit, check results. A cached state is a hint, not a fact. Another person can merge the same queue while you work.
 - A `dirty` mergeable state can be a stale cache. Only a local merge that fails proves a real conflict. To fix a real conflict, merge `main` into the branch in an isolated work folder, resolve, push, and wait for CI.
 - Branch protection is strict. A branch behind `main` must merge `main` in before it can merge. Never rebase. Never force-push.
-- Before you merge, look for new comments on the pull request and on its linked issues since the work started (`bash scripts/merge-queue.sh --check-only <number>`). Show them to the user. Do not merge until the user read them.
+- Before you merge, look for new comments on the pull request and on its linked issues since the work started (`bash scripts/merge-queue.sh --check-only <number>`). It prints a SHA-256 digest of that exact comment snapshot. Show them to the user. Do not merge until the user read them. Then merge with `--ack <number>:<digest>` for that snapshot only. A changed snapshot stops the merge.
 - Merge only an open, non-draft, conflict-free pull request with all checks green on the final head. Verify the merge commit is on `main` after the merge.
 - If a check is red, read the log and name the root cause. Fix in-scope causes on the branch. Report causes outside the scope instead of expanding the change.
 
