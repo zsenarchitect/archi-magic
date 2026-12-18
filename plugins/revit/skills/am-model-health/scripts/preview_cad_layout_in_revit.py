@@ -5,6 +5,7 @@ from time import monotonic
 
 from pyrevit.api import DB
 
+from cad_layout_metadata import plan_metadata
 from cad_layout_preview import classify_room_boundaries, fields, number, propose
 from cad_layout_provenance import audit_tags, placement_manifest
 from check_cad_wall_collisions import check_wall_collisions
@@ -65,7 +66,8 @@ def placement_choices(proposal, request):
 
 
 def read_preview(document, request):
-    fields(request, "source view_id phase_id walls doors")
+    fields(request, "source view_id phase_id walls doors"
+           + (" metadata" if "metadata" in request else ""))
     encoded(request, REQUEST_LIMIT)
     if document is None or document.Application.VersionNumber != "2026":
         raise ValueError("Open the reviewed floor plan in Revit 2026.")
@@ -79,11 +81,17 @@ def read_preview(document, request):
     result = {"kind": "revit-cad-layout-preview", "document": evidence["document"], "view": view,
               "source_evidence_sha256": evidence["evidence_sha256"], "level_id": evidence["level_element_id"],
               "proposal": proposal}
+    # The metadata plan is part of the reviewed preview. Its assignments
+    # and unresolved rows sit inside preview_json, so preview_sha256
+    # covers the reviewed mapping and the source text values.
+    metadata = plan_metadata(proposal, request.get("metadata"))
+    result["metadata"] = metadata
     if proposal["status"] == "proposed":
         walls, doors = placement_choices(proposal, request)
         proposal = classify_room_boundaries(proposal, {key: row["room_bounding"] for key, row in walls.items()})
         result.update(proposal=proposal, wall_choices=walls, door_choices=doors)
-    status = "review_required" if proposal["unresolved"] else proposal["status"]
+    status = ("review_required" if proposal["unresolved"] or metadata["unresolved"]
+              else proposal["status"])
     result.update(status=status, model_write_approved=False)
     if status == "proposed":
         result["geometry_sha256"] = sha256(encoded(result, EVIDENCE_LIMIT))

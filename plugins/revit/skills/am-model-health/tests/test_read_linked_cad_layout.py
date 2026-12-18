@@ -350,6 +350,32 @@ def tagged_piece(id_value, identifier, manifest, key, *, copied=False):
     return Record(Id=id_value(identifier), UniqueId=uid, GetEntity=lambda _: entity)
 
 
+def test_preview_binds_reviewed_metadata_and_stops_on_unresolved_text(linked_dwg):
+    document, _, _, _, _, _ = linked_dwg
+    request = placement_request(linked_dwg)
+    room_source = json.loads(native_preview(document, request)["preview_json"])[
+        "proposal"]["rooms"][0]["source_ids"][0]
+    request["metadata"] = {
+        "mapping": {"rules": [{"source_kind": "room_name", "target_kind": "room",
+                               "parameter": "ROOM_NAME"}]},
+        "records": [{"source_id": "text-1", "source_kind": "room_name",
+                     "target_kind": "room", "target_key": room_source,
+                     "text": "Studio"}]}
+    result = native_preview(document, request)
+    assert result["status"] == "proposed"
+    plan = json.loads(result["preview_json"])["metadata"]
+    assert plan["assignments"][0]["value"] == "Studio"
+    assert plan["assignments"][0]["parameter"] == "ROOM_NAME"
+    request["metadata"]["records"].append(
+        {"source_id": "text-2", "source_kind": "note", "target_kind": "room",
+         "target_key": room_source, "text": "No reviewed rule"})
+    stopped = native_preview(document, request)
+    assert stopped["status"] == "review_required"
+    stopped_preview = json.loads(stopped["preview_json"])
+    assert stopped_preview["metadata"]["unresolved"][0]["reason"] == "no_reviewed_rule"
+    assert "placement_manifest" not in stopped_preview
+
+
 def test_preview_detects_partial_copied_and_moved_cad_placements(linked_dwg):
     document, _, _, _, id_value, _ = linked_dwg
     request = placement_request(linked_dwg)
@@ -708,7 +734,18 @@ def test_verify_cad_probe_uses_three_independent_complete_run_records(linked_dwg
 
     wall, = preview["proposal"]["walls"]
     expected_axis = [[*point, preview["proposal"]["level_mm"]] for point in reversed(wall["axis"])]
-    measurements = {"wall_axes_mm": {wall["id"]: expected_axis},
+    from cad_layout_batch import build_tag_payload
+    manifest = preview["placement_manifest"]
+    tags = []
+    for index, (piece_key, piece) in enumerate(sorted(manifest["pieces"].items())):
+        payload = build_tag_payload(manifest, piece_key, "created-uid-%d" % index)
+        tags.append({"piece_key": piece_key, "kind": piece["kind"],
+                     "target_key": piece["target_key"],
+                     "element_id": str(110 + index),
+                     "element_uid": "created-uid-%d" % index, "payload": payload,
+                     "payload_sha256": sha256(payload.encode()).hexdigest()})
+    measurements = {"metadata_readback": [], "provenance_tags": tags,
+                    "wall_axes_mm": {wall["id"]: expected_axis},
                     "wall_face_offsets_mm": {"wall-1": [[-100.125], [100.125]]},
                     "door_cuts": {door["source_ids"][0]: {"elevation_mm": 4000, "samples": [
                         {"lateral_mm": offset, "span_mm": [start, end]} for offset in (-lateral, 0, lateral)
@@ -765,6 +802,16 @@ def test_verify_cad_probe_uses_three_independent_complete_run_records(linked_dwg
     wrong_cut["result"]["measurements"]["door_cuts"][door["source_ids"][0]]["samples"][2]["span_mm"][1] += 10
     with pytest.raises(ValueError, match="differs from the reviewed cut span"):
         verify(before, wrong_cut, fresh)
+    wrong_metadata = deepcopy(dry)
+    wrong_metadata["result"]["measurements"]["metadata_readback"] = [
+        {"target_kind": "room", "target_key": room["source_ids"][0],
+         "parameter": "ROOM_NAME", "value": "Studio"}]
+    with pytest.raises(ValueError, match="does not read back"):
+        verify(before, wrong_metadata, fresh)
+    wrong_tag = deepcopy(dry)
+    wrong_tag["result"]["measurements"]["provenance_tags"][0]["element_uid"] = "other"
+    with pytest.raises(ValueError, match="provenance tag payload differs"):
+        verify(before, wrong_tag, fresh)
 
 
 @pytest.mark.parametrize("change,reason", [

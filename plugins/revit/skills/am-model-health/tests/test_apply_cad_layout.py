@@ -71,15 +71,33 @@ def load(monkeypatch, fault=None):
     stub("apply_family_placement",
          require_ask=lambda context: calls.append(("require_ask", context)))
     preview = {
-        "provenance": {"status": "no_tags"},
-        "existing_model_scan": {"status": "none_found"},
-        "wall_collision_scan": {"status": "none_measured"},
-        "existing_room_boundaries": {"status": "none_found"},
+        "status": "proposed",
+        "proposal": {"unresolved": []},
+        "metadata": {"status": "proposed", "assignments": [], "unresolved": []},
+        "provenance": {"status": "no_tags", "matches": {}, "conflicts": [],
+                       "missing_piece_keys": []},
+        "existing_model_scan": {"status": "none_found", "candidates": [],
+                                "unavailable": []},
+        "wall_collision_scan": {"status": "none_measured", "measured": [],
+                                "unresolved": []},
+        "existing_room_boundaries": {"status": "none_found", "rooms": [],
+                                     "unresolved": []},
         "placement_manifest": {"pieces": {
-            "a": {"kind": "wall"}, "b": {"kind": "separator"}, "c": {"kind": "room"}}},
+            "a": {"kind": "wall", "target_key": "wall-1"},
+            "b": {"kind": "separator", "target_key": "room-1#0"},
+            "c": {"kind": "room", "target_key": "room-1"}}},
     }
     if fault == "dirty_scan":
         preview["existing_model_scan"] = {"status": "candidates"}
+    if fault == "already_created":
+        preview["provenance"] = {
+            "status": "matching_tags_pending_readback", "conflicts": [],
+            "missing_piece_keys": [],
+            "matches": {key: {"id": str(110 + index), "observed_sha256": "a" * 64}
+                        for index, key in enumerate("abc")}}
+        preview["existing_model_scan"] = {
+            "status": "candidates", "unavailable": [],
+            "candidates": [{"id": str(110 + index)} for index in range(3)]}
     baseline = {"status": "proposed", "preview_sha256": "digest-1",
                 "preview_json": json.dumps(preview)}
     if fault == "changed_preview":
@@ -92,7 +110,8 @@ def load(monkeypatch, fault=None):
         created.extend(NS(Value=100 + index) for index in range(count))
         if fault == "late_failure":
             raise ValueError("Late room placement failure.")
-        return {"wall_axes_mm": {}}
+        return {"wall_axes_mm": {}, "metadata_readback": [],
+                "provenance_tags": [{"piece_key": key} for key in "abc"]}
 
     stub("probe_cad_layout_in_revit", create_probe_geometry=create,
          install_failure_guard=lambda transaction: object())
@@ -114,6 +133,8 @@ def test_keep_apply_assimilates_after_readback(monkeypatch):
     assert result["status"] == "awaiting_bridge_decision"
     assert result["preview_sha256"] == "digest-1"
     assert result["created_element_ids"] == ["100", "101", "102", "103"]
+    assert result["metadata_readback"] == []
+    assert result["provenance_tag_count"] == 3
     assert calls.count(("require_ask", "context")) == 2
     assert calls.index("create") < calls.index("verify_measurements") < calls.index("commit")
     assert calls.index("commit") < calls.index("assimilate")
@@ -124,6 +145,7 @@ def test_keep_apply_assimilates_after_readback(monkeypatch):
     ("changed_preview", "reviewed preview differs"),
     ("dirty_scan", "existing_model_scan"),
     ("wrong_probe", "different preview"),
+    ("already_created", "already created"),
 ])
 def test_gates_stop_before_any_transaction(monkeypatch, fault, message):
     module, document, request, calls = load(monkeypatch, fault)

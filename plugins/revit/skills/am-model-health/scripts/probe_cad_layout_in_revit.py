@@ -7,7 +7,10 @@ from uuid import uuid4
 
 from pyrevit.api import DB
 
+from cad_layout_batch import classify_preview
+from cad_layout_metadata import apply_metadata, empty_plan
 from cad_layout_preview import contour_area, contour_area_tolerance, edges, fields, inside, point_distance
+from cad_layout_provenance import write_tags
 from measure_cad_wall_openings import measure_walls_and_doors
 from preview_cad_layout_in_revit import read_preview
 from read_cad_room_boundaries import read_room, xyz_mm
@@ -86,7 +89,7 @@ def install_failure_guard(transaction):
     return guard
 
 
-def wall_and_door_probe(document, preview, level, phase, created, deadline):
+def wall_and_door_probe(document, preview, level, phase, created, deadline, registry=None):
     proposal = preview["proposal"]
     walls, doors = {}, []
     center = int(DB.WallLocationLine.WallCenterline)
@@ -107,6 +110,8 @@ def wall_and_door_probe(document, preview, level, phase, created, deadline):
         for end in (0, 1):
             DB.WallUtils.DisallowWallJoinAtEnd(wall, end)
         walls[row["id"]] = wall
+        if registry is not None:
+            registry[("wall", row["id"])] = wall
     for row in proposal["doors"]:
         check_time(deadline)
         type_id = element_id(row["type_id"])
@@ -127,6 +132,8 @@ def wall_and_door_probe(document, preview, level, phase, created, deadline):
         if bool(door.FacingFlipped) != choice["facing_flipped"] and (not door.CanFlipFacing or not door.flipFacing()):
             raise ValueError("The door cannot match the reviewed facing.")
         doors.append(door)
+        if registry is not None:
+            registry[("door", row["source_ids"][0])] = door
     document.Regenerate()
     tolerance = proposal["tolerance_mm"]
     for row in proposal["walls"]:
@@ -158,7 +165,7 @@ def wall_and_door_probe(document, preview, level, phase, created, deadline):
     return walls
 
 
-def room_probe(document, proposal, walls, level, phase, created, deadline):
+def room_probe(document, proposal, walls, level, phase, created, deadline, registry=None):
     view = document.ActiveView
     z, tolerance = proposal["level_mm"], proposal["tolerance_mm"]
     room_edges = []
@@ -180,6 +187,9 @@ def room_probe(document, proposal, walls, level, phase, created, deadline):
             new_lines = [tracked(element, created) for element in document.Create.NewRoomBoundaryLines(plane, curves, view)]
             if len(new_lines) != len(separators):
                 raise ValueError("Revit did not create every reviewed room separator.")
+            if registry is not None:
+                for index, element in enumerate(new_lines):
+                    registry[("separator", "%s#%d" % (room["source_ids"][0], index))] = element
             allowed.update(element.Id.Value for element in new_lines)
         room_edges.append(allowed)
     document.Regenerate()
@@ -210,6 +220,8 @@ def room_probe(document, proposal, walls, level, phase, created, deadline):
             room = document.Create.NewRoom(unplaced, choices[0])
             if room is None or room.Id.Value != unplaced.Id.Value or room.LevelId.Value != level.Id.Value:
                 raise ValueError("Revit did not place the phase-specific room on the reviewed level.")
+            if registry is not None:
+                registry[("room", row["source_ids"][0])] = room
             document.Regenerate()
             room.Location.Point = xyz(row["interior_point"], xyz_mm(room.Location.Point)[2])
             document.Regenerate()
@@ -248,11 +260,19 @@ def create_probe_geometry(document, preview, created):
     phase = document.GetElement(element_id(preview["view"]["phase_id"]))
     if not isinstance(level, DB.Level) or not isinstance(phase, DB.Phase):
         raise ValueError("The reviewed level or phase is unavailable.")
-    walls = wall_and_door_probe(document, preview, level, phase, created, deadline)
-    rooms = room_probe(document, preview["proposal"], walls, level, phase, created, deadline) if preview["proposal"]["rooms"] else {}
+    registry = {}
+    walls = wall_and_door_probe(document, preview, level, phase, created, deadline, registry)
+    rooms = room_probe(document, preview["proposal"], walls, level, phase, created, deadline,
+                       registry) if preview["proposal"]["rooms"] else {}
     measurements = measure_walls_and_doors(preview, walls, deadline)
     check_time(deadline)
-    return {**measurements, "rooms": rooms}
+    # Metadata and provenance tags use the same creation path in the
+    # rollback probe and in the Keep run. A failure here rolls back.
+    metadata_readback = apply_metadata(DB, preview.get("metadata") or empty_plan(), registry)
+    provenance_tags = write_tags(document, preview["placement_manifest"], registry)
+    check_time(deadline)
+    return {**measurements, "rooms": rooms, "metadata_readback": metadata_readback,
+            "provenance_tags": provenance_tags}
 
 
 def probe(document, request):
@@ -265,6 +285,10 @@ def probe(document, request):
     if baseline["status"] != "proposed" or baseline["preview_sha256"] != request["preview_sha256"]:
         raise ValueError("The full reviewed preview differs from the current project.")
     preview = json.loads(baseline["preview_json"])
+    if classify_preview(preview)["state"] == "already_created":
+        raise ValueError("This CAD layout is already created and recognized by its "
+                         "provenance tags. Read the existing elements back. "
+                         "Do not create it again.")
     if (preview["provenance"]["status"] != "no_tags"
             or preview["existing_model_scan"]["status"] != "none_found"):
         raise ValueError("Resolve existing model candidates and provenance before probing placement.")

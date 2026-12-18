@@ -17,17 +17,11 @@ from uuid import uuid4
 from pyrevit.api import DB
 
 from apply_family_placement import require_ask
+from cad_layout_batch import CLEAN_SCAN, classify_preview
 from cad_layout_preview import fields
 from preview_cad_layout_in_revit import read_preview
 from probe_cad_layout_in_revit import create_probe_geometry, install_failure_guard
 from verify_cad_layout_probe import verify, verify_measurements
-
-CLEAN_SCAN = {
-    "provenance": "no_tags",
-    "existing_model_scan": "none_found",
-    "wall_collision_scan": "none_measured",
-    "existing_room_boundaries": "none_found",
-}
 
 
 def reviewed_preview(document, request):
@@ -36,6 +30,10 @@ def reviewed_preview(document, request):
     if baseline["status"] != "proposed" or baseline["preview_sha256"] != request["preview_sha256"]:
         raise ValueError("The full reviewed preview differs from the current project.")
     preview = json.loads(baseline["preview_json"])
+    if classify_preview(preview)["state"] == "already_created":
+        raise ValueError("This CAD layout is already created and recognized by its "
+                         "provenance tags. Read the existing elements back. "
+                         "Do not create it again.")
     for key, clean in CLEAN_SCAN.items():
         if preview[key]["status"] != clean:
             raise ValueError(
@@ -111,6 +109,8 @@ def apply(document, request, context):
     return {"status": "awaiting_bridge_decision",
             "preview_sha256": baseline["preview_sha256"],
             "created_element_ids": [str(identifier.Value) for identifier in created],
+            "metadata_readback": measurements.get("metadata_readback", []),
+            "provenance_tag_count": len(measurements.get("provenance_tags", [])),
             "measurements": measurements,
             "transaction": name}
 
