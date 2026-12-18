@@ -46,6 +46,8 @@ If another pyrevit entry exists, review it with `codex mcp get pyrevit`. Setup p
 
 3. Claude will ask you a few questions with buttons. Click an answer. When Claude says it must restart, close the Claude app and open it again.
 
+**Turn on auto-update. Everyone should do this.** Claude Code leaves auto-update off for third-party plugins. Without it, you keep an old copy and miss new skills and fixes. Step 2 turns it on for you. To check or turn it on by hand: type `/plugin`, open the **Marketplaces** tab, select **archi-magic**, choose **Enable auto-update**. Every merge to `main` is a new version, and auto-update brings it to you at the next session start. If auto-update is off, a notice at session start tells you when a newer release exists. Then choose **Update marketplace** in the same place and type `/reload-plugins`.
+
 What you can then ask, for example:
 
 - "Set up pyRevit 7 and connect Claude to my Revit."
