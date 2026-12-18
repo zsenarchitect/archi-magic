@@ -304,7 +304,7 @@ try {
         Assert-True "template: $ev lists one handler directly (no matcher)" ($handlers.Count -eq 1 -and ($handlers[0].PSObject.Properties.Name -notcontains 'matcher') -and ($handlers[0].PSObject.Properties.Name -notcontains 'hooks')) ($handlers | ConvertTo-Json -Compress)
         $h = $handlers[0]
         Assert-True "template: $ev handler is type command with timeout 10" ($h.type -ceq 'command' -and $h.timeout -eq 10) ($h | ConvertTo-Json -Compress)
-        Assert-True "template: $ev command is powershell.exe -NoProfile -ExecutionPolicy Bypass -File with the quoted hook script" ([string]$h.command -cmatch '^powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<ARCHI_MAGIC_ROOT>\\hooks\\usage-guard\\adapters\\antigravity-hook\.ps1"$') ([string]$h.command)
+        Assert-True "template: $ev command is powershell.exe -NoProfile -ExecutionPolicy Bypass -File with the quoted hook script" ([string]$h.command -cmatch '^powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<ARCHI_MAGIC_ROOT>\\plugins\\core\\hooks\\usage-guard\\adapters\\antigravity-hook\.ps1"$') ([string]$h.command)
     }
     # Replace the placeholder with the worktree root (JSON-escaped) and check that the script exists.
     $filled = $rawT.Replace('<ARCHI_MAGIC_ROOT>', $RepoRoot.Replace('\', '\\'))
