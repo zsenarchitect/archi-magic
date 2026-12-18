@@ -6480,3 +6480,519 @@ export function buildFigureDot(heightFt) {
   b.tube([0, 0, 0], [0, 0, 5.3 * s], 0.48 * s, 0.48 * s, 10);
   return b.build('dot');
 }
+
+// ---- Guided tour, video record and stills (issue #324) ----
+// A scripted camera tour over any model, plus fixed stills for a deck.
+// The pilot page proved the shape: about 75 s, seven shots, eye height
+// 5.2 ft, a 46 degree lens, a level horizon, smoothstep easing on
+// Catmull-Rom paths, 0.35 s fades and one caption per shot. No project
+// data lives here. A page configures the tour in the model file under
+// "simulation": { "tour": { ... } }; with no config, the seven shots
+// come from the model bounds and, when present, the foot-traffic model
+// (lobby, station, room door). The pure logic is here; the page plays
+// it, records it with MediaRecorder and draws the stills. See
+// references/tour-stills.md.
+export const TOUR = {
+  eyeHeightFt: 5.2,       // pilot eye height; 1.5-1.6 m in the issue
+  lensDeg: 46,            // pilot lens, vertical field of view
+  fadeSec: 0.35,          // fade at each shot edge
+  turnRateDegSec: 35,     // heading turn cap for eye-level shots
+  hideNearFt: 3,          // people this near an eye camera are not drawn
+  recordMinHeightPx: 1080,
+  totalSeconds: 75,
+};
+export const TOUR_SHOT_KINDS = ['overview', 'arrival', 'station', 'room',
+  'corridor', 'follow', 'plan-heat', 'custom'];
+
+const tourIsObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const tourNum = (v, d, lo, hi) => (Number.isFinite(v)
+  ? Math.min(hi, Math.max(lo, v)) : d);
+const tourPoint = (p, floorZ) => (Array.isArray(p)
+  && (p.length === 2 || p.length === 3) && p.every(Number.isFinite)
+  ? [p[0], p[1], p.length === 3 ? p[2] : floorZ] : null);
+
+// One raw shot in, a clean shot out, or null when it cannot play. A shot
+// needs a path of two or more points, or one "at" point with a "lookAt".
+function tourShot(raw, index, cfg) {
+  if (!tourIsObject(raw)) return null;
+  const floorZ = cfg.floorZ;
+  let path = Array.isArray(raw.path)
+    ? raw.path.map(p => tourPoint(p, floorZ + cfg.eyeHeightFt)).filter(Boolean)
+    : [];
+  const at = tourPoint(raw.at, floorZ + cfg.eyeHeightFt);
+  if (path.length < 2 && at) path = [at, at.slice()];
+  if (path.length < 2) return null;
+  let look = Array.isArray(raw.lookPath)
+    ? raw.lookPath.map(p => tourPoint(p, floorZ + cfg.eyeHeightFt)).filter(Boolean)
+    : [];
+  const lookAt = tourPoint(raw.lookAt, floorZ + cfg.eyeHeightFt);
+  if (!look.length && lookAt) look = [lookAt];
+  if (!look.length) look = [path[path.length - 1].slice()];
+  const kind = TOUR_SHOT_KINDS.includes(raw.kind) ? raw.kind : 'custom';
+  return {
+    id: simText(raw.id) || 'shot-' + (index + 1),
+    kind,
+    caption: simText(raw.caption) || kind,
+    seconds: tourNum(raw.seconds, 10, 1, 120),
+    path, look,
+    projection: raw.projection === 'parallel' ? 'parallel' : 'perspective',
+    eyeLevel: raw.eyeLevel !== false && kind !== 'overview' && kind !== 'plan-heat',
+    clockHour: Number.isFinite(raw.clockHour)
+      ? Math.round((((raw.clockHour % 24) + 24) % 24) * 10000) / 10000 : null,
+    heat: raw.heat === 'focus' || raw.heat === true ? 'focus'
+      : raw.heat === false ? 'off' : null,
+    followRole: simText(raw.followRole)
+      || (kind === 'follow' ? cfg.followRole : null),
+  };
+}
+
+// The tour config of a model file, with page overrides on top. Bad
+// values fall back to the defaults. Bad shots drop and count.
+export function tourConfig(data, overrides) {
+  const fromFile = tourIsObject(data) && tourIsObject(data.simulation)
+    && tourIsObject(data.simulation.tour) ? data.simulation.tour : {};
+  const raw = Object.assign({}, fromFile,
+    tourIsObject(overrides) ? overrides : {});
+  const cfg = {
+    enabled: raw.enabled !== false,
+    eyeHeightFt: tourNum(raw.eyeHeightFt, TOUR.eyeHeightFt, 3, 8),
+    lensDeg: tourNum(raw.lensDeg, TOUR.lensDeg, 20, 90),
+    fadeSec: tourNum(raw.fadeSec, TOUR.fadeSec, 0, 2),
+    turnRateDegSec: tourNum(raw.turnRateDegSec, TOUR.turnRateDegSec, 5, 180),
+    floorZ: tourNum(raw.floorZ, 0, -1e5, 1e5),
+    followRole: simText(raw.followRole) || 'nurse',
+    shots: [], droppedShots: 0,
+  };
+  if (Array.isArray(raw.shots)) {
+    raw.shots.forEach((shot, i) => {
+      const clean = tourShot(shot, i, cfg);
+      if (clean) cfg.shots.push(clean); else cfg.droppedShots++;
+    });
+  }
+  return cfg;
+}
+
+// Smoothstep easing: slow at both ends of a shot.
+export function tourEase(t) {
+  const u = Math.min(1, Math.max(0, t));
+  return u * u * (3 - 2 * u);
+}
+
+// One point on a Catmull-Rom path through the points, u in 0..1. The
+// path passes through every point. One point stays put.
+export function catmullRomPoint(points, u) {
+  const pts = (points || []).filter(p => Array.isArray(p) && p.length >= 3);
+  if (!pts.length) return [0, 0, 0];
+  if (pts.length === 1) return pts[0].slice();
+  const t = Math.min(1, Math.max(0, u)) * (pts.length - 1);
+  const i = Math.min(pts.length - 2, Math.floor(t));
+  const f = t - i;
+  const p0 = pts[Math.max(0, i - 1)], p1 = pts[i];
+  const p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+  return [0, 1, 2].map(k => 0.5 * ((2 * p1[k])
+    + (-p0[k] + p2[k]) * f
+    + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * f * f
+    + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * f * f * f));
+}
+
+// Build the tour to play. Config shots win. Else seven generic shots
+// from the bounds and the foot-traffic anchors when the page has them:
+// opts { bounds, floorZ, lobby, station, roomDoor, corridor, config }.
+// Points are [x, y] or [x, y, z] in feet. The total is about 75 s.
+export function buildTour(data, opts) {
+  const o = tourIsObject(opts) ? opts : {};
+  const cfg = tourConfig(data, o.config);
+  if (Number.isFinite(o.floorZ)) cfg.floorZ = o.floorZ;
+  if (cfg.shots.length) {
+    return { enabled: cfg.enabled, config: cfg, shots: cfg.shots,
+      totalSeconds: cfg.shots.reduce((s, x) => s + x.seconds, 0),
+      droppedShots: cfg.droppedShots, source: 'config' };
+  }
+  const b = tourIsObject(o.bounds) && Array.isArray(o.bounds.min)
+    ? o.bounds : { min: [0, 0, 0], max: [100, 60, 12] };
+  const cx = (b.min[0] + b.max[0]) / 2, cy = (b.min[1] + b.max[1]) / 2;
+  const spanX = Math.max(10, b.max[0] - b.min[0]);
+  const spanY = Math.max(10, b.max[1] - b.min[1]);
+  const diag = Math.hypot(spanX, spanY);
+  const floorZ = cfg.floorZ;
+  const eye = floorZ + cfg.eyeHeightFt;
+  const anchor = (p, fallback) => {
+    const q = tourPoint(p, floorZ);
+    return q ? [q[0], q[1]] : fallback;
+  };
+  const lobby = anchor(o.lobby, [cx, b.min[1] + spanY * 0.15]);
+  const station = anchor(o.station, [cx, cy]);
+  const roomDoor = anchor(o.roomDoor, [b.min[0] + spanX * 0.25, cy]);
+  const corridor = (Array.isArray(o.corridor) ? o.corridor : [])
+    .map(p => anchor(p, null)).filter(Boolean);
+  const toward = (from, to, dist) => {
+    const dx = to[0] - from[0], dy = to[1] - from[1];
+    const len = Math.hypot(dx, dy) || 1;
+    return [from[0] + dx / len * dist, from[1] + dy / len * dist];
+  };
+  const eyePath = pts => pts.map(p => [p[0], p[1], eye]);
+  const arc = [];
+  for (let i = 0; i <= 4; i++) {
+    const a = (-50 + i * 12) * DEG;
+    arc.push([cx + Math.cos(a) * diag * 0.85, cy + Math.sin(a) * diag * 0.85,
+      floorZ + diag * 0.5]);
+  }
+  const corrPts = corridor.length >= 2 ? corridor
+    : [[b.min[0] + spanX * 0.1, cy], [cx, cy], [b.max[0] - spanX * 0.1, cy]];
+  const raw = [
+    { id: 'overview', kind: 'overview', caption: 'Overview', seconds: 10,
+      path: arc, lookAt: [cx, cy, floorZ] },
+    { id: 'arrival', kind: 'arrival', caption: 'Arrival', seconds: 10,
+      path: eyePath([toward(lobby, station, -18), lobby,
+        toward(lobby, station, 10)]),
+      lookAt: [station[0], station[1], eye] },
+    { id: 'station', kind: 'station', caption: 'The station', seconds: 10,
+      path: eyePath([toward(station, lobby, 16), toward(station, lobby, 9)]),
+      lookAt: [station[0], station[1], eye] },
+    { id: 'room', kind: 'room', caption: 'A room door', seconds: 10,
+      path: eyePath([toward(roomDoor, station, 14),
+        toward(roomDoor, station, 7)]),
+      lookAt: [roomDoor[0], roomDoor[1], eye] },
+    { id: 'corridor', kind: 'corridor', caption: 'The corridor at shift change',
+      seconds: 12, path: eyePath(corrPts),
+      lookPath: eyePath(corrPts.slice(1).concat([corrPts[corrPts.length - 1]])),
+      clockHour: 18.8 },
+    { id: 'follow', kind: 'follow', caption: 'Following a person',
+      seconds: 12, path: eyePath([lobby, station]),
+      lookAt: [station[0], station[1], eye], followRole: cfg.followRole },
+    { id: 'plan-heat', kind: 'plan-heat', caption: 'The plan and its numbers',
+      seconds: 11, projection: 'parallel', heat: 'focus',
+      path: [[cx, cy - diag * 0.2, floorZ + diag], [cx, cy, floorZ + diag]],
+      lookAt: [cx, cy, floorZ] },
+  ];
+  const shots = raw.map((shot, i) => tourShot(shot, i, cfg)).filter(Boolean);
+  return { enabled: cfg.enabled, config: cfg, shots,
+    totalSeconds: shots.reduce((s, x) => s + x.seconds, 0),
+    droppedShots: cfg.droppedShots, source: 'generic' };
+}
+
+// Play a built tour. step(dt, env) moves time; sample(t, env) reads one
+// instant with no state change. env.follow is { pos, heading } of the
+// person a follow shot tracks, in feet and radians; the camera then
+// rides behind that person at eye height. The heading turn of an
+// eye-level shot is capped, so the horizon stays level and calm.
+export function createTourPlayer(tour) {
+  const shots = tour && Array.isArray(tour.shots) ? tour.shots : [];
+  const cfg = (tour && tour.config) || tourConfig(null);
+  const total = shots.reduce((s, x) => s + x.seconds, 0);
+  let time = 0, frozen = false, heading = null, lastShot = -1;
+  const locate = t => {
+    let at = Math.min(Math.max(0, t), Math.max(0, total - 1e-9));
+    for (let i = 0; i < shots.length; i++) {
+      if (at < shots[i].seconds || i === shots.length - 1) {
+        return { shot: shots[i], index: i, local: Math.min(at, shots[i].seconds) };
+      }
+      at -= shots[i].seconds;
+    }
+    return { shot: null, index: -1, local: 0 };
+  };
+  function sample(t, env) {
+    const { shot, index, local } = locate(t);
+    if (!shot) return { done: true, time: t, totalSeconds: total, shotIndex: -1 };
+    const u = tourEase(shot.seconds ? local / shot.seconds : 1);
+    let pos = catmullRomPoint(shot.path, u);
+    let look = catmullRomPoint(shot.look, u);
+    const follow = env && tourIsObject(env.follow) ? env.follow : null;
+    if (shot.followRole && follow && Array.isArray(follow.pos)) {
+      const h = Number.isFinite(follow.heading) ? follow.heading : 0;
+      const eye = cfg.floorZ + cfg.eyeHeightFt;
+      pos = [follow.pos[0] - Math.cos(h) * 7, follow.pos[1] - Math.sin(h) * 7, eye];
+      look = [follow.pos[0] + Math.cos(h) * 6, follow.pos[1] + Math.sin(h) * 6, eye];
+    }
+    if (shot.eyeLevel) { // level horizon: look at eye height
+      pos = [pos[0], pos[1], cfg.floorZ + cfg.eyeHeightFt];
+      look = [look[0], look[1], cfg.floorZ + cfg.eyeHeightFt];
+    }
+    const fadeIn = cfg.fadeSec > 0 ? Math.min(1, local / cfg.fadeSec) : 1;
+    const fadeOut = cfg.fadeSec > 0
+      ? Math.min(1, (shot.seconds - local) / cfg.fadeSec) : 1;
+    return { done: t >= total, time: t, totalSeconds: total,
+      shotIndex: index, shotId: shot.id, kind: shot.kind,
+      caption: shot.caption, local, seconds: shot.seconds,
+      fade: 1 - Math.min(fadeIn, fadeOut),
+      clockHour: shot.clockHour, heat: shot.heat,
+      followRole: shot.followRole, eyeLevel: shot.eyeLevel,
+      camera: { pos, target: look, projection: shot.projection,
+        fov: cfg.lensDeg } };
+  }
+  const player = {
+    totalSeconds: total,
+    sample,
+    get() {
+      const now = sample(time);
+      return { enabled: !!(tour && tour.enabled && shots.length),
+        playing: !frozen && time < total, frozen, time,
+        totalSeconds: total, shotIndex: now.shotIndex,
+        shotId: now.shotId || null, caption: now.caption || null,
+        done: time >= total, source: tour ? tour.source : null,
+        droppedShots: tour ? tour.droppedShots || 0 : 0 };
+    },
+    step(dt, env) {
+      if (!frozen && Number.isFinite(dt) && dt > 0) {
+        time = Math.min(total, time + dt);
+      }
+      const now = sample(time, env);
+      // Cap the heading turn between steps on eye-level shots.
+      if (now.camera && now.eyeLevel) {
+        const dx = now.camera.target[0] - now.camera.pos[0];
+        const dy = now.camera.target[1] - now.camera.pos[1];
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const want = Math.atan2(dy, dx);
+        if (heading === null || now.shotIndex !== lastShot
+          || !Number.isFinite(dt) || dt <= 0) {
+          heading = want;
+        } else {
+          const cap = cfg.turnRateDegSec * DEG * dt;
+          let delta = want - heading;
+          delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+          heading += Math.max(-cap, Math.min(cap, delta));
+        }
+        now.camera.target = [now.camera.pos[0] + Math.cos(heading) * dist,
+          now.camera.pos[1] + Math.sin(heading) * dist, now.camera.pos[2]];
+        now.heading = heading;
+      }
+      lastShot = now.shotIndex;
+      return now;
+    },
+    seek(t, env) {
+      time = Math.min(total, Math.max(0, Number.isFinite(t) ? t : 0));
+      heading = null; lastShot = -1;
+      return player.step(0, env);
+    },
+    freeze(on) { frozen = !!on; return player.get(); },
+    reset() { time = 0; heading = null; lastShot = -1; return player.get(); },
+  };
+  return player;
+}
+
+// The record format: H.264 MP4 where the browser supports it, else
+// WebM. isSupported is MediaRecorder.isTypeSupported in the page.
+export function recordMimeType(isSupported) {
+  const types = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1',
+    'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  if (typeof isSupported !== 'function') return null;
+  return types.find(t => { try { return !!isSupported(t); } catch { return false; } })
+    || null;
+}
+
+// A record canvas size at least 1080 px tall, even numbers, same shape.
+export function recordSize(width, height, minHeight) {
+  const w = Math.max(2, width || 2), h = Math.max(2, height || 2);
+  const min = Number.isFinite(minHeight) ? minHeight : TOUR.recordMinHeightPx;
+  const scale = Math.max(1, min / h);
+  const even = v => Math.max(2, Math.round(v / 2) * 2);
+  return { width: even(w * scale), height: even(h * scale), scale };
+}
+
+// ---- Stills and slide export (issue #324) ----
+// Fixed views for a deck: plan, axon and eye level. The page renders
+// each one to PNG with the stats card and the legend drawn under it,
+// and packs the same pages into one PDF. No new library: the PDF
+// writer below embeds the page JPEGs and writes the text as text.
+export const STILLS = {
+  width: 1920, height: 1080, views: ['plan', 'axon', 'eye'],
+};
+
+// The view state of one still. bounds is { min, max } in feet. opts:
+// { floorZ, at, lookAt, eyeHeightFt, lensDeg, aspect }.
+export function stillView(name, bounds, opts) {
+  const o = tourIsObject(opts) ? opts : {};
+  const state = createViewState();
+  state.aspect = tourNum(o.aspect, STILLS.width / STILLS.height, 0.2, 5);
+  state.fov = tourNum(o.lensDeg, TOUR.lensDeg, 20, 90);
+  const b = tourIsObject(bounds) && Array.isArray(bounds.min)
+    ? bounds : { min: [0, 0, 0], max: [100, 60, 12] };
+  if (name === 'plan') {
+    setNamedView(state, 'top', b);
+  } else if (name === 'axon') {
+    state.azimuth = NAMED_VIEWS.perspective.azimuth;
+    state.elevation = NAMED_VIEWS.perspective.elevation;
+    state.projection = 'parallel';
+    setScene(state, b);
+    fitBounds(state, b);
+  } else if (name === 'eye') {
+    const floorZ = tourNum(o.floorZ, b.min[2], -1e5, 1e5);
+    const eye = floorZ + tourNum(o.eyeHeightFt, TOUR.eyeHeightFt, 3, 8);
+    const cx = (b.min[0] + b.max[0]) / 2, cy = (b.min[1] + b.max[1]) / 2;
+    const at = tourPoint(o.at, eye) || [cx, b.min[1] + 5, eye];
+    const look = tourPoint(o.lookAt, eye) || [cx, cy, eye];
+    const dx = look[0] - at[0], dy = look[1] - at[1];
+    state.projection = 'perspective';
+    state.target = [look[0], look[1], eye];
+    state.distance = Math.max(5, Math.hypot(dx, dy));
+    state.azimuth = Math.atan2(-dy, -dx); // target toward camera
+    state.elevation = 0;
+    setScene(state, b);
+  } else {
+    throw new Error('Unknown still view: ' + name);
+  }
+  return state;
+}
+
+// Stats card lines as [label, value] text pairs. Hospital fields read
+// as on the page card; a generic card keeps the fields it has. No card
+// gives no lines, never invented numbers.
+export function statsCardLines(card) {
+  if (!tourIsObject(card)) return [];
+  const num = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : null);
+  const rows = [];
+  const add = (label, value) => { if (value !== null && value !== undefined) rows.push([label, String(value)]); };
+  add('plan', simText(card.label));
+  add('clock', simText(card.clock));
+  if (Number.isFinite(card.nurseMiles12h)) {
+    add('nurse miles / 12 h', num(card.nurseMiles12h, 2)
+      + (Array.isArray(card.benchmarkMiles12h)
+        ? ' (benchmark ' + card.benchmarkMiles12h.join('-') + ')' : ''));
+  }
+  add('RN room visits / shift', num(card.visitsPerShift, 0));
+  add('rooms / RN', num(card.roomsPerRN, 1));
+  if (Number.isFinite(card.callWaitAvgMin) || Number.isFinite(card.callWaitP90Min)) {
+    add('call wait avg / p90', (num(card.callWaitAvgMin, 1) || '--') + ' / '
+      + (num(card.callWaitP90Min, 1) || '--') + ' min');
+  }
+  if (Number.isFinite(card.callsMade)) {
+    add('calls made / answered / waiting', card.callsMade + ' / '
+      + (card.callsAnswered || 0) + ' / ' + (card.callsWaiting || 0));
+  }
+  if (Number.isFinite(card.dischargesPerHour)) {
+    add('discharges / hour', num(card.dischargesPerHour, 2));
+  }
+  if (Number.isFinite(card.peopleOnFloor)) {
+    add('people on floor / visible', card.peopleOnFloor + ' / '
+      + (card.peopleVisible || 0));
+  }
+  if (card.heat && Number.isFinite(card.heat.lobbyAvg)) {
+    add('heat lobby / corridor', num(card.heat.lobbyAvg, 0) + ' / '
+      + num(card.heat.corridorAvg, 0) + ' s per cell');
+  }
+  if (tourIsObject(card.byRole)) {
+    for (const [role, count] of Object.entries(card.byRole)) {
+      if (Number.isFinite(count)) add(role, count);
+    }
+  }
+  return rows;
+}
+
+// Legend lines: one per role with its colour, plus the heat scale.
+export function legendLines(roles, opts) {
+  const o = tourIsObject(opts) ? opts : {};
+  const lines = (roles || []).filter(r => simText(r))
+    .map(role => ({ label: role, color: roleColor(role) }));
+  if (o.heat !== false) {
+    lines.push({ label: 'heat: time per cell, 98th percentile scale',
+      color: null });
+  }
+  return lines;
+}
+
+// The slide pages: one per still, each with the stats lines and the
+// legend, so a page stands alone in a deck.
+export function slidePages(input) {
+  const o = tourIsObject(input) ? input : {};
+  const stills = Array.isArray(o.stills) ? o.stills : [];
+  const stats = statsCardLines(o.card);
+  const legend = legendLines(o.roles, { heat: o.heat });
+  return stills.map((still, i) => ({
+    index: i,
+    view: simText(still && still.view) || STILLS.views[i] || 'still',
+    title: simText(still && still.title) || simText(o.title) || 'Model',
+    caption: simText(still && still.caption)
+      || (simText(still && still.view) || 'still'),
+    stats, legend,
+  }));
+}
+
+const pdfText = s => String(s === undefined || s === null ? '' : s)
+  .replace(/[^\x20-\x7e]/g, '?')
+  .replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+
+// One PDF from slide pages. Each page: { jpeg, width, height, title,
+// lines } with jpeg a Uint8Array of JPEG bytes. The image fills the
+// top of a 960 x 540 pt page; title and lines write as real text
+// under it. Throws on a page with no JPEG: a silent empty slide is
+// worse than a loud error.
+export function buildPdf(pages) {
+  const list = Array.isArray(pages) ? pages : [];
+  if (!list.length) throw new Error('buildPdf needs at least one page.');
+  const enc = new TextEncoder();
+  const chunks = [];
+  let length = 0;
+  const offsets = [];
+  const push = bytes => { chunks.push(bytes); length += bytes.length; };
+  const pushText = s => push(enc.encode(s));
+  pushText('%PDF-1.4\n');
+  let nextId = 1;
+  // Ids are reserved first so pages can name each other: 1 catalog,
+  // 2 pages, 3 font, then image, content and page per slide.
+  nextId = 4;
+  const pageIds = [];
+  const bodies = [];
+  list.forEach((page, i) => {
+    const jpeg = page && page.jpeg;
+    if (!(jpeg instanceof Uint8Array) || jpeg.length < 4
+      || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
+      throw new Error('Slide page ' + (i + 1) + ' has no JPEG image.');
+    }
+    const w = Math.max(1, Math.floor(page.width) || STILLS.width);
+    const h = Math.max(1, Math.floor(page.height) || STILLS.height);
+    const imageId = nextId++, contentId = nextId++, pageId = nextId++;
+    pageIds.push(pageId);
+    const lines = [pdfText(page.title || 'Model')]
+      .concat((page.lines || []).map(line => pdfText(
+        Array.isArray(line) ? line.join(': ') : line)));
+    let text = 'BT /F1 20 Tf 36 84 Td (' + lines[0] + ') Tj ET\n';
+    lines.slice(1, 9).forEach((line, j) => {
+      text += 'BT /F1 11 Tf 36 ' + (62 - j * 14) + ' Td (' + line + ') Tj ET\n';
+    });
+    const content = 'q 960 0 0 432 0 108 cm /Im' + i + ' Do Q\n' + text;
+    bodies.push([imageId, ['<< /Type /XObject /Subtype /Image /Width ' + w
+      + ' /Height ' + h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8'
+      + ' /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n',
+      jpeg, '\nendstream']]);
+    bodies.push([contentId, '<< /Length ' + enc.encode(content).length
+      + ' >>\nstream\n' + content + 'endstream']);
+    bodies.push([pageId, '<< /Type /Page /Parent 2 0 R'
+      + ' /MediaBox [0 0 960 540] /Resources << /XObject << /Im' + i + ' '
+      + imageId + ' 0 R >> /Font << /F1 3 0 R >> >> /Contents '
+      + contentId + ' 0 R >>']);
+  });
+  const writeObject = (id, body) => {
+    offsets[id] = length;
+    pushText(id + ' 0 obj\n');
+    if (typeof body === 'string') pushText(body);
+    else for (const part of body) {
+      if (typeof part === 'string') pushText(part); else push(part);
+    }
+    pushText('\nendobj\n');
+  };
+  writeObject(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  writeObject(2, '<< /Type /Pages /Kids ['
+    + pageIds.map(id => id + ' 0 R').join(' ') + '] /Count '
+    + pageIds.length + ' >>');
+  writeObject(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  for (const [id, body] of bodies) writeObject(id, body);
+  const xrefAt = length;
+  const count = nextId;
+  let xref = 'xref\n0 ' + count + '\n0000000000 65535 f \n';
+  for (let id = 1; id < count; id++) {
+    xref += String(offsets[id]).padStart(10, '0') + ' 00000 n \n';
+  }
+  pushText(xref + 'trailer\n<< /Size ' + count + ' /Root 1 0 R >>\n'
+    + 'startxref\n' + xrefAt + '\n%%EOF\n');
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
+  return out;
+}
+
+// A safe download file name from a title and an extension.
+export function downloadName(title, ext) {
+  const base = String(title || 'model').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
+  return base + '.' + String(ext || 'bin').replace(/[^a-z0-9]/gi, '');
+}
