@@ -60,6 +60,7 @@ Recipes (the task-specific parts):
 
 - Purge unused types: [recipes/data-and-parameters/purge-unused-types.md](../recipes/data-and-parameters/purge-unused-types.md). Delete named floor, wall, roof or ceiling types and the materials they use, types first. It blocks a type with placed instances and a material that another type still uses (issue #140). A second part deletes unused views, view templates, filters, scope boxes and CAD imports from an `am-model-health` inventory, and blocks anything that a sheet or a view uses.
 
+- Move tags clear of objects: [recipes/annotation-and-dimensions/move-tags-clear-of-objects.md](../recipes/annotation-and-dimensions/move-tags-clear-of-objects.md). Check host bounds, leader changes and measured tag positions in each view.
 - Delete tags by text: [recipes/annotation-and-dimensions/delete-annotations.md](../recipes/annotation-and-dimensions/delete-annotations.md). Use it to delete the tags with one text value (for example a keynote value) in views chosen by name or template. It names the dependents that Revit regenerates (sheets, title blocks, the keynote tracker) and uses a receipt for more than 50 deletions (issues #443, #444).
 
 - Plan views per level: [recipes/sheets-and-views/duplicate-views.md](../recipes/sheets-and-views/duplicate-views.md). Make one plan view for each level from a source view and a view template, with a name rule, then link to the sheet recipes (issues #143, #144, #145).
