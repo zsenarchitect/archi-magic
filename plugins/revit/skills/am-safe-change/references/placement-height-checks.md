@@ -1,0 +1,5 @@
+# Check placement height
+
+For a level based `NewFamilyInstance`, use the intended level and height from the plan. After creation and regeneration, read each instance's level and writable height offset. Check `INSTANCE_FREE_HOST_OFFSET_PARAM` and `INSTANCE_ELEVATION_PARAM` for the applicable parameter; do not assume both exist or can be written. Set the planned offset in Revit internal units and read it back. Stop if the level or offset cannot be verified.
+
+In the rolled back dry run, compare each insertion point and bounding box Z range with the planned values on every level. Report the instance, level, expected and measured values for each mismatch. A bounding box can include geometry beyond the insertion point; compare it with the planned geometry bounds, not the offset alone. Prove the check by setting a deliberately wrong offset in a separate rolled back probe: it must report the error and the original state must be restored. If the family does not support this procedure, report the limitation and stop for review.
