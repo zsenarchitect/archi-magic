@@ -875,6 +875,28 @@ if (Test-Want 'config') {
     } catch { Add-Finding 'SKILLS' 'unchecked' "could not compare personal and plugin skills: $($_.Exception.Message)" 'Run: doctor.ps1 -Only config' }
 }
 
+# A bridge timeout can hide a modal dialog. Inspect the journal without
+# interacting with the Revit window. A historical entry is only a clue.
+if (Test-Want 'tools') {
+    $bridgeLib = Join-Path $PluginRoot 'scripts\lib\revit-bridge-diagnostic.ps1'
+    try {
+        if (-not (Test-Path -LiteralPath $bridgeLib)) { throw 'journal helper not found' }
+        . $bridgeLib
+        $diag = Get-AmRevitBridgeDiagnostic -JournalRoot $JournalRoot
+        if ($diag.Status -eq 'RecentDialog' -and $diag.Id -eq 'TaskDialog_Project_Not_Saved_Recently') {
+            Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' 'journal: save reminder recorded: TaskDialog_Project_Not_Saved_Recently (recent journal entry; confirm in Revit)' 'Ask the architect to check the dialog. Save keeps unsaved changes; Cancel leaves them open without saving. Do not click it.'
+        } elseif ($diag.Status -eq 'RecentDialog') {
+            Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' "recent journal dialog: $($diag.Id) (may already be closed)" 'Check Revit before retrying the bridge.'
+        } elseif ($diag.Status -eq 'Unreadable' -or $diag.Status -eq 'NoJournal') {
+            Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' "journal check $($diag.Status)" 'Check the Revit window and journal before retrying the bridge.'
+        } else {
+            Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' 'no dialog found in the recent journal tail' 'Check Revit before retrying the bridge.'
+        }
+    } catch {
+        Add-Finding 'REVIT_JOURNAL_DIALOG' 'unchecked' "journal check failed: $($_.Exception.GetType().Name)" 'Check the Revit window and journal before retrying the bridge.'
+    }
+}
+
 if (Test-Want 'tools') {
     # git: Claude Code clones the marketplace with it (issue #254).
     try {
