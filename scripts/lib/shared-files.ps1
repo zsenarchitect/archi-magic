@@ -99,6 +99,7 @@ $AmSharedFiles = @(
     @{ Source = 'scripts/lib/am-standards-state.ps1'; Copy = 'plugins/core/scripts/lib/am-standards-state.ps1' },
     # am-doctor (core) reads the add-in trust helper at the plugin root the same way.
     @{ Source = 'scripts/lib/revit-addin-trust.ps1'; Copy = 'plugins/core/scripts/lib/revit-addin-trust.ps1' },
+    @{ Source = 'scripts/lib/revit-bridge-diagnostic.ps1'; Copy = 'plugins/core/scripts/lib/revit-bridge-diagnostic.ps1' },
     @{ Source = 'scripts/record-standards-check.ps1'; Copy = 'plugins/core/scripts/record-standards-check.ps1' },
     # Cross-plugin skill files (plan section A.5): the reader skill holds a checked copy.
     @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/render-table.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/render-table.ps1' },

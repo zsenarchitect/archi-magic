@@ -10,6 +10,8 @@ A worker subagent does not get the session rules. The main session copies these 
 6. In the report, give the exact error text of every failed run, and say which table row you used.
 7. For placement or layout, list existing elements to delete or replace by room before the first dry run. If a client count conflicts with the architect's layout, ask the main session to obtain the architect's decision. Keep existing elements until the exact delete list is approved. Save type, point, rotation and offset to a restore file before deletion. Report all dry-run dependent categories and counts, including groups, arrays and constraint dimensions without an owner view. Stop on extra or unreadable IDs.
 
+8. If the bridge returns HTTP 504 or no answer, stop retries. Ask the main session to run `am-doctor` with `-Only tools` and check the Revit journal. A journal entry may be old. Ask the architect to check the dialog. Save keeps unsaved changes; Cancel leaves them open without saving. Never click the dialog.
+
 ## Windows shell traps
 
 Copy these lines into the brief too.
