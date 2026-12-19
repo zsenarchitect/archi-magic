@@ -8,6 +8,7 @@ A worker subagent does not get the session rules. The main session copies these 
 4. Never answer or replace Keep/Discard in Revit. Only the user decides.
 5. Write each script to a file with the file tool, with LF line ends only (issue #469). Do not use shell heredocs.
 6. In the report, give the exact error text of every failed run, and say which table row you used.
+7. For placement or layout, list existing elements to delete or replace by room before the first dry run. If a client count conflicts with the architect's layout, ask the main session to obtain the architect's decision. Keep existing elements until the exact delete list is approved. Save type, point, rotation and offset to a restore file before deletion. Report all dry-run dependent categories and counts, including groups, arrays and constraint dimensions without an owner view. Stop on extra or unreadable IDs.
 
 ## Windows shell traps
 
