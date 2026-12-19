@@ -39,6 +39,14 @@
   places where the release check gives no notice (release call failed, unusable tag, installed equals the
   release). It never updates anything. Test parameters: -MarketplacesDir, -KnownMarketplacesJson.
 
+  Auto-update nudge: when auto-update for the archi-magic marketplace is off (read through
+  scripts\lib\am-autoupdate.ps1: settings.json extraKnownMarketplaces, then known_marketplaces.json),
+  and the marketplace is added, the hook adds one short line to additionalContext. The line tells
+  Claude to offer the am-welcome auto-update step (scripts\auto-update.ps1 -Action set, only after the
+  user says yes). At most once per day (stamp: <CacheDir>\autoupdate-nudge.json). It rides with an
+  update notice or goes out alone. The hook itself never writes settings.json.
+  Test parameters: -ClaudeSettingsJson, -NowUtc (an ISO time for the once-per-day stamp).
+
   Test parameters: -PluginRoot, -CacheDir, -LatestTag (skips the network), -ApiUrl, -InstalledPluginsJson,
   -LatestSkills (comma-separated names, skips the skills call), -SkillsApiUrl ({0} = tag). With
   -LatestTag, the skills call runs only when -SkillsApiUrl is given too, so tests stay offline.
@@ -53,7 +61,9 @@ param(
     [string]$LatestSkills = '',
     [string]$SkillsApiUrl = 'https://api.github.com/repos/zsenarchitect/archi-magic/contents/skills?ref={0}',
     [string]$MarketplacesDir = '',
-    [string]$KnownMarketplacesJson = ''
+    [string]$KnownMarketplacesJson = '',
+    [string]$ClaudeSettingsJson = '',
+    [string]$NowUtc = ''
 )
 $ErrorActionPreference = 'Stop'
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -123,6 +133,55 @@ function Get-MarketplaceSha([string]$Market) {
     return ''
 }
 
+$script:Nudge = ''
+$script:NudgeSent = $false
+function Write-HookOut([string]$User, [string]$Ctx) {
+    # One JSON object on stdout. The auto-update nudge rides along in additionalContext.
+    if ($script:Nudge -and -not $script:NudgeSent) {
+        $Ctx = if ($Ctx) { $Ctx + ' ' + $script:Nudge } else { $script:Nudge }
+        $script:NudgeSent = $true
+    }
+    $out = [ordered]@{}
+    if ($User) { $out.systemMessage = $User }
+    $out.hookSpecificOutput = [ordered]@{ hookEventName = 'SessionStart'; additionalContext = $Ctx }
+    [Console]::Out.Write((New-Object PSObject -Property $out | ConvertTo-Json -Compress -Depth 3))
+}
+function Complete-Hook {
+    # Every exit after the nudge check: send a nudge that no notice carried, then exit 0.
+    if ($script:Nudge -and -not $script:NudgeSent) { Write-HookOut '' '' }
+    exit 0
+}
+
+function Get-AutoUpdateNudge([string]$Market) {
+    # The nudge text, or '' when auto-update is on, the marketplace is not added, or a nudge went out today.
+    try {
+        if (-not $CacheDir) { return '' }
+        . (Join-Path $PSScriptRoot '..\scripts\lib\am-autoupdate.ps1')
+        $kmj = $KnownMarketplacesJson
+        if (-not $kmj) { $kmj = Get-AmAutoUpdateKnownPath }
+        $st = Get-AmAutoUpdateState -SettingsPath $ClaudeSettingsJson -KnownPath $kmj -Market $Market
+        if ($st.On -or -not $st.MarketKnown) { return '' }
+        $now = if ($NowUtc) { [datetime]::Parse($NowUtc).ToUniversalTime() } else { (Get-Date).ToUniversalTime() }
+        $today = $now.ToString('yyyy-MM-dd')
+        $stamp = Join-Path $CacheDir 'autoupdate-nudge.json'
+        if (Test-Path -LiteralPath $stamp) {
+            try { if ([string](([IO.File]::ReadAllText($stamp) | ConvertFrom-Json).last_nudge) -eq $today) { return '' } } catch { }
+        }
+        if (-not (Test-Path -LiteralPath $CacheDir)) { New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null }
+        # UTF-8 without a byte-order mark (issue #253).
+        [IO.File]::WriteAllText($stamp, ('{"last_nudge":"' + $today + '"}'), (New-Object Text.UTF8Encoding $false))
+        Write-Log 'info' 'Auto-update is off: nudge added' @{ settings = $st.Settings; known = $st.Known }
+        $auScript = Join-Path $PluginRoot 'scripts\auto-update.ps1'
+        return "archi-magic auto-update is off ($($st.Settings) in settings.json, $($st.Known) in known_marketplaces.json). " +
+               'Most users never open the plugin settings, so they keep an old copy. Offer once, in plain words, to turn it on (the am-welcome auto-update step). ' +
+               "Only after the user says yes, run: powershell -NoProfile -ExecutionPolicy Bypass -File `"$auScript`" -Action set. " +
+               'Or the user can choose /plugin > Marketplaces > archi-magic > Enable auto-update. It applies after a restart or /reload-plugins. Do not ask again in this session.'
+    } catch {
+        Write-Log 'warn' ('Update check: auto-update nudge skipped: ' + $_.Exception.Message) $null
+        return ''
+    }
+}
+
 function Show-LocalNotice {
     # One short notice when an installed plugin is not at the commit of the local marketplace clone.
     # Returns $true when it wrote the notice. Never throws.
@@ -141,11 +200,7 @@ function Show-LocalNotice {
                 'Then type /reload-plugins (or start a new session).'
         $ctx = "archi-magic is out of date: $list. Skills in this session can be older than the repository text. " +
                'Tell the user once; update only when the user asks: "claude plugin update archi-magic@archi-magic", then /reload-plugins.'
-        $out = [ordered]@{
-            systemMessage      = $user
-            hookSpecificOutput = [ordered]@{ hookEventName = 'SessionStart'; additionalContext = $ctx }
-        }
-        [Console]::Out.Write((New-Object PSObject -Property $out | ConvertTo-Json -Compress -Depth 3))
+        Write-HookOut $user $ctx
         return $true
     } catch {
         Write-Log 'warn' ('Update check: local notice failed: ' + $_.Exception.Message) $null
@@ -176,6 +231,8 @@ try {
     } catch { Write-Log 'warn' ('Update check: installed plugins not read: ' + $_.Exception.Message) $null }
     if ($installed.Count -eq 0) { $installed = @(@{ Name = $parent; Sha = $self; Path = $PluginRoot; Market = '' }) }
     $versionKey = (@($installed | ForEach-Object { "$($_.Name)=$($_.Sha)" } | Sort-Object) -join ',')
+    $nudgeMarket = @($installed | Where-Object { $_.Market } | ForEach-Object { [string]$_.Market } | Select-Object -First 1)
+    $script:Nudge = Get-AutoUpdateNudge $(if ($nudgeMarket.Count) { $nudgeMarket[0] } else { 'archi-magic' })
 
     $cacheFile = if ($CacheDir) { Join-Path $CacheDir 'update-check.json' } else { '' }
     $tag = $LatestTag
@@ -210,7 +267,7 @@ try {
         } catch {
             Write-Log 'warn' ('Update check skipped: ' + $_.Exception.Message) @{ installed = $versionKey }
             [void](Show-LocalNotice)
-            exit 0
+            Complete-Hook
         }
         # Keep skill names cached for this same tag; drop them for another tag.
         if ($c -and $c.latest_skills_tag -eq $tag) { Save-Cache $tag @($c.latest_skills) } else { Save-Cache '' @() }
@@ -220,11 +277,11 @@ try {
     if (-not $m.Success) {
         Write-Log 'warn' "Update check: unexpected release tag '$tag'" @{ installed = $versionKey }
         [void](Show-LocalNotice)
-        exit 0
+        Complete-Hook
     }
     $latest = $m.Groups[1].Value
     $stale = @($installed | Where-Object { $_.Sha -ne $latest })
-    if ($stale.Count -eq 0) { [void](Show-LocalNotice); exit 0 }
+    if ($stale.Count -eq 0) { [void](Show-LocalNotice); Complete-Hook }
 
     # Skills in the latest release that no installed archi-magic copy has. Never fails the notice.
     $missing = @()
@@ -280,12 +337,9 @@ try {
             'If the user asks about it: run "claude plugin marketplace update archi-magic" then "claude plugin update archi-magic@archi-magic", or use the menu (/plugin > Marketplaces > archi-magic > Update marketplace, or Installed > the plugin > Update now), then /reload-plugins, which also installs any new dependency. ' +
             'Install commands must use the qualified name, for example archi-magic@archi-magic. ' +
             '"/plugin marketplace update archi-magic" alone refreshes the listing only and does not update the plugin. Do not update plugins without the user asking.'
-    $out = [ordered]@{
-        systemMessage      = $user
-        hookSpecificOutput = [ordered]@{ hookEventName = 'SessionStart'; additionalContext = $ctx }
-    }
-    [Console]::Out.Write((New-Object PSObject -Property $out | ConvertTo-Json -Compress -Depth 3))
+    Write-HookOut $user $ctx
 } catch {
     Write-Log 'error' ('Update check failed: ' + $_.Exception.Message) $null
 }
+if ($script:Nudge -and -not $script:NudgeSent) { try { Write-HookOut '' '' } catch { } }
 exit 0

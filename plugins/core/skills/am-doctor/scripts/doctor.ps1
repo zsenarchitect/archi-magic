@@ -35,7 +35,7 @@
     addins (Revit add-in security dialog: which add-in makes Revit ask "Always Load / Load Once /
             Do Not Load" at start; read only; helper scripts\lib\revit-addin-trust.ps1),
     config (Claude Code JSON files with a byte-order mark or bad JSON, personal skill copies that
-            shadow a plugin skill; issue #253),
+            shadow a plugin skill; issue #253; marketplace auto-update off: AUTOUPDATE_OFF),
     tools  (git, gh sign-in, a real Python and not only the Microsoft Store alias; issue #254).
   -GitExe / -GhExe / -PythonExe / -PyExe: a path to use instead of the PATH search; 'none' = not
     installed. -PyExe is the Python Launcher (run as 'py -3'). With -PythonExe or -PyExe, the doctor
@@ -46,6 +46,9 @@
   -Fix CONFIG_BOM copies each Claude Code JSON file that starts with a byte-order mark to
     %LOCALAPPDATA%\archi-magic\backups\am-doctor\<timestamp>\ (-DoctorBackupRoot), then writes it
     again as UTF-8 without a byte-order mark. Ask the user first.
+  -Fix AUTOUPDATE_OFF runs ..\..\..\scripts\auto-update.ps1 -Action set on -ClaudeSettingsJson: it keeps a
+    backup copy of settings.json, then writes extraKnownMarketplaces.archi-magic.autoUpdate = true
+    (UTF-8 without a byte-order mark). It never writes a file under plugins\. Ask the user first.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1
@@ -57,7 +60,7 @@ param(
     [ValidateSet('', 'PY7_MISSING', 'PY7_UPDATE', 'REPOINT_NEEDED', 'YEAR_NOT_ATTACHED', 'INSTALL_CRASH', 'AGENT_DISABLED', 'AGENT_NOT_RESPONDING',
         'AGENT_BLOCKED_DIALOG', 'AGENT_BUSY_SESSION', 'NO_MODEL_OPEN', 'MCP_MISSING', 'MCP_WRONG_PATH', 'POLICY_AUTO', 'DOCS_OFFLINE', 'DEPS_MISSING', 'HEADLESS_OLD_PYREVIT',
         'ADDIN_NAME_CLASH', 'ADDIN_DUPLICATE', 'ADDIN_OTHER_ID', 'ADDIN_SHARED_ID', 'ADDIN_SECURITY_DIALOG',
-        'CONFIG_BOM', 'CONFIG_BAD_JSON', 'SKILL_SHADOW', 'GIT_MISSING', 'GH_MISSING', 'GH_SIGNED_OUT', 'PYTHON_MISSING', 'PYTHON_PYREVIT_ONLY', 'PYTEST_MISSING')]
+        'CONFIG_BOM', 'CONFIG_BAD_JSON', 'SKILL_SHADOW', 'AUTOUPDATE_OFF', 'GIT_MISSING', 'GH_MISSING', 'GH_SIGNED_OUT', 'PYTHON_MISSING', 'PYTHON_PYREVIT_ONLY', 'PYTEST_MISSING')]
     [string]$Fix = '',
     [switch]$Report,
     [switch]$OpenIssue,
@@ -411,6 +414,7 @@ $FixMap = @{
     # Issue #253: Claude Code JSON files and personal skill copies.
     CONFIG_BOM           = @{ Kind = 'config'; Text = 'doctor -Fix CONFIG_BOM (copies the file to a backup folder, then writes it again as UTF-8 without the byte-order mark). Then type /reload-plugins or restart the Claude app.' }
     CONFIG_BAD_JSON      = @{ Kind = 'manual'; Text = 'Do not edit files under ~/.claude/plugins by hand. For a plugins file: rename it (keep it as a backup), then add the marketplace again with /plugin marketplace add zsenarchitect/archi-magic. For settings.json: show the user the file and fix the JSON with their approval. To see the error: Get-Content -Raw <file> | ConvertFrom-Json' }
+    AUTOUPDATE_OFF       = @{ Kind = 'autoupdate'; Text = 'doctor -Fix AUTOUPDATE_OFF (runs scripts\auto-update.ps1 -Action set: keeps a backup copy of settings.json, then turns on auto-update for archi-magic). Or: /plugin > Marketplaces > archi-magic > Enable auto-update. It applies after a restart or /reload-plugins.' }
     SKILL_SHADOW         = @{ Kind = 'manual'; Text = 'Ask the user. Move each copy out of the personal skills folder (keep it as a backup) unless they edit it on purpose, then type /reload-plugins. The plugin copy updates; a personal copy does not.' }
     # Issue #254: programs that the install steps and some skills need.
     GIT_MISSING          = @{ Kind = 'manual'; Text = 'Install git for your user (no admin): winget install --id Git.Git --exact --scope user. Then restart the Claude app so the new PATH loads. Claude Code needs git to add and update the archi-magic marketplace.' }
@@ -455,6 +459,19 @@ if ($Fix -eq 'CONFIG_BOM') {
     Write-Host '[am-doctor] Next: type /reload-plugins in Claude Code, or restart the Claude app. Then run the doctor again.'
     $lvl = if ($code -eq 0) { 'info' } else { 'error' }
     Write-AmLog -Skill 'am-doctor' -Step 'fix' -Level $lvl -Message 'Fix CONFIG_BOM finished.' -ExitCode $code
+    exit $code
+}
+
+if ($Fix -eq 'AUTOUPDATE_OFF') {
+    $au = [IO.Path]::GetFullPath((Join-Path $PluginRoot 'scripts\auto-update.ps1'))
+    if (-not (Test-Path -LiteralPath $au)) { Write-Host "[am-doctor] Fix not available: $(Redact $au) not found."; exit 2 }
+    Write-Host '[am-doctor] Running fix for AUTOUPDATE_OFF: auto-update.ps1 -Action set'
+    Write-AmLog -Skill 'am-doctor' -Step 'fix' -Level 'info' -Message 'Fix AUTOUPDATE_OFF started: auto-update.ps1 -Action set'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $au -Action set -SettingsJson $ClaudeSettingsJson
+    $code = $LASTEXITCODE
+    $lvl = if ($code -eq 0) { 'info' } else { 'error' }
+    Write-AmLog -Skill 'am-doctor' -Step 'fix' -Level $lvl -Message 'Fix AUTOUPDATE_OFF finished.' -ExitCode $code
+    Write-Host "[am-doctor] Fix AUTOUPDATE_OFF exit code $code. Type /reload-plugins or restart Claude Code, then run the doctor again."
     exit $code
 }
 
@@ -849,6 +866,16 @@ if (Test-Want 'config') {
         if ($okList.Count) { Add-Finding 'CONFIG' 'ok' "no byte-order mark, valid JSON: $($okList -join ', ')$(if ($notFound.Count) { " (not found: $($notFound -join ', '))" })" '-' }
         elseif ($notFound.Count -eq 3) { Add-Finding 'CONFIG' 'info' "no Claude Code JSON file found ($($notFound -join ', ')) in $(Redact (Split-Path -Parent $ClaudeSettingsJson))" '-' }
     } catch { Add-Finding 'CONFIG' 'unchecked' "could not read the Claude Code JSON files: $($_.Exception.Message)" 'Run: doctor.ps1 -Only config' }
+
+    # Marketplace auto-update. Claude Code leaves it off for third-party marketplaces, and most users
+    # never open /plugin, so they keep an old copy. Shared reader: scripts\lib\am-autoupdate.ps1.
+    try {
+        . (Join-Path $PluginRoot 'scripts\lib\am-autoupdate.ps1')
+        $au = Get-AmAutoUpdateState -SettingsPath $ClaudeSettingsJson -KnownPath $KnownMarketplacesJson -Market 'archi-magic'
+        if ($au.On) { Add-Finding 'AUTOUPDATE' 'ok' "auto-update for archi-magic is on: $($au.Reason)" '-' }
+        elseif ($au.MarketKnown) { Add-Finding 'AUTOUPDATE_OFF' 'warn' "auto-update for archi-magic is off: $($au.Reason). New skills and fixes arrive only by a manual update" $FixMap.AUTOUPDATE_OFF.Text }
+        else { Add-Finding 'AUTOUPDATE' 'info' "the archi-magic marketplace is not in known_marketplaces.json (a source checkout, or not added yet); auto-update not checked" '-' }
+    } catch { Add-Finding 'AUTOUPDATE' 'unchecked' "could not read the auto-update setting: $($_.Exception.Message)" 'Run: scripts\auto-update.ps1 -Action get' }
 
     # Personal skill copies (%USERPROFILE%\.claude\skills\<name>) with the name of a plugin skill. Both
     # copies load, and the personal one does not update, so they drift (issue #253).

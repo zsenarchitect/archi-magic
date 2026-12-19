@@ -62,7 +62,7 @@ This was seen on one Revit 2026.4 computer. It is not tested on Revit 2024 or 20
 5. Close with these points:
    - Every model change needs their **Keep/Discard** approval in Revit. The setup sets the agent policy to `ask`. To see or change the policy later, see "Agent policy" in `am-doctor`. Change it only when the user asks.
    - Anything the agent reads from the model is sent to the AI provider (see step 0), so only use it on projects where that's allowed.
-   - Turn on auto-update for archi-magic, so the user always gets the newest version. Third-party marketplaces have it off by default. Offer the settings route: add this entry to `~/.claude/settings.json`. Merge it with the settings that are already there; do not replace the whole file.
+   - Turn on auto-update for archi-magic, so the user always gets the newest version. Third-party marketplaces have it off by default. `am-welcome` checks it and offers it (`archi-magic-core` script `scripts/auto-update.ps1 -Action get|set`). If am-welcome did not do it yet, offer the same script route, or the settings route: add this entry to `~/.claude/settings.json`. Merge it with the settings that are already there; do not replace the whole file.
      ```json
      {"extraKnownMarketplaces":{"archi-magic":{"source":{"source":"github","repo":"zsenarchitect/archi-magic"},"autoUpdate":true}}}
      ```

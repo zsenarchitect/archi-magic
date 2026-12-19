@@ -18,7 +18,7 @@ archi-magic ships in parts. The core skills work on their own. The Revit skills 
 
 ## Step 1: Check the setup (read-only)
 
-Run check 3 first. It decides which other checks apply. Then run the checks for the installed parts, and checks 6 to 8. The checks do not change anything.
+Run check 3 first. It decides which other checks apply. Then run the checks for the installed parts, and checks 6 to 9. The checks do not change anything.
 
 3. `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\scripts\list-skills.ps1"` - prints one `name<TAB>description<TAB>mode` line for each installed am-* skill, from every installed archi-magic plugin (am-welcome is not included). `mode` is `user-only` for a skill that the user starts with a slash command (for example `/am-grill-me`), otherwise `auto`. This output is the only source for what archi-magic can do, and for which parts are installed. Do not name a capability from memory, the README or the marketplace text.
    - **Revit part installed:** the list has `am-pyrevit7-setup` or `am-safe-change`. Run checks 1, 2, 4 and 5. Steps 2 to 6 use their Revit parts.
@@ -31,10 +31,22 @@ Run check 3 first. It decides which other checks apply. Then run the checks for 
 6. `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\scripts\office-paths.ps1" -Action get` - prints the saved locations of the office files, or `none`. See "Office files" below.
 7. `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\scripts\language.ps1" -Action get` - prints the saved language, or `not-set`. If it prints `not-set`, do the "Language" step below before you talk. If it prints a language, write to the user in that language from now on.
 8. `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\scripts\orchestration.ps1" -Action get` - prints `enabled`, `disabled` or `not-set`. The default is off. This preference applies only to this user account.
+9. `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\..\..\scripts\auto-update.ps1" -Action get` - prints `on` or `off` on the first line, then the reason. If it prints `off`, do the "Auto-update" step below.
 
 If a check fails or you cannot run it, treat that part as "not set up". Do not tell the user about the commands unless they ask.
 
 Do not edit files under `~/.claude/plugins/` by hand (for example `known_marketplaces.json`), also not to turn on auto-update. Use `/plugin` (Marketplaces > archi-magic > Enable auto-update), or the `extraKnownMarketplaces` entry in `settings.json`. A hand edit in Windows PowerShell 5.1 adds a byte-order mark. Then Claude Code cannot read the file, and no plugin loads. If this session lists no `archi-magic:` skills, or `/reload-plugins` reports errors, see "When archi-magic does not load" in `am-doctor`.
+
+## Auto-update: get new versions by itself
+
+Claude Code leaves auto-update off for third-party plugins such as archi-magic. Most users never open the plugin settings. Then they keep an old copy and miss new skills and fixes.
+
+When check 9 prints `off`, ask once with AskUserQuestion: "archi-magic can update by itself at each session start. Turn on auto-update?"
+
+- "Turn on auto-update (Recommended)": run `auto-update.ps1 -Action set` (same folder as check 9). The script keeps a backup copy of `settings.json`. Then it writes `"autoUpdate": true` into `extraKnownMarketplaces.archi-magic` in the user `settings.json` and keeps all other settings. Tell the user that it applies after a restart of Claude Code or after `/reload-plugins`.
+- "Not now": change nothing. Do not ask again in this session.
+
+If the script fails (exit 1), change nothing by hand. Give the user the menu steps: type `/plugin`, open the **Marketplaces** tab, select **archi-magic**, choose **Enable auto-update**. The menu is also the way for a user who does not want a script to change `settings.json`.
 
 ## Language: how skills talk to you
 

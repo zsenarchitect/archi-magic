@@ -25,6 +25,8 @@ function Invoke-Hook([string]$pluginRoot, [string[]]$extra = @(), [string]$json 
     # Never the real marketplace clone: default to folders that do not exist.
     if ($extra -notcontains '-MarketplacesDir') { $extra = @($extra) + @('-MarketplacesDir', (Join-Path $Root 'no-marketplaces')) }
     if ($extra -notcontains '-KnownMarketplacesJson') { $extra = @($extra) + @('-KnownMarketplacesJson', (Join-Path $Root 'no-known-marketplaces.json')) }
+    # Never the real settings.json (auto-update nudge): default to a path that does not exist.
+    if ($extra -notcontains '-ClaudeSettingsJson') { $extra = @($extra) + @('-ClaudeSettingsJson', (Join-Path $Root 'no-settings.json')) }
     $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Hook -PluginRoot $pluginRoot -CacheDir $cache -InstalledPluginsJson $json @extra 2>&1 | Out-String
     return @{ Code = $LASTEXITCODE; Out = $out.Trim() }
 }
@@ -264,6 +266,50 @@ try {
     $r = Invoke-Hook $installedRoot @('-ApiUrl', $Offline, '-MarketplacesDir', $mkts) $one
     Remove-Item Env:\ARCHI_MAGIC_NO_UPDATE_CHECK
     Assert-True 'opt-out: no local notice' ($r.Out -eq '') $r.Out
+
+    # 28-32. Auto-update nudge (at most once per day, never writes settings.json).
+    $nudgeKm = Join-Path $Root 'nudge-known.json'
+    $nudgeSet = Join-Path $Root 'nudge-settings.json'
+    $noBom = New-Object Text.UTF8Encoding $false
+    [IO.File]::WriteAllText($nudgeKm, '{"archi-magic":{"source":{"source":"github","repo":"zsenarchitect/archi-magic"},"installLocation":"x"}}', $noBom)
+    [IO.File]::WriteAllText($nudgeSet, '{"theme":"dark"}', $noBom)
+    $setBefore = [IO.File]::ReadAllText($nudgeSet)
+    $stampFile = Join-Path $Root 'cache\autoupdate-nudge.json'
+    Remove-Item -Force -ErrorAction SilentlyContinue $stampFile
+    $nArgs = @('-LatestTag', "r2026.10.22-$Old", '-KnownMarketplacesJson', $nudgeKm, '-ClaudeSettingsJson', $nudgeSet, '-NowUtc', '2026-12-19T10:00:00Z')
+
+    # 28. Up to date, auto-update off: the nudge goes out alone (additionalContext only, no systemMessage).
+    $r = Invoke-Hook $installedRoot $nArgs
+    $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { }
+    Assert-True 'nudge: valid JSON, exit 0' ($r.Code -eq 0 -and $null -ne $j) $r.Out
+    Assert-True 'nudge: additionalContext offers auto-update.ps1 -Action set after a yes' ($j -and $j.hookSpecificOutput.additionalContext -match 'auto-update is off' -and $j.hookSpecificOutput.additionalContext -match 'auto-update\.ps1" -Action set' -and $j.hookSpecificOutput.additionalContext -match 'Only after the user says yes') $r.Out
+    Assert-True 'nudge: no systemMessage' ($j -and -not $j.PSObject.Properties['systemMessage']) $r.Out
+    Assert-True 'nudge: settings.json not changed' ([IO.File]::ReadAllText($nudgeSet) -eq $setBefore) ([IO.File]::ReadAllText($nudgeSet))
+
+    # 29. Same day again: no nudge, no output.
+    $r = Invoke-Hook $installedRoot $nArgs
+    Assert-True 'nudge: once per day' ($r.Code -eq 0 -and $r.Out -eq '') $r.Out
+
+    # 30. Next day, outdated: one JSON object, the update notice plus the nudge.
+    $nArgs2 = @('-LatestTag', "r2026.10.22-$New", '-KnownMarketplacesJson', $nudgeKm, '-ClaudeSettingsJson', $nudgeSet, '-NowUtc', '2026-12-20T10:00:00Z')
+    $r = Invoke-Hook $installedRoot $nArgs2
+    $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { }
+    Assert-True 'nudge: rides with the update notice' ($j -and $j.systemMessage -match $New -and $j.hookSpecificOutput.additionalContext -match 'out of date' -and $j.hookSpecificOutput.additionalContext -match 'auto-update is off') $r.Out
+
+    # 31. Auto-update on (settings.json, or known_marketplaces.json from the /plugin menu): no nudge.
+    Remove-Item -Force -ErrorAction SilentlyContinue $stampFile
+    [IO.File]::WriteAllText($nudgeSet, '{"extraKnownMarketplaces":{"archi-magic":{"autoUpdate":true}}}', $noBom)
+    $r = Invoke-Hook $installedRoot $nArgs
+    Assert-True 'nudge: settings autoUpdate true -> no output' ($r.Code -eq 0 -and $r.Out -eq '') $r.Out
+    [IO.File]::WriteAllText($nudgeSet, '{}', $noBom)
+    [IO.File]::WriteAllText($nudgeKm, '{"archi-magic":{"installLocation":"x","autoUpdate":true}}', $noBom)
+    $r = Invoke-Hook $installedRoot $nArgs
+    Assert-True 'nudge: known_marketplaces autoUpdate true -> no output' ($r.Code -eq 0 -and $r.Out -eq '') $r.Out
+
+    # 32. Marketplace not added (no known_marketplaces entry): no nudge.
+    [IO.File]::WriteAllText($nudgeKm, '{"other":{"installLocation":"x"}}', $noBom)
+    $r = Invoke-Hook $installedRoot $nArgs
+    Assert-True 'nudge: marketplace not added -> no output' ($r.Code -eq 0 -and $r.Out -eq '') $r.Out
 } finally {
     Remove-Item Env:\ARCHI_MAGIC_LOG_DIR -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Root
