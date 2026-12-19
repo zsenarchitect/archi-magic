@@ -1,6 +1,6 @@
 ---
 name: am-revit-api-docs
-description: Look up the Revit API (classes, methods, properties, enums, events, exceptions) in the version-exact RevitAPI.xml and RevitAPIUI.xml shipped with each installed Revit year. Checks that a member exists in the user's Revit year, reads its signature, parameters and remarks, and compares years (for example 2024 vs 2026). Use when the user asks "revit api", "does Revit have a method for", "what does <Revit class/member> do", "signature of", "which Revit version added/removed", "revitapidocs", "compare the Revit API between years", or when no Revit is connected. When the pyrevit MCP is connected to the same Revit year, call its lookup_revit_api tool first. NOT for pyRevit library, forms, bundles or CLI questions (use am-pyrevit-docs), and NOT for running code in Revit (use the pyrevit MCP tools).
+description: Look up the Revit API (classes, methods, properties, enums, events, exceptions) in the version-exact RevitAPI.xml and RevitAPIUI.xml shipped with each installed Revit year. Checks that a member exists in the user's Revit year, reads its signature, parameters and remarks, and compares years (for example 2024 vs 2026). Use when the user asks "revit api", "does Revit have a method for", "what does <Revit class/member> do", "signature of", "which Revit version added/removed", "revitapidocs", "compare the Revit API between years", "Autodesk Revit MCP server", or when no Revit is connected. When the pyrevit MCP is connected to the same Revit year, call its lookup_revit_api tool first. NOT for pyRevit library, forms, bundles or CLI questions (use am-pyrevit-docs), and NOT for running code in Revit (use the pyrevit MCP tools).
 metadata:
   layer: "L1"
   app: "revit"
@@ -21,7 +21,7 @@ Ground Revit API answers in the documentation for the **Revit version the user a
 | The `pyrevit` MCP tools are in this session and Revit is open in the year you need | `lookup_revit_api(name="Wall.Create")` (asks the running Revit), plus pyRevit's built-in skills: `get_skill(name="revit-scripting")` and `get_skill(name="pyrevit-library")` | The local search below, to quote the exact XML doc text |
 | Another Revit year, no Revit open, offline, or comparing years | The local search below (`-Year`, `-AllYears`) | revitapidocs.com |
 
-The pyrevit MCP tools can be deferred. Load them with ToolSearch (for example `select:mcp__pyrevit__lookup_revit_api`) before you decide they are absent.
+The pyrevit MCP tools can be deferred. Load them with ToolSearch (for example `select:mcp__pyrevit__lookup_revit_api`) before you decide they are absent. Autodesk's own Revit Public MCP Server (Revit 2027.2 and later, Technical Preview) is a different server, with tools such as `query_model` and `get_element_data`. For its tools, limits and setup, read [references/autodesk-revit-mcp.md](references/autodesk-revit-mcp.md). Keep pyRevit for archi-magic work, and do not change a model with its Write or Experimental tools: model changes go through `am-safe-change`.
 
 ## Sources, in order
 
