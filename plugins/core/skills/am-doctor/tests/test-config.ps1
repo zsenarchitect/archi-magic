@@ -21,6 +21,9 @@
     7. Personal skill copies: a copy of am-doctor (this plugin), a folder with the frontmatter
        name am-feedback, a copy of a skill from another installed plugin -> SKILL_SHADOW warn that
        names all three and not the own skill. No copies -> SKILLS ok.
+    8. Auto-update off (marketplace added, no autoUpdate): AUTOUPDATE_OFF warn. -Fix AUTOUPDATE_OFF
+       writes autoUpdate true into settings.json only (backup kept, no BOM), then AUTOUPDATE ok.
+       Marketplace not added: AUTOUPDATE info.
 
   powershell -NoProfile -ExecutionPolicy Bypass -File plugins\core\skills\am-doctor\tests\test-config.ps1
   Exit 0 = all cases pass.
@@ -154,6 +157,26 @@ try {
     Remove-Item -Recurse -Force (Join-Path $sk 'am-doctor'), (Join-Path $sk 'feedback-copy'), (Join-Path $sk 'other-skill')
     $r = Invoke-Doctor $cfg @('-Only', 'config')
     Assert-True '7: only own skills -> SKILLS ok, exit 0' ($r.Code -eq 0 -and (Get-Lines $r.Out '^SKILLS \| ok \|').Count -eq 1) "exit $($r.Code)`n$($r.Out)"
+
+    # 8. Auto-update off: AUTOUPDATE_OFF warn; -Fix AUTOUPDATE_OFF writes only settings.json.
+    $cfg = New-Config 'c8'
+    $km = Join-Path $cfg 'plugins\known_marketplaces.json'
+    $kmText = '{"archi-magic":{"source":{"source":"github","repo":"zsenarchitect/archi-magic"},"installLocation":"x"}}'
+    [IO.File]::WriteAllText($km, $kmText, $NoBom)
+    $noSk = @('-Only', 'config', '-PersonalSkillsDir', (Join-Path $Root 'no-skills'))
+    $r = Invoke-Doctor $cfg $noSk
+    Assert-True '8: auto-update off -> AUTOUPDATE_OFF warn, exit 1' ($r.Code -eq 1 -and (Get-Lines $r.Out '^AUTOUPDATE_OFF \| warn \|.*auto-update for archi-magic is off.*-Fix AUTOUPDATE_OFF').Count -eq 1) "exit $($r.Code)`n$($r.Out)"
+    $r = Invoke-Doctor $cfg @('-Fix', 'AUTOUPDATE_OFF')
+    $sj = [IO.File]::ReadAllText((Join-Path $cfg 'settings.json')) | ConvertFrom-Json
+    $sb = [IO.File]::ReadAllBytes((Join-Path $cfg 'settings.json'))
+    Assert-True '8: -Fix AUTOUPDATE_OFF exit 0, autoUpdate true, other key kept, no BOM' ($r.Code -eq 0 -and $sj.extraKnownMarketplaces.'archi-magic'.autoUpdate -eq $true -and $null -ne $sj.PSObject.Properties['enabledPlugins'] -and $sb[0] -ne 0xEF) "exit $($r.Code)`n$($r.Out)"
+    Assert-True '8: -Fix kept a backup and did not touch known_marketplaces.json' (@(Get-ChildItem -LiteralPath $cfg -Filter 'settings.json.archi-magic-backup-*').Count -eq 1 -and [IO.File]::ReadAllText($km) -eq $kmText) $r.Out
+    $r = Invoke-Doctor $cfg $noSk
+    Assert-True '8: after the fix -> AUTOUPDATE ok, exit 0' ($r.Code -eq 0 -and (Get-Lines $r.Out '^AUTOUPDATE \| ok \|').Count -eq 1) "exit $($r.Code)`n$($r.Out)"
+    [IO.File]::WriteAllText($km, '{"other":{"installLocation":"x"}}', $NoBom)
+    [IO.File]::WriteAllText((Join-Path $cfg 'settings.json'), '{}', $NoBom)
+    $r = Invoke-Doctor $cfg $noSk
+    Assert-True '8: marketplace not added -> AUTOUPDATE info, exit 0' ($r.Code -eq 0 -and (Get-Lines $r.Out '^AUTOUPDATE \| info \|').Count -eq 1) "exit $($r.Code)`n$($r.Out)"
 } finally {
     Remove-Item Env:\CLAUDE_CONFIG_DIR, Env:\ARCHI_MAGIC_LOG_DIR -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
