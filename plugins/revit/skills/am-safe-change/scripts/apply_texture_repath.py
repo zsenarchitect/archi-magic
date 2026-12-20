@@ -15,9 +15,11 @@ every material that shares it:
        IsValidValue for the new path, then set Value.
     3. Commit the scope.
 
-The scope API shape (constructor with the document and the asset id,
-GetEditableAsset, Commit(True) inside one transaction) follows issue
-#90, which ran this pattern live. The recipe's dry run is the check
+The scope API shape (DB.Visual.AppearanceAssetEditScope(doc),
+Start(asset id) returns the editable asset, Commit(True) inside one
+transaction) is the Revit 2024/2026 API; an earlier shape named members
+that do not exist and was caught by scripts/check_revit_api_members.py.
+The recipe's dry run is the check
 that it still holds on the user's Revit version: if the dry run
 fails, stop and report before any real change.
 
@@ -182,8 +184,8 @@ try:
     for asset_id in asset_order:
         scope = None
         try:
-            scope = DB.AppearanceAssetEditScope(doc, make_id(asset_id))  # noqa: F821
-            editable = scope.GetEditableAsset()
+            scope = DB.Visual.AppearanceAssetEditScope(doc)  # noqa: F821
+            editable = scope.Start(make_id(asset_id))
             for st in by_asset[asset_id]:
                 prop = find_bitmap_property(editable, st["slot"])
                 if prop is None:

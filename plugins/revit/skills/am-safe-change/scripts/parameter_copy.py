@@ -43,7 +43,7 @@ def read_field(parameter, for_combination):
         "has_value": bool(parameter.HasValue),
         "read_only": bool(parameter.IsReadOnly),
         "global_controlled": parameter.GetAssociatedGlobalParameter() != DB.ElementId.InvalidElementId,
-        "supports_reference": storage == "ElementId" and bool(data_type.TypeId) and DB.Parameter.IsSpec(data_type),
+        "supports_reference": storage == "ElementId" and bool(data_type.TypeId) and DB.SpecUtils.IsSpec(data_type),
         "value": None,
     }
     if not state["has_value"]:
