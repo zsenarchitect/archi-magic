@@ -239,12 +239,13 @@ try:
         categories.Add(DB.ElementId(DB.BuiltInCategory.OST_Sections))
         sheet_param = DB.ParameterValueProvider(
             DB.ElementId(DB.BuiltInParameter.SHEET_NUMBER))
+        # There is no FilterStringNotEquals evaluator: equals, inverted.
         rule = DB.FilterStringRule(
-            sheet_param, DB.FilterStringNotEquals(),
-            str(sheet_plan["number"]), True)
+            sheet_param, DB.FilterStringEquals(),
+            str(sheet_plan["number"]))
         filt = DB.ParameterFilterElement.Create(
             doc, "Hide section markers except %s" % sheet_plan["number"],
-            categories, DB.ElementParameterFilter(rule))
+            categories, DB.ElementParameterFilter(rule, True))
         plan_template.AddFilter(filt.Id)
         plan_template.SetFilterVisibility(filt.Id, False)
         filter_applied = True
