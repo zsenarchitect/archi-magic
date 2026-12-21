@@ -48,7 +48,7 @@ Facts come from two pages of the 豆包工作 help centre, read 2026-12-14: `htt
 - Use the real path of `pyrevit.exe`. It is not on PATH by default.
 - The connector works only in 本地电脑 mode. In a 云电脑 task the pyRevit server cannot start.
 - No tool time limit is documented for a custom connector (unconfirmed). A long Revit query can hit a limit. Split the work into smaller queries.
-- Rhino: register a second connector the same way. Use the `rhino-mcp` command and arguments from `providers/shared/mcp-servers.json` (command `node`, the `router-launcher.mjs` path). Unconfirmed for Doubao.
+- Rhino: register a second connector the same way. Type `MCPConnect` in Rhino 8 or 9 and use the command that it gives. See `direct_router` in `providers/shared/mcp-servers.json`. Unconfirmed for Doubao.
 - If the connector does not start, use the command line instead: run `pyrevit agent run` from a terminal. Read `pyrevit agent --help` first. The shared file `ARCHI-MAGIC.md` gives the same fallback.
 - Keep the pyRevit agent policy at `ask`. Keep/Discard in Revit stays the only approval of a model change.
 

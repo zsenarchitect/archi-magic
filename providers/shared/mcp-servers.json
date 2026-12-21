@@ -25,8 +25,9 @@
       },
       "install_official": "Claude Code: /plugin install rhino-mcp@archi-magic. Other tools: use direct_router.",
       "direct_router": {
-        "note": "McNeel's route for other AI tools. It needs no Node.js. Type MCPConnect in Rhino. In Rhino 9, click Add next to your tool, or copy the entry from 'Set up another app'. By hand: server name rhino, command = full path of the router file, args as below (use 8 for Rhino 8). Rhino puts the router file in place when it starts. Do not add this next to the rhino-mcp plugin.",
+        "note": "McNeel's route for other AI tools. It needs no Node.js. Type MCPConnect in Rhino. In Rhino 9, click Add next to your tool, or copy the entry from 'Set up another app'. By hand: server name rhino, command = full path of the router file (write the real folder in place of %APPDATA% or ~), args as below (use 8 for Rhino 8). Rhino puts the router file in place when it starts. Do not add this next to the rhino-mcp plugin.",
         "command": "%APPDATA%\\McNeel\\Rhinoceros\\ai\\bin\\rhino-mcp-router.exe",
+        "command_macos": "~/Library/Application Support/McNeel/Rhinoceros/ai/bin/rhino-mcp-router",
         "args": ["--default-version", "9"],
         "docs": "https://mcneel.github.io/RhinoAI/docs/getting-started/"
       },
