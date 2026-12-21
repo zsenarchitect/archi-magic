@@ -15,14 +15,25 @@ Never copy shared text into a provider folder. Point to the shared file.
 |---|---|
 | OpenAI Codex (CLI and IDE) | `codex/` |
 | Cursor | `cursor/` |
-| VS Code with GitHub Copilot | `vscode-copilot/` |
+| GitHub Copilot (CLI and VS Code) | `vscode-copilot/` |
 | OpenCode | `opencode/` |
 | Google Antigravity (IDE, CLI and App) | `antigravity/` |
 | Gemini CLI (replaced by Antigravity CLI) | `gemini/` |
 | Gemini desktop app (no Revit or Rhino; use Antigravity) | `gemini/` |
 | Doubao Work and Doubao CLI | `doubao/` |
+| Any other AI agent | `agents/` |
 
-To connect a tool on Windows, run `scripts/install-provider.ps1 -Provider <tool> -Workspace <your project folder> -WhatIf`. On macOS or Linux, run `scripts/install-provider.sh --provider <tool> --workspace <your project folder> --what-if`. Read the plan. Run it again without the preview flag. Add `-Remove` (or `--remove`) to undo. Each provider README lists what is unconfirmed.
+GitHub Copilot installs archi-magic as a plugin (see `vscode-copilot/README.md`). To connect another tool on Windows, run `scripts/install-provider.ps1 -Provider <tool> -Workspace <your project folder> -WhatIf`. On macOS or Linux, run `scripts/install-provider.sh --provider <tool> --workspace <your project folder> --what-if`. Read the plan. Run it again without the preview flag. Add `-Remove` (or `--remove`) to undo. Each provider README lists what is unconfirmed.
+
+## Manifests
+
+| File | Who reads it |
+|---|---|
+| `.claude-plugin/` (root and `plugins/*/`) | Claude Code. Copilot also reads the marketplace file |
+| `plugin.json` (root) | GitHub Copilot, for the plugin `archi-magic`. It lists all skill folders, because Copilot does not install plugin dependencies |
+| `plugins/*/plugin.json` | GitHub Copilot and other tools that read Agent Plugins, for one part |
+
+`scripts/check-skills.ps1` fails when a manifest misses a skill folder. It also fails when a skill description breaks the Agent Skills limits: 1024 characters at most, and no colon-space or space-hash pair.
 
 ## Shared files
 

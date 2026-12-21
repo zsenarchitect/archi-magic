@@ -20,6 +20,7 @@ Claude Code reads it through `@AGENTS.md` in `CLAUDE.md`.
 - `plugins/core/agents/` — agent definitions. `plugins/core/hooks/` — session hooks. `hooks/` — only the meta guard hook. `scripts/` — helper scripts.
 - `docs/` — docs. `design/` — logo and brand assets.
 - `providers/` — instructions for AI tools other than Claude Code.
+- `plugin.json` (root) and `plugins/*/plugin.json` — manifests for GitHub Copilot and other tools. A new `plugins/<part>/` needs its own, and a line in the root one.
 
 ## Live Revit tests
 
