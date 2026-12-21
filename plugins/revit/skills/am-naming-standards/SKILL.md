@@ -1,6 +1,6 @@
 ---
 name: am-naming-standards
-description: Naming-standards workflow across Revit categories: inventory, global rules first, then rename. Use when the user asks to "rename types", "clean up type names", "standardize type names", "naming standards", "settle the naming rules", or "rename view templates, text styles, dimension styles, line styles, families or fill patterns". NOT for view names or system family types such as walls and floors (that scope is still open), and NOT for applying a rename itself (the approved table goes through am-safe-change).
+description: Naming-standards workflow across Revit categories (inventory, global rules first, then rename). Use when the user asks to "rename types", "clean up type names", "standardize type names", "naming standards", "settle the naming rules", or "rename view templates, text styles, dimension styles, line styles, families or fill patterns". NOT for view names or system family types such as walls and floors (that scope is still open), and NOT for applying a rename itself (the approved table goes through am-safe-change).
 metadata:
   layer: "L3"
   app: "revit"
