@@ -1,0 +1,22 @@
+{
+  "name": "archi-magic",
+  "description": "archi-magic for GitHub Copilot: all am-* skills for Revit, Rhino and office files in one install. Claude Code reads .claude-plugin/plugin.json instead.",
+  "author": {
+    "name": "zsenarchitect"
+  },
+  "repository": "https://github.com/zsenarchitect/archi-magic",
+  "keywords": [
+    "revit",
+    "pyrevit",
+    "rhino",
+    "aec",
+    "architecture",
+    "bim"
+  ],
+  "skills": [
+    "plugins/core/skills/",
+    "plugins/revit/skills/",
+    "plugins/rhino/skills/"
+  ],
+  "hooks": "providers/vscode-copilot/hooks.json"
+}

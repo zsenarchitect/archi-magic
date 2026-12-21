@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "powershell": "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"$env:PLUGIN_ROOT/plugins/core/com.github.copilot/hooks/session-rules.ps1\"",
+        "bash": "python3 \"$PLUGIN_ROOT/plugins/core/com.github.copilot/hooks/session-rules.py\"",
+        "timeoutSec": 15
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "archi-magic-rhino",
+  "description": "Rhino skills for any AI agent: setup, model health, area report and layer cleanup for Rhino 8 and 9. Install archi-magic-core too.",
+  "author": {
+    "name": "zsenarchitect"
+  },
+  "repository": "https://github.com/zsenarchitect/archi-magic",
+  "keywords": [
+    "aec",
+    "architecture",
+    "bim"
+  ]
+}

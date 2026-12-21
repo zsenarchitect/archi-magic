@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "archi-magic-revit",
+  "description": "Revit skills for any AI agent: safe model changes, model health, schedules, areas, families and Revit API docs. Install archi-magic-core too.",
+  "author": {
+    "name": "zsenarchitect"
+  },
+  "repository": "https://github.com/zsenarchitect/archi-magic",
+  "keywords": [
+    "aec",
+    "architecture",
+    "bim"
+  ]
+}
