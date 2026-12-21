@@ -25,6 +25,10 @@
     - a Rhino skill script does not print its result as one RESULT_PREFIX ("AM_RESULT ") line
     - a skill script calls open() outside a "with" statement
     - a file in a skill folder matches a pattern from the optional local deny list (-PrivateTerms)
+    - a description breaks the Agent Skills limits (over 1024 characters, or plain YAML text with
+      ": " or " #"); other AI tools then drop the skill or cut the text
+    - the root plugin.json (GitHub Copilot) does not list every plugins/*/skills folder, or a
+      plugins/*/plugin.json (Agent Plugins) name differs from the .claude-plugin name
     - an external marketplace.json entry lacks a 40-char hex sha or has a malformed "Pinned to vX" label
   Runs on Windows PowerShell 5.1 and PowerShell 7 (GitHub Actions ubuntu: pwsh).
 
@@ -115,6 +119,16 @@ foreach ($d in $dirs) {
     $desc = [regex]::Match($fm.Groups[1].Value, '(?m)^description:\s*(.+?)\s*$').Groups[1].Value
     if ($name -ne $n) { $problems.Add("$n : frontmatter name is '$name', expected '$n'") }
     if (-not $desc) { $problems.Add("$n : frontmatter has no description") }
+    # Agent Skills limits. Claude Code accepts more, but strict readers (GitHub Copilot) drop the skill.
+    $descText = $desc
+    $quoted = [regex]::Match($desc, '^(["''])(.*)\1$')
+    if ($quoted.Success) { $descText = $quoted.Groups[2].Value }
+    if ($descText.Length -gt 1024) { $problems.Add("$n : description has $($descText.Length) characters; max is 1024 (other AI tools drop the skill)") }
+    if ($desc -match '^[>|]') { $problems.Add("$n : write the description on one line (no YAML block mark at the start)") }
+    if (-not $quoted.Success) {
+        if ($desc -match ':(\s|$)') { $problems.Add("$n : description has a colon and a space; strict YAML readers reject it. Use a period or a comma") }
+        if ($desc -match '\s#') { $problems.Add("$n : description has a space and a # sign; YAML cuts the text there") }
+    }
     # Trigger phrases: every "..." string in the description. Two skills must not share one,
     # or Claude cannot tell which skill the user means. No exemptions: am-grill-me is
     # user-only (disable-model-invocation) and its description has no quoted phrases.
@@ -309,6 +323,34 @@ foreach ($e in @($market.plugins)) {
         if (-not (Test-Path -LiteralPath $pj)) { $problems.Add("marketplace.json entry '$($e.name)' : $s/.claude-plugin/plugin.json is missing") }
     }
 }
+# Manifests for other AI tools. GitHub Copilot reads the root plugin.json before .claude-plugin/, and
+# it does not install the "dependencies" of the meta plugin, so the root manifest must list every
+# skill folder. The Claude hooks must stay out of it: Copilot denies a tool call when a hook fails.
+$openManifests = 0
+$rootPj = Join-Path $Root 'plugin.json'
+if (-not (Test-Path -LiteralPath $rootPj)) { $problems.Add('plugin.json (root, for GitHub Copilot) is missing') }
+else {
+    $openManifests++
+    $rm = [IO.File]::ReadAllText($rootPj) | ConvertFrom-Json
+    if ($rm.name -ne 'archi-magic') { $problems.Add("root plugin.json name is '$($rm.name)', expected 'archi-magic'") }
+    $listed = (@($rm.skills | ForEach-Object { "$_".Trim('/') } | Sort-Object) -join ', ')
+    $wanted = (@($splitSkillRoots | ForEach-Object { 'plugins/' + $_.Parent.Name + '/skills' } | Sort-Object) -join ', ')
+    if ($listed -ne $wanted) { $problems.Add("root plugin.json lists the skill folders '$listed', expected '$wanted'") }
+    if ($rm.hooks -ne 'providers/vscode-copilot/hooks.json') { $problems.Add("root plugin.json hooks must be 'providers/vscode-copilot/hooks.json'; without it Copilot loads the Claude hooks") }
+}
+foreach ($sr in $splitSkillRoots) {
+    $part = $sr.Parent
+    $op = Join-Path $part.FullName 'plugin.json'
+    if (-not (Test-Path -LiteralPath $op)) { $problems.Add("plugins/$($part.Name)/plugin.json (Agent Plugins manifest) is missing"); continue }
+    $openManifests++
+    $on = ([IO.File]::ReadAllText($op) | ConvertFrom-Json).name
+    $cp = Join-Path $part.FullName '.claude-plugin/plugin.json'
+    if (Test-Path -LiteralPath $cp) {
+        $cn = ([IO.File]::ReadAllText($cp) | ConvertFrom-Json).name
+        if ($on -ne $cn) { $problems.Add("plugins/$($part.Name)/plugin.json name '$on' differs from .claude-plugin name '$cn'") }
+    }
+}
+Write-Host "Checked manifests for other AI tools: $openManifests"
 # External dependency pins in marketplace.json (offline structural check; live upstream version/tag
 # verification against GitHub runs in scripts/check-upstream.ps1).
 . (Join-Path $PSScriptRoot 'lib/pinned-version.ps1')

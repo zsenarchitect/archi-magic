@@ -21,7 +21,10 @@ $problems = New-Object System.Collections.Generic.List[string]
 $manifests = @('.claude-plugin/plugin.json') +
     @(Get-ChildItem 'mods/*/.claude-plugin/plugin.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) +
     @(Get-ChildItem 'plugins/*/.claude-plugin/plugin.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-foreach ($m in $manifests) {
+# Manifests that other AI tools read (GitHub Copilot, Agent Plugins).
+$open = @(@('plugin.json') + @(Get-ChildItem 'plugins/*/plugin.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) |
+    Where-Object { Test-Path -LiteralPath $_ })
+foreach ($m in ($manifests + $open)) {
     $j = Get-Content -LiteralPath $m -Raw | ConvertFrom-Json
     if ($j.PSObject.Properties.Name -contains 'version') {
         $problems.Add("$m pins ""version"": ""$($j.version)"". Remove it; versions come from the commit.")

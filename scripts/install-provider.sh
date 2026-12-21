@@ -23,7 +23,9 @@ Usage: scripts/install-provider.sh --provider <tool> [options]
 
 Options:
   --provider <tool>   Required. One of: codex, cursor, vscode-copilot,
-                      opencode, gemini, antigravity, doubao.
+                      opencode, gemini, antigravity, doubao, agents.
+                      Use agents for any other tool that reads the open
+                      Agent Skills folder .agents/skills.
   --workspace <dir>   Your project folder. Required for --scope project.
   --scope <scope>     project (default) or user.
   --what-if           Print every action and change nothing.
@@ -182,7 +184,7 @@ case "$PROVIDER" in
         CLIENT_NAME=""
         HAS_PROJECT=0
         ;;
-    doubao)
+    doubao | agents)
         SKILLS_PROJECT=".agents/skills"
         SKILLS_USER="$HOME/.agents/skills"
         INSTR_NAME="AGENTS.md"
@@ -191,7 +193,7 @@ case "$PROVIDER" in
         HAS_PROJECT=0
         ;;
     *)
-        die "Invalid --provider '$PROVIDER'. Use: codex, cursor, vscode-copilot, opencode, gemini, antigravity, doubao."
+        die "Invalid --provider '$PROVIDER'. Use: codex, cursor, vscode-copilot, opencode, gemini, antigravity, doubao, agents."
         ;;
 esac
 
@@ -600,6 +602,17 @@ invoke_pyrevit_mcp() {
                 say "     For Rhino on macOS, see $MCP_SERVERS_FILE for rhino-mcp."
             else
                 say 'MCP: the doubao connector was added by hand. Remove the pyrevit connector in the app (Plugins, Manage) by hand.'
+            fi
+            return
+        fi
+        if [ "$PROVIDER" = "agents" ]; then
+            if [ "$verb" = "install" ]; then
+                say 'MCP: each tool has its own place for MCP servers. Add this server in your tool by hand:'
+                say '     Server name: pyrevit   Transport: STDIO   Arguments: mcp   Environment: none'
+                say "     Command: $exe (pyRevit runs only on Windows)"
+                say "     All servers: $MCP_SERVERS_FILE. This script edits no config file."
+            else
+                say 'MCP: the pyrevit server was added by hand. Remove it in your tool by hand.'
             fi
             return
         fi

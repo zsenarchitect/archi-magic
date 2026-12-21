@@ -301,7 +301,7 @@ HOOK_FAIL_RC=$?
 check $? "session-rules-hook.sh fails open with {} and exit 0"
 
 # ---- Case 6: other providers ----
-printf 'Case: cursor, codex, gemini, opencode, vscode-copilot, doubao\n'
+printf 'Case: cursor, codex, gemini, opencode, vscode-copilot, doubao, agents\n'
 WS_CUR="$BASE/ws-cursor"
 mkdir -p "$WS_CUR"
 rm -f "$LOG"
@@ -394,6 +394,47 @@ check $? "doubao user scope: install exits 0"
 check $? "doubao user scope: links ~/.agents/skills and notes no user instruction file"
 HOME="$FAKE_HOME_DB" bash "$INSTALLER" --provider doubao --scope user --remove >/dev/null 2>&1
 check $? "doubao user scope: --remove exits 0"
+
+WS_AG="$BASE/ws-agents"
+mkdir -p "$WS_AG"
+printf '# Own rules\n' >"$WS_AG/AGENTS.md"
+rm -f "$LOG"
+OUT_AG="$(bash "$INSTALLER" --provider agents --workspace "$WS_AG" --pyrevit "$FAKE_PYREVIT" 2>&1)"
+check $? "agents: install exits 0"
+AG_LINKED=0
+for s in "${EXPECTED_SKILLS[@]}"; do
+    p="$WS_AG/.agents/skills/$s"
+    if [ -L "$p" ] && [ -f "$p/SKILL.md" ]; then
+        AG_LINKED=$((AG_LINKED + 1))
+    fi
+done
+[ "$AG_LINKED" -eq "$SKILL_COUNT" ]
+check $? "agents: symlinks in .agents/skills ($AG_LINKED)"
+grep -q '# Own rules' "$WS_AG/AGENTS.md" && grep -q '<!-- archi-magic:begin -->' "$WS_AG/AGENTS.md"
+check $? "agents: block added to AGENTS.md, user text kept"
+printf '%s' "$OUT_AG" | grep -q 'STDIO' && printf '%s' "$OUT_AG" | grep -q 'pyrevit'
+check $? "agents: server fields printed"
+[ ! -f "$LOG" ]
+check $? "agents: pyrevit not called"
+bash "$INSTALLER" --provider agents --workspace "$WS_AG" --pyrevit "$FAKE_PYREVIT" --remove >/dev/null 2>&1
+check $? "agents: --remove exits 0"
+AG_LEFT=0
+for s in "${EXPECTED_SKILLS[@]}"; do
+    if [ -e "$WS_AG/.agents/skills/$s" ] || [ -L "$WS_AG/.agents/skills/$s" ]; then
+        AG_LEFT=$((AG_LEFT + 1))
+    fi
+done
+[ "$AG_LEFT" -eq 0 ] && ! grep -q 'archi-magic:begin' "$WS_AG/AGENTS.md" && grep -q '# Own rules' "$WS_AG/AGENTS.md"
+check $? "agents: --remove deletes symlinks and restores AGENTS.md"
+
+FAKE_HOME_AG="$BASE/fake-home-agents"
+mkdir -p "$FAKE_HOME_AG"
+OUT_AG_U="$(HOME="$FAKE_HOME_AG" bash "$INSTALLER" --provider agents --scope user --pyrevit "$FAKE_PYREVIT" 2>&1)"
+check $? "agents user scope: install exits 0"
+[ -d "$FAKE_HOME_AG/.agents/skills" ] && printf '%s' "$OUT_AG_U" | grep -q 'no instruction file in user scope'
+check $? "agents user scope: links ~/.agents/skills and notes no user instruction file"
+HOME="$FAKE_HOME_AG" bash "$INSTALLER" --provider agents --scope user --remove >/dev/null 2>&1
+check $? "agents user scope: --remove exits 0"
 
 # ---- Case 7: error handling and invalid JSON protection ----
 printf 'Case: errors and invalid JSON protection\n'
