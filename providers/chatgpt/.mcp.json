@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "archi-magic": {
+      "args": [
+        "-3",
+        "./mcp/archi_magic_mcp.py",
+        "serve"
+      ],
+      "command": "py"
+    }
+  }
+}

@@ -68,6 +68,7 @@ What you can then ask, for example:
 The skills also work in AI tools other than Claude Code. `providers/README.md` explains how. Each tool has its own guide, and `scripts/install-provider.ps1` connects skills, instructions and the pyRevit server for you (use `-WhatIf` to see the plan first):
 
 - OpenAI Codex: `providers/codex/`
+- ChatGPT and Codex desktop apps (plugin v0, not verified on a desktop yet): `providers/chatgpt/`
 - Cursor: `providers/cursor/`
 - VS Code with GitHub Copilot: `providers/vscode-copilot/`
 - OpenCode: `providers/opencode/`
@@ -153,6 +154,7 @@ Optional add-ons, installed only when the user needs them:
 | The user says (or means) | Use | First action |
 |---|---|---|
 | "I'm new to archi-magic", "what is archi-magic", "what can you do in Revit" (not a bare "help"), "where is our office template" | `am-welcome` | Run its setup check, then show the skill table it builds. For an office file, read the saved location first (section "Office files"); never scan a network drive without asking |
+| "use archi-magic in ChatGPT", "talk to my model by voice", voice control in the ChatGPT or Codex desktop app | `am-chatgpt-voice` | Ask the voice confirmation mode once and save it; low confidence means one question first; read tools run at once; the one write tool needs a dry run, an announcement and a clear yes, then reads back; live Revit changes stay on `am-safe-change`; Skydive is a GUI fallback only |
 | "set up pyRevit", "connect Claude to Revit", Revit shows pyRevit 6.x | `am-pyrevit7-setup` | Data warning, then ask the user to close Revit, then run the script |
 | "Claude can't see my Revit", any setup error, after a pyRevit update | `am-doctor` | Run `doctor.ps1` (read-only) and explain each finding |
 | "time spent by model", "summarize Revit journal activity" | `am-revit-crash-doctor` | Run the local journal effort report for the date range and show coverage before interpreting estimated windows |
@@ -264,6 +266,7 @@ Logs: archi-magic writes one JSON line per event to `%LOCALAPPDATA%\archi-magic\
 | Skill | What it does |
 |---|---|
 | `am-welcome` | Introduces archi-magic in plain words for architects who are new to these tools. It lists what you can ask, checks your setup, and gives a safe first-run path. It also remembers where your office template and libraries live, on your computer only. Ask "what is archi-magic?" or "I'm new, help me start". |
+| `am-chatgpt-voice` | The front door for archi-magic in the ChatGPT and Codex desktop apps. It routes a spoken or typed intent to one skill or one local MCP tool, asks one question when confidence is low, saves the voice confirmation preference (auto, ask, or off) on this computer only, and keeps the one write tool behind a dry run, an announcement, a clear yes and a read-back check. The plugin bundle is generated from the skill sources (`providers/chatgpt/`); it is not verified on a real desktop yet. Ask "use archi-magic in ChatGPT" or "talk to my model by voice". |
 | `am-pyrevit7-setup` | Installs pyRevit 7 per-user **without admin rights** and repoints Revit 2024–2026 to it, even when IT installed pyRevit 6.x machine-wide. It also connects the pyRevit Agent Runtime to Claude Code. Ask Claude to "set up pyRevit 7". |
 | `am-doctor` | Finds and fixes problems with pyRevit 7, the Revit connection and archi-magic. It checks your setup and recent logs, explains each problem, runs the fix you approve, and can draft a bug report. Ask Claude to "run the doctor". |
 | `am-revit-crash-doctor` | Finds out why Revit crashed or froze. It reads Revit journals, crash dumps, Autodesk crash reports and the Windows event log, then explains the likely cause and the next step. It only reads, and works with Revit closed. Ask "why did Revit crash?" |
