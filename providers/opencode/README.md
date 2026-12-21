@@ -32,7 +32,7 @@ Facts come from opencode.ai docs (read directly, they look like the V2 docs) and
 - `pyrevit mcp install opencode --project` writes `opencode.json` (or `.jsonc`) in the project root. Without `--project` it writes `~/.config/opencode/opencode.json`.
 - pyRevit writes the key `mcp.pyrevit` (`"type": "local"`, `command` as an array). The V2 docs say `mcp.servers.<name>`. Which OpenCode version accepts which form is unconfirmed. If the server does not start, move the entry under `mcp.servers` by hand.
 - A config file with comments is never rewritten. The command prints the entry. Add it by hand.
-- Rhino: add the rhino-mcp entry from `providers/shared/mcp-servers.json` by hand, for example with `opencode mcp add` (unconfirmed for this server).
+- Rhino: type `MCPConnect` in Rhino 8 or 9. Add the command that it gives by hand, for example with `opencode mcp add` (unconfirmed for this server). See `direct_router` in `providers/shared/mcp-servers.json`.
 
 ## Quick start
 

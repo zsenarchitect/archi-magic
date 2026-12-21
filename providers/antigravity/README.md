@@ -55,7 +55,7 @@ Facts come from the official docs at `https://antigravity.google/docs/` (read 20
 
 - CLI alternative: `agy mcp add pyrevit -- <pyrevit.exe> mcp` (`/docs/mcp/`). Subcommands: `remove`, `list`, `enable`, `disable`. Run `/mcp` in the CLI to check the server state.
 - A community article says `env` values were not passed on and the top-level `timeout` is not supported (`https://dev.to/gde/configuring-mcp-servers-and-skills-for-antigravity-cli-and-ide-2bh0`). The official page lists `env`; test it before you rely on it.
-- Rhino: add the `rhino-mcp` entry from `providers/shared/mcp-servers.json` to `mcp_config.json` under `mcpServers` (unconfirmed for this server).
+- Rhino: type `MCPConnect` in Rhino 8 or 9. Add the command that it gives to `mcp_config.json` under `mcpServers`. McNeel names Antigravity as a supported client. Not tested here. See `direct_router` in `providers/shared/mcp-servers.json`.
 
 ## Hooks
 

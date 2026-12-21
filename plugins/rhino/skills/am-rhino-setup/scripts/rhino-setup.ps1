@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   Prepare this Windows user for McNeel's official 'rhino-mcp' Claude Code plugin:
-  check Rhino 8 and Node.js, install the Rhino-MCP-Platform Rhino package per-user,
-  and make Claude Code ask before every Rhino tool that can change a file or the model.
+  check Rhino 8 or 9 and Node.js, install the Rhino-MCP-Platform Rhino package per-user
+  (Rhino 8 only: Rhino 9 has the connector built in), and make Claude Code ask before every Rhino tool that can change a file or the model.
 
 .DESCRIPTION
   Safe to re-run. Steps (default: Install, AskRules, Verify, in this order):
@@ -10,6 +10,8 @@
                current user (never --all-users), and print the plugin install command
                for Claude Code.
                Skips yak when the package is already installed (-Force runs it again).
+               Rhino 9: never runs yak. McNeel builds the connector (RhinoAI) into Rhino 9.
+               Checks that Rhino 9 has put its router file in place, and says what to do if not.
     -AskRules  Merge permissions.ask rules for the Rhino tools that can change a file or
                the model into the Claude Code user settings. Both tool-name forms are
                added: plugin (mcp__plugin_rhino-mcp_rhino__*) and manual (mcp__rhino__*).
@@ -31,6 +33,9 @@
   The MCP layer itself is McNeel's plugin (github.com/mcneel/RhinoAI, cc-plugin), installed
   in Claude Code with: /plugin install rhino-mcp@archi-magic
   This script does not register any MCP server and does not copy the router.
+
+  -RhinoVersion 8|9 selects the Rhino version. Without it, the script uses Rhino 8, or
+  Rhino 9 when Rhino 9 is the only one installed.
 
   Never needs admin. Never starts, stops or kills Rhino.
 
@@ -118,6 +123,7 @@ $NonCoreAskList = @($AskList | Where-Object { $CoreAskList -notcontains $_ })
 # Do-not-ask mode: a server-level rule (no tool name) allows every tool of that server.
 # Ask rules win over allow rules in Claude Code, so -NoAsk must also remove the ask rules.
 $AllowList = @("mcp__plugin_${PluginName}_rhino", 'mcp__rhino')
+$VersionEnv = 'RHINO_MCP_DEFAULT_VERSION'   # rhino/router/RouterConfig.ai.cs: the version a tool call starts
 $RhinoData = Join-Path $env:APPDATA 'McNeel\Rhinoceros'
 $StagedExe = Join-Path $RhinoData 'ai\bin\rhino-mcp-router.exe'
 $script:Problems = New-Object System.Collections.Generic.List[string]
@@ -165,6 +171,39 @@ function Get-PackageVersions([string]$Version) {
     $base = Join-Path $RhinoData "packages\$Version.0\$PackageName"
     if (-not (Test-Path $base)) { return @() }
     return @(Get-ChildItem $base -Directory | Sort-Object { try { [version]($_.Name -replace '[^\d\.].*$', '') } catch { [version]'0.0' } } -Descending)
+}
+
+# The router for this CPU. The package ships win-x64 and win-arm64 routers.
+function Get-RouterRid {
+    $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    if ($cpu -eq 'ARM64') { return 'win-arm64' }
+    return 'win-x64'
+}
+
+# Router files inside installed Rhino packages. McNeel's launcher uses a 9.0 package first, then 8.0.
+function Get-RouterPayloads {
+    $rid = Get-RouterRid
+    $all = @()
+    foreach ($v in '9', '8') {
+        foreach ($p in @(Get-PackageVersions $v)) {
+            $exe = Join-Path $p.FullName "router\$rid\rhino-mcp-router.exe"
+            if (Test-Path $exe) { $all += [pscustomobject]@{ Rhino = $v; Version = $p.Name; Path = $exe } }
+        }
+    }
+    return $all
+}
+
+# Rhino 9 copies its built-in router to $StagedExe each time it starts (RouterStaging.ai.cs).
+$Rhino9RouterHelp = "Start Rhino 9 once and wait until it is open. Rhino 9 then puts the router file at $StagedExe. If the file does not appear, update Rhino 9 and type MCPConnect in Rhino 9. Do not install $PackageName in Rhino 9."
+
+function Get-DefaultRhinoVersion {
+    $v = [Environment]::GetEnvironmentVariable($VersionEnv)
+    if ($v) { return $v.Trim() }
+    if (Test-Path $SettingsPath) {
+        $s = Read-JsonFile $SettingsPath
+        if ($s.Ok -and $s.Obj.env -and $s.Obj.env.$VersionEnv) { return "$($s.Obj.env.$VersionEnv)".Trim() }
+    }
+    return ''
 }
 
 function Get-Node {
@@ -322,42 +361,51 @@ function Update-Permissions([string]$Path, [hashtable]$Add, [hashtable]$Remove) 
 }
 
 Say "Log file: $LogFile"
+if (-not $PSBoundParameters.ContainsKey('RhinoVersion') -and @(Get-RhinoDirs '8').Count -eq 0 -and @(Get-RhinoDirs '9').Count -gt 0) {
+    $RhinoVersion = '9'
+    Say 'Rhino 8 is not installed and Rhino 9 is. Using Rhino 9.'
+}
 $rhinoDirs = @(Get-RhinoDirs $RhinoVersion)
 
 # ---------------------------------------------------------------- Install
 if ($Install) {
-    Say "== Prerequisites and $PackageName for Rhino $RhinoVersion =="
+    if ($RhinoVersion -eq '9') { Say '== Prerequisites for Rhino 9 (connector built in) ==' }
+    else { Say "== Prerequisites and $PackageName for Rhino $RhinoVersion ==" }
     if ($rhinoDirs.Count -eq 0) { Fail 2 "Rhino $RhinoVersion is not installed under $(Get-ProgramFilesRoot). Install it from https://www.rhino3d.com/download first." }
     Say "Rhino ${RhinoVersion}: $($rhinoDirs[0])"
 
     $node = Get-Node
     if (-not $node) {
+        if ($RhinoVersion -eq '9') { Say 'Without Node.js you can use the MCPConnect command in Rhino 9: External agents, then Add next to your AI app. Do not install the rhino-mcp plugin as well.' }
         Fail 7 "Node.js is not installed. The rhino-mcp plugin needs it to start. Download the Windows installer from $NodeUrl. If the installer asks for admin rights, ask your IT team to install Node.js. Then run this script again."
     }
     Say "Node.js: $($node.Version) ($($node.Path))"
 
-    $yak = Join-Path $rhinoDirs[0] 'System\Yak.exe'
-    if (-not (Test-Path $yak)) { Fail 3 "Yak.exe not found at $yak." }
-    $have = @(Get-PackageVersions $RhinoVersion)
-    if ($have.Count -gt 0 -and -not $Force) {
-        Say "$PackageName $($have[0].Name) is already installed for Rhino $RhinoVersion. Skipping (use -Force to run yak install again)."
+    if ($RhinoVersion -eq '9') {
+        Say "Rhino 9 has McNeel's connector built in. No Rhino package to install."
+        if (Test-Path $StagedExe) { Say "Router file found: $StagedExe" }
+        else { Say "NEXT: $Rhino9RouterHelp" }
     } else {
-        if ($RhinoVersion -eq '9') {
-            Say "Rhino 9 note: yak lists $PackageName 0.4.0 only for Rhino 8.19 and later. For Rhino 9 it may install an older build (0.1.5) or fail. If it fails or the Rhino tools do not appear, install from PackageManager in Rhino 9."
-        }
-        Say "Running: `"$yak`" install $PackageName (current user only)"
-        $r = Invoke-Native $yak @('install', $PackageName)
-        $r.Out -split "`n" | ForEach-Object { Say "yak: $_" }
+        $yak = Join-Path $rhinoDirs[0] 'System\Yak.exe'
+        if (-not (Test-Path $yak)) { Fail 3 "Yak.exe not found at $yak." }
         $have = @(Get-PackageVersions $RhinoVersion)
-        if ($r.Code -ne 0 -or $have.Count -eq 0) {
-            Say 'Manual install (no admin needed):'
-            Say "  1. Open Rhino $RhinoVersion."
-            Say '  2. Type PackageManager and press Enter.'
-            Say "  3. Search for $PackageName and click Install."
-            Say '  4. Close Rhino, open it again, then run this script again.'
-            Fail 3 "yak install exited $($r.Code)."
+        if ($have.Count -gt 0 -and -not $Force) {
+            Say "$PackageName $($have[0].Name) is already installed for Rhino $RhinoVersion. Skipping (use -Force to run yak install again)."
+        } else {
+            Say "Running: `"$yak`" install $PackageName (current user only)"
+            $r = Invoke-Native $yak @('install', $PackageName)
+            $r.Out -split "`n" | ForEach-Object { Say "yak: $_" }
+            $have = @(Get-PackageVersions $RhinoVersion)
+            if ($r.Code -ne 0 -or $have.Count -eq 0) {
+                Say 'Manual install (no admin needed):'
+                Say "  1. Open Rhino $RhinoVersion."
+                Say '  2. Type PackageManager and press Enter.'
+                Say "  3. Search for $PackageName and click Install."
+                Say '  4. Close Rhino, open it again, then run this script again.'
+                Fail 3 "yak install exited $($r.Code)."
+            }
+            Say "Installed $PackageName $($have[0].Name)."
         }
-        Say "Installed $PackageName $($have[0].Name)."
     }
 
     if ((Test-PluginInstalled).Count -gt 0) {
@@ -405,7 +453,7 @@ if ($Verify) {
     if ($rhinoDirs.Count -gt 0) { Say "Rhino ${RhinoVersion}: $($rhinoDirs -join ', ')" } else { Warn "Rhino $RhinoVersion is not installed." }
     if ($RhinoVersion -eq '8') {
         $r9 = @(Get-RhinoDirs '9')
-        if ($r9.Count -gt 0) { Say "Also found Rhino 9: $($r9 -join ', '). Not configured (the router uses Rhino 8 by default)." }
+        if ($r9.Count -gt 0) { Say "Also found Rhino 9: $($r9 -join ', '). Not checked. To check it, add -RhinoVersion 9." }
     }
     $running = @(Get-Process Rhino -ErrorAction SilentlyContinue)
     Say "Rhino windows open: $($running.Count)"
@@ -415,15 +463,25 @@ if ($Verify) {
     if ($node) { Say "Node.js: $($node.Version) ($($node.Path))" } else { Warn "Node.js not found. The rhino-mcp plugin cannot start. Get it from $NodeUrl." }
 
     $pk = @(Get-PackageVersions $RhinoVersion)
-    if ($pk.Count -gt 0) { Say "${PackageName}: $(($pk | ForEach-Object Name) -join ', ') (Rhino $RhinoVersion)" } else { Warn "$PackageName is not installed for Rhino $RhinoVersion. Run -Install." }
-    # Info only: McNeel's router-launcher.mjs finds the router in the installed package itself.
-    if (Test-Path $StagedExe) { Say "Router (info): $StagedExe" }
-    else {
-        # The package ships win-x64 and win-arm64 routers; name the one for this CPU, not the first alphabetically.
-        $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-        $rid = if ($cpu -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
-        $payload = @(Get-ChildItem (Join-Path $RhinoData "packages\*\Rhino-MCP-Platform\*\router\$rid\rhino-mcp-router.exe") -ErrorAction SilentlyContinue | Select-Object -First 1)
-        if ($payload.Count -gt 0) { Say "Router (info): not staged yet; the plugin launcher will use $($payload[0].FullName)" }
+    $payloads = @(Get-RouterPayloads)
+    if ($RhinoVersion -eq '9') {
+        Say "Connector: built into Rhino 9 ($PackageName is not needed)."
+        if ($pk.Count -gt 0) {
+            Warn "An old $PackageName package is installed for Rhino 9 ($(($pk | ForEach-Object Name) -join ', ')). It can replace the newer router of Rhino 9. Remove it: `"$(if ($rhinoDirs.Count -gt 0) { $rhinoDirs[0] } else { 'C:\Program Files\Rhino 9' })\System\Yak.exe`" uninstall $PackageName. Then start Rhino 9 again."
+        }
+        if (Test-Path $StagedExe) { Say "Router: $StagedExe" }
+        elseif ($payloads.Count -gt 0) { Say "Router: not in place yet; the plugin launcher will use $($payloads[0].Path)" }
+        else { Warn "The router file is missing. $Rhino9RouterHelp" }
+        $p8 = @($payloads | Where-Object { $_.Rhino -eq '8' })
+        if ($p8.Count -gt 0) { Say "Note: the Rhino 8 package ($($p8[0].Version)) is also installed. The rhino-mcp plugin then uses the Rhino 8 router, which can miss the Grasshopper 2 tools (g2_*). See 'Rhino 9' in kit-README.md." }
+        $dv = Get-DefaultRhinoVersion
+        if (@('9', 'WIP', 'BETA') -contains $dv) { Say "${VersionEnv}: $dv" }
+        else { Warn "$VersionEnv is not 9. When no Rhino is open, a Rhino tool starts Rhino 8. Add `"$VersionEnv`": `"9`" to the env section of $SettingsPath, then restart Claude Code." }
+    } else {
+        if ($pk.Count -gt 0) { Say "${PackageName}: $(($pk | ForEach-Object Name) -join ', ') (Rhino $RhinoVersion)" } else { Warn "$PackageName is not installed for Rhino $RhinoVersion. Run -Install." }
+        # Info only: McNeel's router-launcher.mjs finds the router in the installed package itself.
+        if (Test-Path $StagedExe) { Say "Router (info): $StagedExe" }
+        elseif ($payloads.Count -gt 0) { Say "Router (info): not staged yet; the plugin launcher will use $($payloads[0].Path)" }
         else { Say 'Router (info): not found yet; the plugin launcher locates it in the installed Rhino package.' }
     }
 
@@ -468,7 +526,8 @@ if ($Verify) {
             }
         }
     } else { Warn "$SettingsPath not found: no ask rules. Run -AskRules." }
-    Say 'Check by hand in Rhino: run SetDotNetRuntime and make sure it says NETCore (the plugin does not load on .NET Framework).'
+    if ($RhinoVersion -eq '9') { Say 'If the Rhino tools do not appear: type SetDotNetRuntime in Rhino 9. It must not be set to .NET Framework.' }
+    else { Say 'Check by hand in Rhino: run SetDotNetRuntime and make sure it says NETCore (the plugin does not load on .NET Framework).' }
 }
 
 Say "Log: $LogFile"

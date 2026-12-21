@@ -279,6 +279,7 @@ For `-_Open` (it keeps the units but can hang on this file) and for the scale st
 ## Install problems
 
 - `yak install` says "No compatible distribution": the Rhino build is older than 8.19 (mcneel/RhinoAI#76, mcneel/RhinoAI#102). Ask the user to update Rhino 8.
+- Rhino 9: do not run `yak install`. The connector is built into Rhino 9. See "Rhino 9" in the am-rhino-setup skill.
 - "ID already in use" when the plugin loads (mcneel/RhinoAI#247): McNeel has no answer yet. Ask the user to look in Rhino's `PluginManager` command for a duplicate. Never edit the registry for the user.
 - The Yak package is not code-signed (mcneel/RhinoAI#244). A firm that allows only signed software cannot approve it.
 

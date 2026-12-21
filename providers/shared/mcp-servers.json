@@ -13,7 +13,7 @@
       "safety": "Keep the agent policy at 'ask'. Keep/Discard in Revit is the approval of the user."
     },
     "rhino-mcp": {
-      "purpose": "Read and change the open Rhino 8 or 9 document. McNeel's official plugin. Needs Rhino, Node.js and the Rhino-MCP-Platform Rhino package (skill am-rhino-setup).",
+      "purpose": "Read and change the open Rhino 8 or 9 document. McNeel's official plugin. Needs Rhino and Node.js. Rhino 8 also needs the Rhino-MCP-Platform Rhino package. Rhino 9 has the connector built in (skill am-rhino-setup).",
       "transport": "stdio",
       "command": "node",
       "args": ["<folder of the rhino-mcp plugin>/router-launcher.mjs"],
@@ -23,7 +23,13 @@
         "sha": "15822fd1944aed31090b891db7558305ae62e21d",
         "note": "Same pinned commit as the rhino-mcp entry in .claude-plugin/marketplace.json."
       },
-      "install_official": "Claude Code: /plugin install rhino-mcp@archi-magic. Other tools: clone the repository above at the pinned sha, then register the command with the config of your tool.",
+      "install_official": "Claude Code: /plugin install rhino-mcp@archi-magic. Other tools: use direct_router.",
+      "direct_router": {
+        "note": "McNeel's route for other AI tools. It needs no Node.js. Type MCPConnect in Rhino. In Rhino 9, click Add next to your tool, or copy the entry from 'Set up another app'. By hand: server name rhino, command = full path of the router file, args as below (use 8 for Rhino 8). Rhino puts the router file in place when it starts. Do not add this next to the rhino-mcp plugin.",
+        "command": "%APPDATA%\\McNeel\\Rhinoceros\\ai\\bin\\rhino-mcp-router.exe",
+        "args": ["--default-version", "9"],
+        "docs": "https://mcneel.github.io/RhinoAI/docs/getting-started/"
+      },
       "safety": "Ask the user before each tool that changes the model or a file (run_python, run_csharp, run_command, open_doc, save_doc, close_doc, router tools, Grasshopper canvas changes). Skill am-rhino-setup lists them."
     }
   }

@@ -28,7 +28,7 @@ Many tools read `.agents/skills`, for example Amp, Cline, Codex, Gemini CLI, Git
    ```
 
 3. Run it again without the preview flag.
-4. For Revit, add the pyRevit MCP server in your tool. The script prints the fields. `providers/shared/mcp-servers.json` lists all servers.
+4. For Revit, add the pyRevit MCP server in your tool. The script prints the fields. `providers/shared/mcp-servers.json` lists all servers. For Rhino, type `MCPConnect` in Rhino 8 or 9. It gives the command for your tool.
 5. Start a new session. Ask: "Read AGENTS.md. Then tell me what archi-magic can do."
 
 For all projects, use `-Scope user` without a workspace. It links the skills into `~/.agents/skills`. It writes no instruction file, because each tool has its own place for user rules.
