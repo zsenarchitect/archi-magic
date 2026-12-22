@@ -17,6 +17,7 @@ Sets up pyRevit 7 and the pyRevit Agent Runtime (https://docs.pyrevitlabs.io/age
 ## Rules
 
 - The user has **no admin rights**. Never try elevation, UAC or `-Verb RunAs`, and never uninstall the machine-wide pyRevit.
+- **Claude Code CLI not found (exit 6).** First look for a CLI that is already on the computer: `%LOCALAPPDATA%\Claude-Data\*\claude-code\` and `%APPDATA%\Claude\claude-code\` (the CLI that comes with the desktop app), or the `CLAUDE_CODE_EXECPATH` variable of your session. Run the script again with `-EnableAgent -ClaudeCli <path to claude.exe>`. Never use `AnthropicClaude\claude.exe`; it is the desktop app. Suggest an npm install of the CLI only when you find no CLI, and run it only after the user says yes.
 - **Never kill Revit.** If the script exits with code 2, ask the user to save and close Revit, then wait.
 - **Exit 9: pyRevit files are in use.** Open Claude Code sessions run the `pyrevit mcp` server (`pyrevit.exe` from the per-user install), and it keeps the files open, so the installer fails (installer exit code 5). This session runs one too. Use AskUserQuestion with two options: "Close all Claude Code sessions, then run the setup from a terminal" and "Stop those processes now (-StopMcp)". With -StopMcp, every open Claude Code session, this one included, loses the pyrevit tools until it restarts. Never pass -StopMcp without the user's choice.
 - Don't run the pyRevit installer with `/LOG` (it crashes intermittently), and don't run `pyrevit attach` yourself (on machines with an admin-installed pyRevit it deletes per-user manifests and then fails).
@@ -56,6 +57,7 @@ This was seen on one Revit 2026.4 computer. It is not tested on Revit 2024 or 20
    - `-Verify` alone only checks. It changes no setting. To check only, add no other switch.
    - Pass each switch bare, for example `-Verify`. Do not pass a value such as `-EnableAgent:$false`: with `powershell -File`, the value arrives as text and the run stops with a parameter conversion error.
    - If it says "No running Revit with the agent host", ask for pyRevit tab → Reload, then verify again. This can take a second reload.
+   - **Reload does not help when Revit is elevated** (runs as administrator). pyRevit then does not start the agent host. If Reload and a Revit restart change nothing, run `am-doctor` and read AGENT_ELEVATED_REVIT. The user starts Revit without "Run as administrator". Never elevate, and never change the registry.
    - If no pyRevit tab shows, or pyRevit > About shows 6.x, run `am-doctor` before you ask more questions.
 4. Tell the user to restart the Claude desktop app and open a new Code session; the `pyrevit` MCP tools load only in new sessions. After the restart, tell the user to paste exactly this line:
    "Setup is done. Run am-welcome and give me a first safe Revit question."
