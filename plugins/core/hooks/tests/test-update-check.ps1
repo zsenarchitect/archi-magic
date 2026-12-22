@@ -133,10 +133,19 @@ try {
     $r = Invoke-Hook $coreRoot @('-LatestTag', "r2026.10.22-$New") $j
     Assert-True 'split, all current: no output' ($r.Code -eq 0 -and $r.Out -eq '') $r.Out
 
+    # 12b. All four behind: one update command for each plugin.
+    $j = Write-Installed @{ 'archi-magic@archi-magic' = $Old; 'archi-magic-core@archi-magic' = $Old; 'archi-magic-revit@archi-magic' = $Old; 'archi-magic-rhino@archi-magic' = $Old }
+    Clear-Cache
+    $r = Invoke-Hook $coreRoot @('-LatestTag', "r2026.10.22-$New") $j
+    $cmds = @([regex]::Matches($r.Out, 'claude plugin update (archi-magic[a-z-]*)@archi-magic') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    Assert-True 'all four behind: one update command for each' (($cmds -join ',') -eq 'archi-magic,archi-magic-core,archi-magic-revit,archi-magic-rhino') $r.Out
+    Clear-Cache
+
     # 13. Partial update: core updated, revit not -> still notifies (does not go quiet), names revit.
     $j = Write-Installed @{ 'archi-magic-core@archi-magic' = $New; 'archi-magic-revit@archi-magic' = $Old }
     $r = Invoke-Hook $coreRoot @('-LatestTag', "r2026.10.22-$New") $j
     Assert-True 'partial update: names revit' ($r.Out -match "archi-magic-revit $Old") $r.Out
+    Assert-True 'partial update: update command for revit, not for core' ($r.Out -match 'claude plugin update archi-magic-revit@archi-magic' -and $r.Out -notmatch 'claude plugin update archi-magic(-core)?@') $r.Out
 
     # 14. Cache keyed by the installed set: a cache written for another set is ignored offline.
     Write-Cache "archi-magic-core=$New,archi-magic-revit=$New" "r2026.10.22-$New" (Get-Date)
