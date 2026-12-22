@@ -8,27 +8,43 @@ Modes (INPUTS["mode"]):
   inspect   READ ONLY (default). Is the selected surface usable? If not, what must the user do?
   preview   READ ONLY. Computes the pattern and a distortion report, and writes one SVG picture to
             the temp folder. It does not change the document.
-  apply     CHANGES THE MODEL. Adds the curves on new layers, in ONE undo record. Run it only after
-            the user saw the preview and said yes. It needs "expect_count" from that preview.
+  apply     CHANGES THE MODEL. Adds the curves or the mesh on new layers, in ONE undo record. Run it
+            only after the user saw the preview and said yes. It needs "expect_count" from that preview.
 
 Inputs: put a line `INPUTS = {...}` before this script. Lengths are in document units.
   object_ids   ids of the surfaces. Default: the objects that are selected in Rhino.
-  pattern      "circles" | "hexagons" | "diamonds" | "curves" | "outline"
+  result       "curves" (default) | "relief" | "holes"
+               "relief" makes a new mesh with bumps. "holes" makes a new closed mesh with a thickness
+               and real holes. The user's surface does not change.
+  pattern      for curves: "circles" | "hexagons" | "diamonds" | "curves" | "outline"
                "curves" uses the user's own curves, drawn inside the flat outline of an earlier apply.
                "outline" gives only the flat outline, so that the user can draw in it.
+               for relief: "ribs" | "fins" | "diamonds" | "ripples" | "contours" | "maze"
+               for holes: "circles" | "hexagons" | "diamonds"
   size         width of one cell (circle diameter, hexagon across flats, diamond width)
-  spacing      distance between cell centers in a row (at least size)
-  aspect       diamonds only: height divided by width (default 1.0)
+  spacing      distance between cell centers in a row (at least size). Relief: distance between ridges
+  aspect       diamonds and ripples: height divided by width (default 1.0)
   angle        rotation of the pattern in degrees (default 0)
   offset       height above the surface along its normal (default 0)
+  height       relief: height of the bumps. A negative value goes to the other side
+  thickness    holes: thickness of the new sheet
+  size_min     holes: size of the smallest hole. It needs "fade"
+  fade         where the bumps die out, or the holes are smallest: "none" (default) | "left" | "right" |
+               "top" | "bottom" | "outside" | "waves" (soft random areas). The sides are those of the flat shape
+  border_fade  relief: the bumps die out over this distance from every border (default 0)
+  center       relief and "outside": [x, y] from 0 to 1 on the flat shape (default [0.5, 0.5])
+  seed         contours, maze and "waves": a whole number. Another number gives another shape (default 1)
   curve_ids    for "curves": ids of the flat curves
   method       "auto" (default) | "size" | "balanced" | "angle"
-  expect_count for "apply": the number of 3D curves in the preview
+  expect_count for "apply": the "count" of the preview (curves, holes, or triangles of a relief)
 
 Prints ONE line that starts with AM_RESULT, then a JSON object.
 """
 import json
 import math
+import random
+import struct
+import zlib
 
 INPUTS = globals().get("INPUTS") or {}
 RESULT_PREFIX = "AM_RESULT "
@@ -37,7 +53,10 @@ PATTERNS = ("circles", "hexagons", "diamonds", "curves", "outline")
 CELL_PATTERNS = ("circles", "hexagons", "diamonds")
 # Plain name -> flattening method of Rhino. "size" is the Squish function.
 METHODS = {"size": "Squish", "balanced": "ARAP", "angle": "LSCM"}
+RELIEF_PATTERNS = ("ribs", "fins", "diamonds", "ripples", "contours", "maze")
+FADES = ("none", "left", "right", "top", "bottom", "outside", "waves")
 MAX_CELLS = 5000
+MAX_FINE = 260000  # triangles of a relief or of a sheet with holes, before it gets its back side
 MAX_FACES = 40000
 LAYER_ROOT = "Surface pattern"
 
@@ -57,12 +76,43 @@ def validate_inputs(inputs):
     if mode == "inspect":
         return problems
     pattern = inputs.get("pattern")
-    if pattern not in PATTERNS:
-        problems.append("pattern must be one of: " + ", ".join(PATTERNS))
+    result = inputs.get("result", "curves")
+    if result not in ("curves", "relief", "holes"):
+        return ["result must be curves, relief or holes"]
+    allowed = {"curves": PATTERNS, "relief": RELIEF_PATTERNS, "holes": CELL_PATTERNS}[result]
+    if pattern not in allowed:
+        problems.append("for %s, pattern must be one of: %s" % (result, ", ".join(allowed)))
     if inputs.get("method", "auto") not in ("auto",) + tuple(METHODS):
         problems.append("method must be auto, size, balanced or angle")
-    if pattern in CELL_PATTERNS:
+    fade = inputs.get("fade", "none")
+    if result != "curves":
+        if fade not in FADES:
+            problems.append("fade must be one of: " + ", ".join(FADES))
+        seed = inputs.get("seed", 1)
+        if not isinstance(seed, int) or isinstance(seed, bool):
+            problems.append("seed must be a whole number")
+        center = inputs.get("center", [0.5, 0.5])
+        if not isinstance(center, (list, tuple)) or len(center) != 2 or not all(_number(c) for c in center):
+            problems.append("center must be two numbers, for example [0.5, 0.5]")
+    if result == "relief":
+        if not _number(inputs.get("spacing")) or inputs["spacing"] <= 0:
+            problems.append("spacing must be a number above 0")
+        if not _number(inputs.get("height")) or inputs["height"] == 0:
+            problems.append("height must be a number, and not 0")
+        if not _number(inputs.get("border_fade", 0)) or inputs.get("border_fade", 0) < 0:
+            problems.append("border_fade must be 0 or more")
+    elif pattern in CELL_PATTERNS:
         size, spacing = inputs.get("size"), inputs.get("spacing")
+        if result == "holes":
+            small = inputs.get("size_min", size)
+            if not _number(inputs.get("thickness")) or inputs["thickness"] <= 0:
+                problems.append("thickness must be a number above 0")
+            if _number(size) and (not _number(small) or not 0 < small <= size):
+                problems.append("size_min must be a number above 0, and at most the size")
+            elif small != size and fade == "none":
+                problems.append("size_min needs fade: say where the holes are smallest")
+            if _number(size) and _number(spacing) and 0 < size <= spacing < 1.1 * size:
+                problems.append("spacing must be at least 1.1 times the size, so that material stays between the holes")
         if not _number(size) or size <= 0:
             problems.append("size must be a number above 0")
         elif not _number(spacing) or spacing < size:
@@ -78,7 +128,7 @@ def validate_inputs(inputs):
     if mode == "apply":
         expect = inputs.get("expect_count")
         if not isinstance(expect, int) or isinstance(expect, bool):
-            problems.append("apply needs expect_count: the curve count of the preview that the user approved")
+            problems.append("apply needs expect_count: the count of the preview that the user approved")
     return problems
 
 
@@ -269,6 +319,303 @@ def svg_picture(flat_border, flat_cells, border_3d, cells_3d):
             '<rect width="1200" height="520" fill="#ffffff"/>' + text + "".join(body) + "</svg>")
 
 
+# ---------------------------------------------------------------- relief and holes (tested offline)
+
+def smooth_step(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def make_waves(seed, length, count=24):
+    """Waves of one length in random directions. The same seed always gives the same waves."""
+    rng = random.Random(seed)
+    k = 2.0 * math.pi / length
+    out = []
+    for i in range(count):
+        a = math.pi * (i + rng.random()) / count  # spread the directions, so that no direction wins
+        out.append((k * math.cos(a), k * math.sin(a), 2.0 * math.pi * rng.random()))
+    return out
+
+
+def wave_field(waves, x, y):
+    """Value (about -2 to 2) and its slope in x and y."""
+    f = gx = gy = 0.0
+    for kx, ky, phase in waves:
+        a = kx * x + ky * y + phase
+        s = math.sin(a)
+        f += math.cos(a)
+        gx -= kx * s
+        gy -= ky * s
+    k = math.sqrt(2.0 / len(waves))
+    return f * k, gx * k, gy * k
+
+
+def saw(position, period, riser):
+    """A wave from 0 to 1 with a long side and a short side. It has no sharp edge: the slope is 0 at the
+    top and at the bottom. The short side is never narrower than `riser`, so the mesh can show it smoothly."""
+    f = position - math.floor(position)
+    r = min(0.5, max(0.35, riser / period))
+    return 1.0 - smooth_step(0.0, 1.0 - r, f) if f < 1.0 - r else smooth_step(1.0 - r, 1.0, f)
+
+
+def relief_function(pattern, spacing, angle, aspect, seed, center, riser):
+    """Returns height(x, y) from 0 to 1. riser = the smallest width that the mesh can show."""
+    ca, sa = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    cx, cy = center
+    if pattern == "maze":
+        waves = make_waves(seed, spacing)
+    elif pattern == "contours":
+        waves = make_waves(seed, 8.0 * spacing)
+
+    def height(x, y):
+        dx, dy = x - cx, y - cy
+        u, v = (dx * ca + dy * sa) / spacing, (-dx * sa + dy * ca) / spacing
+        if pattern == "ribs":
+            return 0.5 + 0.5 * math.cos(2.0 * math.pi * v)
+        if pattern == "fins":
+            return saw(v, spacing, riser)
+        if pattern == "ripples":
+            return 0.5 + 0.5 * math.cos(2.0 * math.pi * math.hypot(u, v / aspect))
+        if pattern == "diamonds":
+            return 0.5 + 0.5 * math.cos(math.pi * (u + v / aspect)) * math.cos(math.pi * (u - v / aspect))
+        if pattern == "maze":
+            return smooth_step(-0.7, 0.7, wave_field(waves, dx, dy)[0])
+        f, gx, gy = wave_field(waves, dx, dy)
+        slope = math.hypot(gx - 0.5 * sa / spacing, gy + 0.5 * ca / spacing)
+        period = 1.0 / max(slope, 0.2 / spacing)  # distance to the next line, here
+        return min(1.0, period / spacing) * saw(f + 0.5 * v, period, riser)
+    return height
+
+
+def fade_function(fade, box, center, seed):
+    """Returns weight(x, y) from 0 (the pattern is gone or smallest) to 1 (full)."""
+    w, h = max(box[2] - box[0], 1e-9), max(box[3] - box[1], 1e-9)
+    if fade == "waves":
+        waves = make_waves(seed + 1, 0.5 * math.sqrt(w * h))
+        return lambda x, y: smooth_step(-1.2, 1.2, wave_field(waves, x - box[0], y - box[1])[0])
+    return {
+        "none": lambda x, y: 1.0,
+        "left": lambda x, y: smooth_step(0.05, 0.85, (x - box[0]) / w),
+        "right": lambda x, y: smooth_step(0.05, 0.85, (box[2] - x) / w),
+        "bottom": lambda x, y: smooth_step(0.05, 0.85, (y - box[1]) / h),
+        "top": lambda x, y: smooth_step(0.05, 0.85, (box[3] - y) / h),
+        "outside": lambda x, y: 1.0 - smooth_step(0.35, 1.0, math.hypot(
+            (x - center[0]) / (0.5 * w), (y - center[1]) / (0.5 * h))),
+    }[fade]
+
+
+def refine(points, tris, limit, max_tris):
+    """Splits every edge that is longer than limit. Neighbors always stay connected.
+    points: tuples that start with x, y, z; all other values are carried along.
+    Returns (points, tris), or None if the result has more than max_tris."""
+    points, tris = list(points), list(tris)
+    top = limit * limit
+    for _ in range(16):
+        middle = {}
+
+        def mid(a, b):
+            key = (a, b) if a < b else (b, a)
+            if key not in middle:
+                p, q = points[a], points[b]
+                if (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 > top:
+                    points.append(tuple([(s + t) / 2.0 for s, t in zip(p, q)]))
+                    middle[key] = len(points) - 1
+                else:
+                    middle[key] = None
+            return middle[key]
+        out = []
+        for a, b, c in tris:
+            for _turn in range(3):  # turn the triangle until its split edges come first
+                x, y, z = mid(a, b), mid(b, c), mid(c, a)
+                if (x is None and (y is not None or z is not None)) or (y is None and z is not None):
+                    a, b, c = b, c, a
+                else:
+                    break
+            if x is None:
+                out.append((a, b, c))
+            elif y is None:
+                out += [(a, x, c), (x, b, c)]
+            elif z is None:
+                out += [(x, b, y), (a, x, y), (a, y, c)]
+            else:
+                out += [(a, x, z), (x, b, y), (z, y, c), (x, y, z)]
+        if len(out) > max_tris:
+            return None
+        if len(out) == len(tris):
+            return points, out
+        tris = out
+    return points, tris
+
+
+def cross_of(p, q, r):
+    ax, ay, az = q[0] - p[0], q[1] - p[1], q[2] - p[2]
+    bx, by, bz = r[0] - p[0], r[1] - p[1], r[2] - p[2]
+    return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+
+
+def unit_vector(v):
+    d = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    return (v[0] / d, v[1] / d, v[2] / d) if d > 1e-30 else (0.0, 0.0, 0.0)
+
+
+def smooth_normals(points, tris, rounds=2):
+    """One unit normal for each point. The rounds make the direction turn slowly across a joint."""
+    n = [[0.0, 0.0, 0.0] for _ in points]
+    for t in tris:
+        c = cross_of(points[t[0]], points[t[1]], points[t[2]])
+        for i in t:
+            m = n[i]
+            m[0] += c[0]
+            m[1] += c[1]
+            m[2] += c[2]
+    n = [unit_vector(v) for v in n]
+    for _ in range(rounds):
+        s = [[0.0, 0.0, 0.0] for _ in points]
+        for a, b, c in tris:
+            p, q, r = n[a], n[b], n[c]
+            v = (p[0] + q[0] + r[0], p[1] + q[1] + r[1], p[2] + q[2] + r[2])
+            for i in (a, b, c):
+                m = s[i]
+                m[0] += v[0]
+                m[1] += v[1]
+                m[2] += v[2]
+        n = [unit_vector(v) for v in s]
+    return n
+
+
+def folded_part(before, after, tris):
+    """Part of the triangles that turned over: the move was larger than a tight curve allows."""
+    bad = 0
+    for a, b, c in tris:
+        u, v = cross_of(before[a], before[b], before[c]), cross_of(after[a], after[b], after[c])
+        bad += 1 if u[0] * v[0] + u[1] * v[1] + u[2] * v[2] < 0 else 0
+    return bad / float(max(1, len(tris)))
+
+
+def cell_distance(pattern, dx, dy, size, aspect):
+    """Distance from the edge of a cell at (0, 0). Negative = inside the cell."""
+    if pattern == "circles":
+        return math.hypot(dx, dy) - size / 2.0
+    if pattern == "hexagons":
+        h = 0.5 * math.sqrt(3)
+        return max(abs(dx), abs(0.5 * dx + h * dy), abs(0.5 * dx - h * dy)) - size / 2.0
+    w, h = size / 2.0, size * aspect / 2.0
+    return (abs(dx) / w + abs(dy) / h - 1.0) * w * h / math.hypot(w, h)
+
+
+def cells_field(pattern, cells, aspect, angle, reach):
+    """cells: [(x, y, size)]. Returns distance(x, y) to the nearest cell edge; reach = the largest cell radius."""
+    grid = {}
+    for c in cells:
+        grid.setdefault((math.floor(c[0] / reach), math.floor(c[1] / reach)), []).append(c)
+    ca, sa = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+
+    def distance(x, y):
+        best = reach
+        i, j = math.floor(x / reach), math.floor(y / reach)
+        for a in (i - 1, i, i + 1):
+            for b in (j - 1, j, j + 1):
+                for cx, cy, size in grid.get((a, b), ()):
+                    dx, dy = x - cx, y - cy
+                    best = min(best, cell_distance(pattern, dx * ca + dy * sa, -dx * sa + dy * ca, size, aspect))
+        return best
+    return distance
+
+
+def cut_holes(values, tris, field, snap):
+    """Removes the part where field < 0. values: one tuple of numbers for each point.
+    Returns (values, tris) with new points on the hole edges."""
+    values = list(values)
+    field = [snap if abs(f) < snap else f for f in field]
+    made, out = {}, []
+
+    def cut(a, b):
+        key = (a, b) if a < b else (b, a)
+        if key not in made:
+            a, b = key
+            t = field[a] / (field[a] - field[b])
+            values.append(tuple([p + (q - p) * t for p, q in zip(values[a], values[b])]))
+            made[key] = len(values) - 1
+        return made[key]
+    for a, b, c in tris:
+        inside = (field[a] < 0) + (field[b] < 0) + (field[c] < 0)
+        if inside == 0:
+            out.append((a, b, c))
+        elif inside < 3:
+            while (field[a] < 0) != (inside == 1) or (field[b] < 0) == (field[a] < 0) or (field[c] < 0) == (field[a] < 0):
+                a, b, c = b, c, a  # a is the point that is different from the other two
+            p, q = cut(a, b), cut(a, c)
+            out += [(p, b, c), (p, c, q)] if inside == 1 else [(a, p, q)]
+    used = sorted(set(i for t in out for i in t))
+    index = dict((old, new) for new, old in enumerate(used))
+    return [values[i] for i in used], [(index[a], index[b], index[c]) for a, b, c in out]
+
+
+def border_edges(tris):
+    """Edges that only one triangle uses, in the direction of that triangle."""
+    seen = set()
+    for a, b, c in tris:
+        seen.update(((a, b), (b, c), (c, a)))
+    return [(a, b) for a, b in seen if (b, a) not in seen]
+
+
+def thicken(points, normals, tris, thickness):
+    """A closed solid: the sheet, a second sheet at the back, and walls along every border."""
+    n = len(points)
+    back = [tuple([p[k] - v[k] * thickness for k in (0, 1, 2)]) for p, v in zip(points, normals)]
+    out = list(tris) + [(c + n, b + n, a + n) for a, b, c in tris]
+    for a, b in sorted(border_edges(tris)):
+        out += [(b, a, a + n), (b, a + n, b + n)]
+    return list(points) + back, out
+
+
+def shaded_png(points, tris, views, width=900, height=620):
+    """Shaded pictures side by side, as PNG bytes. views: [(right, up, toward the viewer)], unit vectors.
+    The side that faces the pattern is gray. The other side is blue."""
+    rows = [bytearray() for _ in range(height)]
+    for right, up, eye in views:
+        flat = [(p[0] * right[0] + p[1] * right[1] + p[2] * right[2], p[0] * up[0] + p[1] * up[1] + p[2] * up[2],
+                 p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2]) for p in points]
+        x0, x1 = min(p[0] for p in flat), max(p[0] for p in flat)
+        y0, y1 = min(p[1] for p in flat), max(p[1] for p in flat)
+        k = min((width - 40) / max(x1 - x0, 1e-9), (height - 40) / max(y1 - y0, 1e-9))
+        ox, oy = (width - (x1 - x0) * k) / 2.0, (height - (y1 - y0) * k) / 2.0
+        flat = [(ox + (x - x0) * k, height - oy - (y - y0) * k, z * k) for x, y, z in flat]
+        depth = [-1e300] * (width * height)
+        color = bytearray(b"\x26\x28\x2c" * (width * height))
+        for a, b, c in tris:
+            p, q, r = flat[a], flat[b], flat[c]
+            area = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+            if abs(area) < 1e-12:
+                continue
+            nx, ny, nz = unit_vector(cross_of(p, q, r))
+            front = nz < 0  # the picture has y down, so a front face turns the other way
+            if front:
+                nx, ny, nz = -nx, -ny, -nz
+            light = max(0.0, -0.62 * nx - 0.55 * ny + 0.56 * nz)
+            g = 40 + 205 * light
+            rgb = (int(g), int(g), int(g * 0.98)) if front else (int(g * 0.55), int(g * 0.7), int(g))
+            for y in range(max(0, int(math.ceil(min(p[1], q[1], r[1])))), min(height - 1, int(max(p[1], q[1], r[1]))) + 1):
+                for x in range(max(0, int(math.ceil(min(p[0], q[0], r[0])))), min(width - 1, int(max(p[0], q[0], r[0]))) + 1):
+                    u = ((q[0] - x) * (r[1] - y) - (q[1] - y) * (r[0] - x)) / area
+                    v = ((r[0] - x) * (p[1] - y) - (r[1] - y) * (p[0] - x)) / area
+                    if u < -1e-9 or v < -1e-9 or u + v > 1 + 1e-9:
+                        continue
+                    z = u * p[2] + v * q[2] + (1 - u - v) * r[2]
+                    i = y * width + x
+                    if z > depth[i]:
+                        depth[i] = z
+                        color[3 * i:3 * i + 3] = bytearray(rgb)
+        for y in range(height):
+            rows[y] += color[3 * y * width:3 * (y + 1) * width]
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    head = struct.pack(">IIBBBBB", width * len(views), height, 8, 2, 0, 0, 0)
+    body = zlib.compress(b"".join(b"\x00" + bytes(r) for r in rows), 6)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", body) + chunk(b"IEND", b"")
+
+
 # ---------------------------------------------------------------- Rhino part
 
 class Stop(Exception):
@@ -333,8 +680,9 @@ def run(doc, inputs):
 
     # ---- one clean triangle mesh. The size of the triangles follows the pattern.
     coarse, fine = math.sqrt(2 * area / 8000.0), math.sqrt(2 * area / float(MAX_FACES))
-    size = inputs.get("size") if inputs.get("pattern") in CELL_PATTERNS else None
-    edge = max(fine, min(coarse, size / 2.0) if size else coarse)
+    result = inputs.get("result", "curves")
+    size = inputs.get("size") if inputs.get("pattern") in CELL_PATTERNS and result != "relief" else None
+    edge = max(fine, min(coarse, size / 2.0) if size and result == "curves" else coarse)
 
     raw = rg.Mesh()
     for g in targets:
@@ -392,7 +740,16 @@ def run(doc, inputs):
     pattern = inputs["pattern"]
     spacing, aspect = inputs.get("spacing"), inputs.get("aspect", 1.0)
     angle, offset = inputs.get("angle", 0), inputs.get("offset", 0)
-    if pattern in CELL_PATTERNS:
+    if result != "curves":
+        # Triangles that are small enough to show the pattern. An even triangle has the area 0.433 * side^2.
+        feature = spacing / (16.0 if pattern == "contours" else 12.0) if result == "relief" else inputs.get("size_min", size) / 8.0
+        need = 2.3 * area / feature ** 2
+        if need > MAX_FINE:
+            grow = 1.05 * math.sqrt(need / MAX_FINE)
+            raise Stop("The pattern is too fine for a surface of this area. Use a %s of at least %.3g, or a part of "
+                       "the surface." % (("spacing", spacing * grow) if result == "relief" else
+                                         ("smallest hole size", inputs.get("size_min", size) * grow)))
+    if size:
         guess = lattice_estimate(pattern, spacing, aspect, area)
         if guess > MAX_CELLS:
             raise Stop("This gives about %d cells. The limit is %d. Use a larger spacing, or a part of the surface."
@@ -534,6 +891,8 @@ def run(doc, inputs):
         is_loop.append(True)
         return True
 
+    if result != "curves":
+        return make_mesh(locals())
     if pattern in CELL_PATTERNS:
         fb = flat.GetBoundingBox(True)
         for c in lattice(pattern, spacing, aspect, (fb.Min.X, fb.Min.Y, fb.Max.X, fb.Max.Y), angle):
@@ -617,26 +976,8 @@ def run(doc, inputs):
     undo = doc.BeginUndoRecord("am-rhino-surface-pattern")
     made = []
     try:
-        root = doc.Layers.FindByFullPath(LAYER_ROOT, -1)
-        if root < 0:
-            layer = Rhino.DocObjects.Layer()
-            layer.Name = LAYER_ROOT
-            root = doc.Layers.Add(layer)
-        n = 1
-        while doc.Layers.FindByFullPath("%s::%02d %s" % (LAYER_ROOT, n, pattern), -1) >= 0:
-            n += 1
-        head = "%02d %s" % (n, pattern)
+        head, top, add_layer = new_layers(doc, pattern)
 
-        def add_layer(name, parent, color):
-            layer = Rhino.DocObjects.Layer()
-            layer.Name = name
-            layer.ParentLayerId = doc.Layers[parent].Id
-            layer.Color = System.Drawing.Color.FromArgb(*color)
-            index = doc.Layers.Add(layer)
-            if index < 0:
-                raise Stop("Rhino refused to add the layer " + name)
-            return index
-        top = add_layer(head, root, (0, 0, 0))
         def on_plan(points):
             return [(x + home.X, y + home.Y, 0.0) for x, y in points]
         jobs = [("Flat outline", [(on_plan(b), False) for b in flat_borders], (40, 40, 40))]
@@ -667,6 +1008,179 @@ def run(doc, inputs):
     if any(m["curves"] != m["expected"] for m in made):
         base["status"] = "partial"
     base["added"] = made
+    base["undo"] = "One Undo in Rhino removes all of this."
+    return base
+
+
+def new_layers(doc, title):
+    """Adds "Surface pattern::NN title". Returns its name, its index and a function that adds a layer in it."""
+    import System
+    import Rhino
+
+    def add_layer(name, parent, color):
+        layer = Rhino.DocObjects.Layer()
+        layer.Name = name
+        layer.ParentLayerId = doc.Layers[parent].Id
+        layer.Color = System.Drawing.Color.FromArgb(*color)
+        index = doc.Layers.Add(layer)
+        if index < 0:
+            raise Stop("Rhino refused to add the layer " + name)
+        return index
+    root = doc.Layers.FindByFullPath(LAYER_ROOT, -1)
+    if root < 0:
+        layer = Rhino.DocObjects.Layer()
+        layer.Name = LAYER_ROOT
+        root = doc.Layers.Add(layer)
+    n = 1
+    while doc.Layers.FindByFullPath("%s::%02d %s" % (LAYER_ROOT, n, title), -1) >= 0:
+        n += 1
+    head = "%02d %s" % (n, title)
+    return head, add_layer(head, root, (0, 0, 0)), add_layer
+
+
+def make_mesh(job):
+    """Relief or holes. job: the local values of run(), after the surface is flat."""
+    import os
+    import tempfile
+    import System
+    import Rhino
+    import Rhino.Geometry as rg
+
+    doc, inputs, base, home, targets = job["doc"], job["inputs"], job["base"], job["home"], job["targets"]
+    result, pattern, feature = job["result"], job["pattern"], job["feature"]
+    spacing, aspect, angle, offset = job["spacing"], job["aspect"], job["angle"], job["offset"]
+    size, rep, locate, add_loop = job["size"], job["rep"], job["locate"], job["add_loop"]
+    flat, borders = job["flat"], job["flat_borders"]
+    fb = flat.GetBoundingBox(True)
+    box = (fb.Min.X, fb.Min.Y, fb.Max.X, fb.Max.Y)
+    rel = inputs.get("center", [0.5, 0.5])
+    center = (box[0] + rel[0] * (box[2] - box[0]), box[1] + rel[1] * (box[3] - box[1]))
+    seed = inputs.get("seed", 1)
+    weight = fade_function(inputs.get("fade", "none"), box, center, seed)
+
+    rows = [c + (p.X, p.Y) for c, p in ((c, flat.Vertices.Point3dAt(i)) for i, c in enumerate(job["c3"]))]
+    limit = 1.4 * feature
+    fine = refine(rows, job["tris"], limit, MAX_FINE)
+    if fine is None:
+        raise Stop("The pattern is too fine for this surface. Use a larger size and spacing, or a part of the surface.")
+    rows, tris = fine
+    plan = [(r[3], r[4]) for r in rows]
+    points = []
+    for r in rows:  # pull to the real surface: the coarse mesh is only near it
+        q = rg.Point3d(r[0], r[1], r[2])
+        best = None
+        for g in targets:
+            c = g.ClosestPoint(q)
+            if best is None or c.DistanceTo(q) < best.DistanceTo(q):
+                best = c
+        points.append((best.X, best.Y, best.Z))
+    normals = smooth_normals(points, tris)
+    dropped, ratios = 0, []
+
+    if result == "relief":
+        shape = relief_function(pattern, spacing, angle, aspect, seed, center, 3.0 * limit)
+        high = [inputs["height"] * shape(x, y) * weight(x, y) for x, y in plan]
+        near = inputs.get("border_fade", 0)
+        if near > 0:
+            curves = [rg.PolylineCurve([rg.Point3d(x, y, 0.0) for x, y in b]) for b in borders]
+            for i, (x, y) in enumerate(plan):
+                p = rg.Point3d(x, y, 0.0)
+                d = near
+                for c in curves:
+                    ok, t = c.ClosestPoint(p, d)
+                    d = min(d, c.PointAt(t).DistanceTo(p)) if ok else d
+                high[i] *= smooth_step(0.0, near, d)
+        moved = [tuple([p[k] + n[k] * (h + offset) for k in (0, 1, 2)]) for p, n, h in zip(points, normals, high)]
+        folded = folded_part(points, moved, tris)
+        count = len(tris)
+        base["height_range"] = [round(min(high), 4), round(max(high), 4)]
+        word = "height"
+    else:
+        small = inputs.get("size_min", size)
+        cells = []
+        for c in lattice(pattern, spacing, aspect, box, angle):
+            w = small + (size - small) * weight(*c)
+            # A little space around the hole: a hole must not cut into the border.
+            wide = cell_outline(pattern, c, w + 3.0 * limit, aspect, angle, w / 6.0)
+            true = cell_outline(pattern, c, w, aspect, angle, w / 6.0)
+            if all(locate(*p) for p in wide[:-1]) and add_loop(true):
+                cells.append(c + (w,))
+            elif locate(*c) or any(locate(*p) for p in true[:-1]):
+                dropped += 1
+        if not cells:
+            base.update({"status": "empty", "count": 0, "problems": [
+                "No hole fits inside the outline. Use a smaller size, or a smaller spacing."]})
+            return base
+        ratios = [outline_length(q) / outline_length(p) for p, q in zip(job["flat_lines"], job["lines"])]
+        reach = size / 2.0 * max(1.0, aspect, 2.0 / math.sqrt(3)) * 1.01
+        field = cells_field(pattern, cells, aspect, angle, reach)
+        values = [p + n for p, n in zip(points, normals)]
+        values, tris = cut_holes(values, tris, [field(x, y) for x, y in plan], 0.02 * feature)
+        normals = [unit_vector(v[3:]) for v in values]
+        front = [tuple([v[k] + n[k] * offset for k in (0, 1, 2)]) for v, n in zip(values, normals)]
+        back = [tuple([v[k] - n[k] * inputs["thickness"] for k in (0, 1, 2)]) for v, n in zip(front, normals)]
+        folded = folded_part(front, back, tris)
+        moved, tris = thicken(front, normals, tris, inputs["thickness"])
+        count = len(cells)
+        base["hole_sizes"] = [round(min(c[2] for c in cells), 4), round(max(c[2] for c in cells), 4)]
+        word = "thickness"
+
+    base.update({"status": "ok", "result": result, "pattern": pattern, "method_used": job["chosen"],
+                 "distortion": rating(rep["length_error_p95"]), "count": count, "dropped_at_border": dropped,
+                 "result_triangles": len(tris), "folded_percent": round(100.0 * folded, 3)})
+    if ratios:
+        base["size_on_surface_percent"] = [round(100 * min(ratios), 1), round(100 * max(ratios), 1)]
+    if folded > 0.002:
+        base.update({"status": "not_usable", "problems": [
+            "The %s is too large for the tight curves of this surface: the new mesh folds over itself. "
+            "Use a smaller %s, or the other side (a negative height or an offset)." % (word, word)]})
+        return base
+
+    if inputs["mode"] == "preview":
+        n, r, u = [(v.X, v.Y, v.Z) for v in (job["normal"], job["right"], job["up"])]
+
+        def view(side, lift):
+            eye = unit_vector([n[k] + side * r[k] + lift * u[k] for k in (0, 1, 2)])
+            across = unit_vector(cross_of((0.0, 0.0, 0.0), u, eye))
+            return across, cross_of((0.0, 0.0, 0.0), eye, across), eye
+        folder = os.path.join(tempfile.gettempdir(), "am-rhino-surface-pattern")
+        if not os.path.isdir(folder):
+            os.makedirs(folder)
+        path = os.path.join(folder, "preview.png")
+        with open(path, "wb") as fh:
+            fh.write(shaded_png(moved, tris, [view(0.7, 0.35), view(-0.7, -0.35)]))
+        base["preview_file"] = path
+        return base
+
+    if inputs["expect_count"] != count:
+        base.update({"status": "changed", "problems": [
+            "The preview had the count %d and the model now gives %d. Show a new preview first."
+            % (inputs["expect_count"], count)]})
+        return base
+    out = rg.Mesh()
+    out.Vertices.UseDoublePrecisionVertices = True
+    for x, y, z in moved:
+        out.Vertices.Add(rg.Point3d(x + home.X, y + home.Y, z + home.Z))
+    for a, b, c in tris:
+        out.Faces.AddFace(a, b, c)
+    if result == "holes":
+        out.Unweld(math.radians(50), True)  # sharp hole edges in a rendered view
+    out.Normals.ComputeNormals()
+    base["closed"] = bool(out.IsClosed)
+    if result == "holes" and not (out.IsClosed and out.IsValid):
+        raise Stop("The new sheet is not closed, so nothing was added. Use a slightly different size.")
+    undo = doc.BeginUndoRecord("am-rhino-surface-pattern")
+    try:
+        head, top, add_layer = new_layers(doc, "%s %s" % (result, pattern))
+        attrs = Rhino.DocObjects.ObjectAttributes()
+        attrs.LayerIndex = add_layer("Mesh", top, (150, 148, 144))
+        new = doc.Objects.AddMesh(out, attrs)
+    finally:
+        doc.EndUndoRecord(undo)
+    doc.Views.Redraw()
+    done = new != System.Guid.Empty
+    base["status"] = "ok" if done else "partial"
+    base["added"] = [{"layer": "%s::%s::Mesh" % (LAYER_ROOT, head), "meshes": 1 if done else 0, "expected": 1}]
     base["undo"] = "One Undo in Rhino removes all of this."
     return base
 
