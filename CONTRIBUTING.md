@@ -254,6 +254,6 @@ You can send feedback in three ways:
 
 - an **issue** for one problem or idea (the note that archi-magic offers after a troubled session can file one);
 - a **pull request** that adds a document `docs/feedback/<date>-<topic>.md` for a whole session, with these sections: the task, what worked, gaps and friction, proposals, done when;
-- a **comment** on an existing issue, when yours is the same topic.
+- a **comment** on an existing **open** issue, when yours is the same topic. Never comment on a closed issue, or on a closed or merged pull request: open a new issue and link the old one as `#nn`.
 
 Scan every feedback text for private data first (see "Privacy").

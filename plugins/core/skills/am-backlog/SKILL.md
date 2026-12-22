@@ -75,7 +75,8 @@ An epic or tracker item stays open until every child item has an evidenced dispo
 
 ### 5. Close only with evidence
 
-- Close an issue only when the evidence shows the acceptance is met. Name the evidence in the closing comment.
+- Close an issue only when the evidence shows the acceptance is met. Name the evidence in the closing comment. Post that comment before you close the issue, or with `gh issue close <number> --comment`.
+- Never post on a closed issue, or on a closed or merged pull request. Read the state immediately before you post, and post only when it is `OPEN`. If the item is closed, put the note in the report (step 6). For new work, open a new issue and link the old one as `#nn`.
 - A reduced-scope change, a synthetic test, or green CI alone does not prove host acceptance. If a live check is still owed, keep the issue open and say what is owed.
 - Do not write `close #<number>` in a pull request body unless you mean to close that issue. For an epic, never write it. Use `Refs #<number>` until all acceptance evidence exists.
 - Delete a branch only when it is fully contained in `main`, or when the owner says to delete it. A branch that is ahead of `main` holds work. A same-name or same-description match is not proof that the work is in `main`. Diff the files first.
