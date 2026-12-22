@@ -34,6 +34,15 @@ Claude Code reads it through `@AGENTS.md` in `CLAUDE.md`.
 - After you change HOUSE-RULES.md or plugins/core/hooks/session-rules.md, run `scripts/sync-house-rules.ps1`.
   After you change a skill description, run `py -3 scripts/build-skill-index.py`.
 
+## Closed items
+
+- Never post on a closed issue, or on a closed or merged pull request: no comment, review, reply or status note.
+- Read the state immediately before you post: `gh issue view <n> --json state` or `gh pr view <n> --json state`. Post only when it is `OPEN`.
+- If the item is closed, tell the user in the session. For new facts or new work, open a new issue and link the old one as `#nn`.
+- Post the final notes (evidence, test results) before you close or merge the item.
+- Do not reopen an item only to post on it.
+- The only exception: the maintainer asks for a post on that closed item.
+
 ## Traps
 
 - Windows 10/11, Windows PowerShell 5.1. No admin rights. Never elevate.
