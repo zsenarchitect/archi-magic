@@ -190,6 +190,21 @@ try {
         $r.Code -eq 0 -and -not (Test-Path -LiteralPath $f)
     ) $r.Out
 
+    # 11b. A Rhino MCP error is related (issue #661), under any server name.
+    foreach ($rhino in @('mcp__rhino__execute_rhinoscript_python_code', 'mcp__plugin_x_rhino-mcp__run_csharp')) {
+        $t = Write-Transcript 'rhino-error.jsonl' @(
+            ('{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"h1","name":"' + $rhino + '","input":{}}]}}'),
+            '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"h1","is_error":true,"content":"script failed, pid 4321"}]}}'
+        )
+        $f = Join-Path $Root ('rhino-' + $rhino + '.json')
+        $r = Invoke-Hook $t $f
+        $n = Read-Note $f
+        Assert-True "rhino error makes a note: $rhino" ($n -and $n.signals -contains 'tool_failed') $r.Out
+        Assert-True "rhino note: activity, last tool, no Revit pid: $rhino" (
+            $n -and $n.activity -eq 'rhino' -and $n.last_tool -eq $rhino -and $null -eq $n.revit_pid
+        ) ($n | ConvertTo-Json -Compress)
+    }
+
     # 12. A note is logged.
     Assert-True 'note saved: logged' ((Get-LogText) -match '"step":"session-end-feedback","level":"info"') (Get-LogText)
 
