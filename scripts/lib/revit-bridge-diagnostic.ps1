@@ -3,7 +3,7 @@
 function Get-AmRevitJournalDialog {
     [CmdletBinding()]
     param([string]$JournalDir)
-    $result = [ordered]@{ Status = 'NoJournal'; Id = ''; Journal = ''; Detail = '' }
+    $result = [ordered]@{ Status = 'NoJournal'; Id = ''; Journal = ''; Detail = ''; Answered = $false }
     if (-not $JournalDir -or -not (Test-Path -LiteralPath $JournalDir -PathType Container)) {
         return [pscustomobject]$result
     }
@@ -21,6 +21,11 @@ function Get-AmRevitJournalDialog {
         if ($partial) { [void]$reader.ReadLine() }
         $pending = $false
         while ($null -ne ($line = $reader.ReadLine())) {
+            # Revit records the answer of a task dialog as "TaskDialogResult" journal data.
+            if ($result.Id -and $line.IndexOf('"TaskDialogResult"', [StringComparison]::Ordinal) -ge 0) {
+                $result.Answered = $true
+                continue
+            }
             if ($line -match '^''.*?TaskDialog\s+"[^"]*"\s*$') {
                 $pending = $true
                 continue
@@ -28,6 +33,7 @@ function Get-AmRevitJournalDialog {
             if ($pending) {
                 if ($line -match '^''\s*Id\s*:\s*(TaskDialog_[A-Za-z0-9_]+)') {
                     $result.Id = $Matches[1]
+                    $result.Answered = $false
                     $pending = $false
                 } elseif ($line -notmatch '^''\s*$') {
                     $pending = $false
@@ -68,4 +74,15 @@ function Get-AmRevitBridgeDiagnostic {
     } catch {
         return [pscustomobject]@{ Status = 'Unreadable'; Id = ''; Journal = ''; Detail = $_.Exception.GetType().Name }
     }
+}
+
+# The one line that a worker reports after HTTP 504 or no answer from the bridge (issue #590). Read
+# only. "dialog open" means: the newest journal records a dialog and no answer after it.
+function Get-AmRevitBridgeLine {
+    [CmdletBinding()]
+    param([string]$JournalRoot)
+    $d = Get-AmRevitBridgeDiagnostic -JournalRoot $JournalRoot
+    if ($d.Status -eq 'RecentDialog' -and -not $d.Answered) { return "bridge dead, dialog open: $($d.Id)" }
+    if ($d.Status -eq 'NoJournal' -or $d.Status -eq 'Unreadable') { return "bridge dead, no dialog found (journal check: $($d.Status))" }
+    return 'bridge dead, no dialog found'
 }

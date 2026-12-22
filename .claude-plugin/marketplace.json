@@ -42,7 +42,7 @@
         "path": "plugins/frontend-design",
         "sha": "30202c767cfaf325212b3921ab484f83adaec850"
       },
-      "description": "Anthropic's frontend design skill: distinctive, production-grade web interfaces instead of generic AI-looking pages. Pinned to v1.1.0."
+      "description": "Anthropic's frontend design skill: distinctive, production-grade web interfaces instead of generic AI-looking pages. Pinned to v1.1.1."
     },
     {
       "name": "am-model-viewer",

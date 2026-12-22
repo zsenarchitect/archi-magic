@@ -7,15 +7,19 @@ changed after `since` and prints one short line for each event after `since`:
 time, transcript, kind, tool name, an ERROR mark for a failed tool call, a
 [correction?] mark for user text that looks like a correction, and a short text.
 
-By default it selects only the sessions that really used archi-magic after `since`:
+By default it selects only the sessions that used archi-magic or an architect host tool after `since`:
 - a real pyRevit tool call (a tool_use block named mcp__pyrevit__*), not the
   tool list that Claude Code writes into every transcript;
 - a real Rhino tool call (a tool_use block of an MCP server with "rhino" in its name);
 - an am-* skill launch (Skill tool call or slash command), with or without a
-  plugin prefix, but not am-feedback itself.
+  plugin prefix, but not am-feedback itself;
+- any host tag (see below).
+Host tags name the host or file family of the work: Rhino, Grasshopper, AutoCAD, SketchUp, Blender,
+Adobe, office, PDF, web. They come from MCP server names, am-* skill names, the web tools and file
+extensions in tool inputs. The header holds the tag only, never a file name.
 With --all it lists every changed session (PDF sets, Word and Excel files, research,
 email, and so on) and shows all of them, with no limit on the number. The header of
-each session says whether it used pyRevit, Rhino or am-* skills.
+each session says whether it used pyRevit, Rhino or am-* skills, and lists its host tags.
 Subagent transcripts (<session>/subagents/*.jsonl) are read with their parent
 session. Transcripts of earlier feedback scout runs are skipped.
 
@@ -23,7 +27,7 @@ Usage (call a real Python: "py -3" or the full path, not the Store alias):
     py -3 -I transcript_digest.py [--since <UTC time>] [--projects <dir>]
           [--max-sessions N] [--max-events 400] [--text-chars 160] [--all] [--out <file>]
 
-The first line starts with "DIGEST since". When no session used archi-magic,
+The first line starts with "DIGEST since". When no session is selected,
 it says "no session used archi-magic": there is nothing to read.
 Output is UTF-8, also under -I (isolated mode ignores PYTHONIOENCODING).
 """
@@ -228,6 +232,65 @@ def _is_rhino_tool(name: str) -> bool:
     return len(parts) >= 3 and parts[0] == "mcp" and "rhino" in parts[1].lower()
 
 
+# Host tags, in the order the header prints them.
+HOSTS = ("Rhino", "Grasshopper", "AutoCAD", "SketchUp", "Blender", "Adobe", "office", "PDF", "web")
+# MCP server name, split into words at "-", "_" and spaces. "word" must be a whole word ("1password" is not Word).
+_SERVER_WORDS = {
+    "rhino": "Rhino", "rhinoceros": "Rhino", "grasshopper": "Grasshopper", "autocad": "AutoCAD", "acad": "AutoCAD",
+    "sketchup": "SketchUp", "blender": "Blender", "adobe": "Adobe", "photoshop": "Adobe", "illustrator": "Adobe",
+    "indesign": "Adobe", "word": "office", "excel": "office", "powerpoint": "office", "office": "office", "pdf": "PDF",
+}
+_SKILL_HOSTS = (
+    ("am-rhino", "Rhino"), ("am-revit2rhino", "Rhino"), ("am-autocad-", "AutoCAD"), ("am-sketchup-", "SketchUp"),
+    ("am-blender-", "Blender"), ("am-adobe-", "Adobe"), ("am-excel-", "office"), ("am-pdf-", "PDF"),
+    ("am-research", "web"),
+)
+_EXTENSION_HOSTS = {
+    "3dm": "Rhino", "gh": "Grasshopper", "ghx": "Grasshopper", "dwg": "AutoCAD", "skp": "SketchUp",
+    "blend": "Blender", "psd": "Adobe", "indd": "Adobe", "doc": "office", "docx": "office", "xls": "office",
+    "xlsx": "office", "xlsm": "office", "ppt": "office", "pptx": "office", "pdf": "PDF",
+}
+# A file extension after a name character. ".github.com" and "a.document" do not match.
+EXTENSION_RX = re.compile(r"(?<=[\w)\]*])\.(%s)(?![\w-]|\.\w)" % "|".join(sorted(_EXTENSION_HOSTS)), re.IGNORECASE)
+# Input fields that hold file content or a prompt, not a path or a command.
+CONTENT_KEYS = frozenset(("content", "old_string", "new_string", "new_source", "prompt"))
+WEB_TOOLS = ("WebSearch", "WebFetch")
+
+
+def _input_strings(value: Any):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key not in CONTENT_KEYS:
+                yield from _input_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _input_strings(item)
+
+
+def tool_hosts(name: str, inp: Any) -> set:
+    """Host tags of one tool call, from the tool name and the file extensions in its input."""
+    found = set()
+    if name in WEB_TOOLS:
+        found.add("web")
+    parts = (name or "").split("__")
+    if len(parts) >= 3 and parts[0] == "mcp":
+        server = parts[1].lower()
+        found.update(_SERVER_WORDS[w] for w in re.split(r"[-_ ]+", server) if w in _SERVER_WORDS)
+        if "rhino" in server:
+            found.add("Rhino")
+        if "grasshopper" in parts[-1].lower() or ("Rhino" in found and parts[-1].lower().startswith("gh_")):
+            found.add("Grasshopper")
+    for text in _input_strings(inp):
+        found.update(_EXTENSION_HOSTS[m.group(1).lower()] for m in EXTENSION_RX.finditer(text))
+    return found
+
+
+def skill_hosts(skills: Any) -> set:
+    return {host for skill in skills for prefix, host in _SKILL_HOSTS if skill.startswith(prefix)}
+
+
 def _is_shell_tool(name: str) -> bool:
     return name in ("Bash", "PowerShell")
 
@@ -379,6 +442,7 @@ def read_events(path: str, since: dt.datetime, text_chars: int = 160) -> Dict[st
     pyrevit_calls = 0
     rhino_calls = 0
     skills = set()
+    hosts = set()
     bad_lines = 0
     with io.open(long_path(path), "r", encoding="utf-8", errors="replace") as fh:
         for raw in fh:
@@ -466,11 +530,12 @@ def read_events(path: str, since: dt.datetime, text_chars: int = 160) -> Dict[st
                             sk = skill_name(inp.get("skill"))
                             if sk and sk not in NOT_ARCHI_MAGIC_USE:
                                 skills.add(sk)
+                        hosts.update(tool_hosts(name, inp))
                         add("tool", _input_summary(inp), tool=name)
                     elif b.get("type") == "text" and str(b.get("text") or "").strip():
                         add("said", b.get("text"))
     return {"events": events, "pyrevit_calls": pyrevit_calls, "rhino_calls": rhino_calls, "skills": skills,
-            "bad_lines": bad_lines}
+            "hosts": hosts | skill_hosts(skills), "bad_lines": bad_lines}
 
 
 def find_sessions(projects: str, since: dt.datetime) -> Dict[str, Any]:
@@ -546,19 +611,22 @@ def build_digest(projects: str, since: dt.datetime, max_sessions: Optional[int] 
                 reads.append((tag, path, read_events(path, since, text_chars)))
             except OSError as exc:
                 _count(skipped, exc)
-                reads.append((tag, path, {"events": [], "pyrevit_calls": 0, "rhino_calls": 0, "skills": set(), "bad_lines": -1}))
+                reads.append((tag, path, {"events": [], "pyrevit_calls": 0, "rhino_calls": 0, "skills": set(),
+                                    "hosts": set(), "bad_lines": -1}))
         calls = sum(r["pyrevit_calls"] for _t, _p, r in reads)
         rhino = sum(r["rhino_calls"] for _t, _p, r in reads)
         skills = sorted(set().union(*[r["skills"] for _t, _p, r in reads])) if reads else []
-        if calls or rhino or skills or include_all:
-            selected.append((s, reads, calls, rhino, skills))
+        found_hosts = set().union(*[r["hosts"] for _t, _p, r in reads]) if reads else set()
+        hosts = [h for h in HOSTS if h in found_hosts]
+        if calls or rhino or skills or hosts or include_all:
+            selected.append((s, reads, calls, rhino, skills, hosts))
         else:
             without += 1
     total = len(found["sessions"])
     lines = []
     if not selected:
-        lines.append("DIGEST since %s: no session used archi-magic (%d changed session(s), %d scout transcript(s) skipped). "
-                     "Nothing to read." % (since_txt, total, found["scouts_skipped"]))
+        lines.append("DIGEST since %s: no session used archi-magic or an architect host tool "
+                     "(%d changed session(s), %d scout transcript(s) skipped). Nothing to read." % (since_txt, total, found["scouts_skipped"]))
         if skipped:
             lines.append(skipped_line(skipped))
         return "\n".join(lines) + "\n"
@@ -566,14 +634,15 @@ def build_digest(projects: str, since: dt.datetime, max_sessions: Optional[int] 
     with_tools = sum(1 for item in selected if item[2] or item[3] or item[4])
     lines.append("DIGEST since %s: %d of %d changed session(s) %s; showing %d; %d scout transcript(s) skipped; "
                  "%d without archi-magic use; %d with pyRevit, Rhino or am-* use" % (
-                     since_txt, len(selected), total, "listed (--all)" if include_all else "used archi-magic",
+                     since_txt, len(selected), total, "listed (--all)" if include_all else "used archi-magic or a host tool",
                      len(shown), found["scouts_skipped"], without, with_tools))
     lines.append("Columns: time (UTC), transcript, kind, tool, text. ERROR = failed tool call; "
                  "[correction?] = user text that may correct the agent.")
     if skipped:
         lines.append(skipped_line(skipped))
-    for n, (s, reads, calls, rhino, skills) in enumerate(shown, 1):
-        use = "pyRevit calls %d; skills %s; Rhino calls %d" % (calls, ", ".join(skills) if skills else "none", rhino)
+    for n, (s, reads, calls, rhino, skills, hosts) in enumerate(shown, 1):
+        use = "pyRevit calls %d; skills %s; Rhino calls %d; hosts %s" % (
+            calls, ", ".join(skills) if skills else "none", rhino, ", ".join(hosts) if hosts else "none")
         lines.append("")
         lines.append("== session %d/%d  id %s  %d subagent(s)  use: %s" % (n, len(shown), s["id"][:8], len(s["subagents"]), use))
         merged = []
@@ -621,7 +690,7 @@ def main(argv=None) -> int:
                     help="most sessions to show (0 = no limit). Default: 10, or no limit with --all")
     ap.add_argument("--max-events", type=int, default=400, help="per session")
     ap.add_argument("--text-chars", type=int, default=160)
-    ap.add_argument("--all", action="store_true", help="list and show every changed session (all architect work), not only archi-magic ones; no session limit")
+    ap.add_argument("--all", action="store_true", help="list and show every changed session (all architect work), not only tagged ones; no session limit")
     ap.add_argument("--out", help="also write the digest to this UTF-8 file")
     args = ap.parse_args(argv)
     try:
