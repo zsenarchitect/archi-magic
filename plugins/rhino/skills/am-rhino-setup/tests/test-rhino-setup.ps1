@@ -50,7 +50,7 @@ function Assert-True([string]$name, [bool]$ok, [string]$detail) {
 }
 function Read-Settings([string]$p) { return ([IO.File]::ReadAllText($p) | ConvertFrom-Json) }
 
-$envNames = @('USERPROFILE', 'APPDATA', 'CLAUDE_CONFIG_DIR', 'ProgramFiles', 'ARCHI_MAGIC_PROGRAM_FILES', 'PATH', 'RHINO_MCP_DEFAULT_VERSION')
+$envNames = @('USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CONFIG_DIR', 'ProgramFiles', 'ARCHI_MAGIC_PROGRAM_FILES', 'PATH', 'RHINO_MCP_DEFAULT_VERSION')
 function Invoke-Setup([string]$HomeDir, [string[]]$ArgList, [switch]$WithNode) {
     $saved = @{}
     foreach ($n in $envNames) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
@@ -60,6 +60,9 @@ function Invoke-Setup([string]$HomeDir, [string[]]$ArgList, [switch]$WithNode) {
         if ($WithNode) { $path = (Join-Path $HomeDir 'bin') + ';' + $path }
         [Environment]::SetEnvironmentVariable('USERPROFILE', (Join-Path $HomeDir 'user'), 'Process')
         [Environment]::SetEnvironmentVariable('APPDATA', (Join-Path $HomeDir 'appdata'), 'Process')
+        # Find-ClaudeCli must not find the real CLI of this computer (issue #658).
+        [Environment]::SetEnvironmentVariable('LOCALAPPDATA', (Join-Path $HomeDir 'localappdata'), 'Process')
+        [Environment]::SetEnvironmentVariable('CLAUDE_CODE_EXECPATH', $null, 'Process')
         [Environment]::SetEnvironmentVariable('CLAUDE_CONFIG_DIR', (Join-Path $HomeDir 'claude'), 'Process')
         [Environment]::SetEnvironmentVariable('ProgramFiles', (Join-Path $HomeDir 'pf'), 'Process')
         # Windows does not pass a changed ProgramFiles to child processes; the script reads this instead.
