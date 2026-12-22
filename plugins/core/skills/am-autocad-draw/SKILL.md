@@ -1,6 +1,6 @@
 ---
 name: am-autocad-draw
-description: Draw a simple dimensioned room plan as a new DXF file without AutoCAD, from a short room spec (room size, wall thickness, doors, windows). Triggers on "draw a DWG plan", "draw this room in AutoCAD" and "draw a dimensioned room plan". NOT for DWG audits (use am-model-health), NOT for Revit model changes (use am-safe-change), NOT for CAD-to-BIM walls from a DWG (not built yet, see issue #166).
+description: Draw a simple dimensioned room plan as a new DXF file without AutoCAD, from a short room spec (room size, wall thickness, doors, windows). Triggers on "draw a DWG plan", "draw this room in AutoCAD" and "draw a dimensioned room plan". NOT for DWG audits (use am-model-health), NOT for Revit model changes (use am-safe-change), NOT for CAD-to-BIM walls from a DWG (not built yet, see issue 166).
 metadata:
   layer: "L1"
   app: "files"

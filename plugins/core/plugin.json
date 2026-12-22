@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "archi-magic-core",
+  "description": "Core archi-magic skills for any AI agent: welcome, feedback, research, typology, office and file tools.",
+  "author": {
+    "name": "zsenarchitect"
+  },
+  "repository": "https://github.com/zsenarchitect/archi-magic",
+  "keywords": [
+    "aec",
+    "architecture",
+    "bim"
+  ]
+}

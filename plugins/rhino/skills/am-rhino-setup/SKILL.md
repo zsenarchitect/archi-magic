@@ -1,6 +1,6 @@
 ---
 name: am-rhino-setup
-description: Connect Claude Code to Rhino 8 or 9 on Windows WITHOUT admin rights, with McNeel's official rhino-mcp plugin. Checks Rhino and Node.js, installs the Rhino-MCP-Platform Rhino package per-user with Yak, guides the `/plugin install rhino-mcp@archi-magic` step, and adds permission rules so Claude must ask before every Rhino tool that can change a file or the model (run_python, run_csharp, run_command, open/save/close document, layer materials, plugin commands, router tools that start or close Rhino, the install fallback, and every Grasshopper canvas change). Use when the user asks to "set up Rhino", "connect Claude to Rhino", "install the Rhino MCP", "rhino mcp", "Rhino-MCP-Platform", "let Claude model in Rhino", or when the Rhino tools do not appear in Claude Code. Also holds the Rhino working notes for after setup: slot and timeout errors, open_doc unit checks, viewport capture limits, RhinoCommon scripting gotchas, the RhinoCode fallback, a do-not-ask mode, and a Grasshopper reference page, and recipes for "next massing option in Rhino" and "repath Rhino textures". NOT for Revit or pyRevit setup (use am-pyrevit7-setup), and NOT for model checks (use am-rhino-model-health).
+description: Connect Claude Code to Rhino 8 or 9 on Windows WITHOUT admin rights, with McNeel's official rhino-mcp plugin. Checks Rhino and Node.js, installs the Rhino-MCP-Platform package for Rhino 8 (Rhino 9 has the connector built in), guides the `/plugin install rhino-mcp@archi-magic` step, and adds permission rules so Claude must ask before every Rhino tool that can change a file or the model (scripts, commands, open/save/close, layer materials, Grasshopper canvas changes). Use when the user asks to "set up Rhino", "connect Claude to Rhino", "install the Rhino MCP", "rhino mcp", "Rhino-MCP-Platform", "let Claude model in Rhino", or when the Rhino tools do not appear in Claude Code. Also holds working notes for after setup (slot and timeout errors, unit checks, capture limits, scripting gotchas, a do-not-ask mode, Grasshopper) and recipes for "next massing option in Rhino" and "repath Rhino textures". NOT for Revit or pyRevit setup (use am-pyrevit7-setup), and NOT for model checks (use am-rhino-model-health).
 metadata:
   layer: "L1"
   app: "rhino"
@@ -21,8 +21,8 @@ An MCP server is a small program that gives Claude tools for another app. Here t
 - The user has **no admin rights**. Never use elevation, UAC, `-Verb RunAs` or `yak install --all-users`. Never install Node.js with admin rights.
 - **Never start, close or kill Rhino yourself.** Ask the user to do it.
 - Rhino has **no Keep/Discard approval** like the pyRevit agent. The only safety gate is the Claude Code permission prompt. Never remove or weaken the `permissions.ask` rules this script adds on your own, and never suggest "don't ask again" as a fix. The only exception is the do-not-ask mode below, when the user asks for it in their own words.
-- Rhino 8 and Rhino 9 work. The default is Rhino 8. If the script reports Rhino 9 (WIP or BETA), ask with AskUserQuestion: "Rhino 8 (Recommended)" or "Rhino 9". Use `-RhinoVersion 9` only when the user picks it.
-- For Rhino 9, set the environment variable `RHINO_MCP_DEFAULT_VERSION=9`. McNeel's `-v 9` args advice does not apply to the plugin.
+- Rhino 8 and Rhino 9 work. With one of them installed, the script selects it. With both installed, the script uses Rhino 8. Then ask with AskUserQuestion which version the user works in, and pass `-RhinoVersion 9` when the user picks Rhino 9.
+- For Rhino 9, follow the section "Rhino 9" below. Never install `Rhino-MCP-Platform` in Rhino 9.
 - Show the script's output, and explain every WARNING and every non-zero exit code.
 - Do the Rhino work in the main session. Do not hand it to McNeel's `rhino-*` agents: they get no Rhino tools (mcneel/RhinoAI#227).
 - Rhino 8 builds older than 8.19 cannot install the package. See "Install problems" in `references/rhino-gotchas.md`.
@@ -37,12 +37,12 @@ An MCP server is a small program that gives Claude tools for another app. Here t
 2. Run the setup (prerequisites, Rhino package, ask rules, verify):
    `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\scripts\rhino-setup.ps1"`
    - Exit code 7: Node.js is missing. Give the user the download link that the script prints. Node.js is a program that the rhino-mcp plugin needs to start. If its installer asks for admin rights, the user must ask IT. Wait, then run the script again.
-   - Exit code 3: Yak could not install the Rhino package. A Rhino build older than 8.19 is a likely cause ("No compatible distribution"). Give the user the PackageManager steps that the script prints, and wait. Then run the script again.
+   - Exit code 3 (Rhino 8 only): Yak could not install the Rhino package. A Rhino build older than 8.19 is a likely cause ("No compatible distribution"). Give the user the PackageManager steps that the script prints, and wait. Then run the script again.
    - Exit code 5: the settings file was not changed. Show the reason. Do not edit the file by hand unless the user asks.
    - Exit code 2: Rhino 8 (or the selected version) is not installed. Exit code 6: see step 1.
    - The full exit-code table is in `kit-README.md`.
-3. When the script prints `NEXT: ... /plugin install rhino-mcp@archi-magic`, ask the user to type that command in Claude Code. Then ask them to restart the Claude desktop app and open a new Code session. The Rhino tools load only in new sessions. The `install_rhino_mcp_platform` tool appears only when the package is missing. It also asks first.
-4. Ask the user to type `SetDotNetRuntime` in Rhino 8. It must say **NETCore**. The plugin does not load on .NET Framework. If Rhino says "ID already in use", see "Install problems" in `references/rhino-gotchas.md`.
+3. When the script prints `NEXT: ... /plugin install rhino-mcp@archi-magic`, ask the user to type that command in Claude Code. Then ask them to restart the Claude desktop app and open a new Code session. The Rhino tools load only in new sessions. The `install_rhino_mcp_platform` tool appears only when the package is missing. It also asks first. On Rhino 9, do not use it.
+4. Rhino 8 only: ask the user to type `SetDotNetRuntime` in Rhino 8. It must say **NETCore**. The plugin does not load on .NET Framework. If Rhino says "ID already in use", see "Install problems" in `references/rhino-gotchas.md`.
 5. Run `-Verify` again. All checks must pass.
 6. Suggest this first test in the new session: "use the rhino tools to list the objects in my open Rhino document".
 7. Close with these points:
@@ -51,6 +51,25 @@ An MCP server is a small program that gives Claude tools for another app. Here t
    - Tools that run code (`run_python`, `run_command`) can read or change any file that the user's account can reach. This is why each call asks first. Read the code before you approve it.
    - If more than one Rhino window is open, Claude can edit a different document than the one you look at. Keep one Rhino open. If no Rhino is open, a Rhino tool call can start a new Rhino.
    - Save your file before you ask Claude to change it.
+
+## Rhino 9
+
+McNeel builds the connector (RhinoAI) into Rhino 9. There is no Rhino package to install. The script never runs Yak for Rhino 9. This section comes from McNeel's documentation and source. It was not tested in a live Rhino 9.
+
+1. Ask the user to start Rhino 9 once. At startup, Rhino 9 copies its router file to `%APPDATA%\McNeel\Rhinoceros\ai\bin`. The router is the small program that connects the AI tool to Rhino.
+2. Run the script with `-RhinoVersion 9`. Explain each WARNING line.
+3. Set `RHINO_MCP_DEFAULT_VERSION` to `9`. Without it, a Rhino tool starts Rhino 8 when no Rhino is open. Show the user the line for the `env` section of `settings.json`, and add it only after a yes. Then the user restarts Claude Code. McNeel's `-v 9` argument does not apply to the plugin.
+4. Use one route only. Two Rhino servers confuse Claude.
+   - Claude Code: the `rhino-mcp` plugin (step 3 of "Steps").
+   - Another AI tool, or no Node.js: the user types `MCPConnect` in Rhino 9. In the External agents list, the user clicks Add next to the tool. For a tool that is not in the list, "Set up another app" shows the entry to copy.
+
+If something is wrong:
+- A tool named `rhino_not_installed` says that Rhino 8 is missing: the router file is not there yet. Do step 1, then restart the AI tool.
+- A tool named `install_rhino_mcp_platform` appears: decline it, for the same reason. Do step 1.
+- `MCPConnect` or `AI` is an unknown command: ask the user to update Rhino 9.
+- The Grasshopper 2 tools (`g2_*`) are missing: see "Rhino 9" in `kit-README.md`.
+
+Rhino 9 also has its own chat panel (command `AI`). It works without archi-magic. It has its own tool permissions in the Rhino AI settings. Do not tell the user that the ask rules of this skill protect that panel.
 
 ## Do-not-ask mode (only when the user asks)
 
@@ -81,7 +100,7 @@ Read these pages before you script or model in Rhino:
 
 ## Fallback: RhinoCode CLI and the script server
 
-Use this path when the rhino-mcp plugin cannot be used (no Node.js, the plugin does not load, or the user needs IronPython 2). RhinoCode ships with Rhino 8.11 and later at `C:\Program Files\Rhino 8\System\RhinoCode.exe`. It talks to a script server inside a running Rhino.
+Use this path when the rhino-mcp plugin cannot be used (no Node.js, the plugin does not load, or the user needs IronPython 2). RhinoCode ships with Rhino 8.11 and later at `C:\Program Files\Rhino 8\System\RhinoCode.exe`. It talks to a script server inside a running Rhino. For Rhino 9, use the path that `-Verify` prints in the line `RhinoCode fallback (info)`. This path was not tested with Rhino 9.
 
 1. Ask the user to start the server in Rhino: type `StartScriptServer`. It does not start with Rhino. To start it every time, add `StartScriptServer` to Rhino Options > General > Command Lists ("Run these commands every time Rhino starts").
 2. Find the Rhino instance: `& "C:\Program Files\Rhino 8\System\RhinoCode.exe" list`. An empty list means no Rhino is running, or the server is not started.

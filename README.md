@@ -7,7 +7,20 @@
 
 # archi-magic
 
-archi-magic gives Claude Code skills for architects who work in Revit and Rhino. You do not need to know how to code. You talk to Claude in normal words, and Claude does the technical steps.
+archi-magic gives AI agents skills for architects who work in Revit and Rhino. You do not need to know how to code. You talk to your AI tool in normal words, and it does the technical steps.
+
+## Install: pick your AI tool
+
+| Your tool | Install |
+|---|---|
+| Claude Code (desktop app or CLI) | See "For people: start here" below |
+| GitHub Copilot CLI | `copilot plugin marketplace add zsenarchitect/archi-magic`, then `copilot plugin install archi-magic@archi-magic` |
+| GitHub Copilot in VS Code | Run **Chat: Install Plugin from Source** from the Command Palette and enter `zsenarchitect/archi-magic`. Details: `providers/vscode-copilot/README.md` |
+| OpenAI Codex | See "Codex on Windows" below |
+| Cursor, OpenCode, Antigravity, Gemini CLI, Doubao | The guide of your tool in `providers/` |
+| Any other AI agent | `providers/agents/README.md` |
+
+The skills work the same way in each tool. For live Revit work, each tool also needs the pyRevit server: ask it to run `am-pyrevit7-setup`.
 
 ## Orchestrator mode
 
@@ -36,6 +49,8 @@ Add `-CheckOnly` to the command to inspect registration and agent settings witho
 If another pyrevit entry exists, review it with `codex mcp get pyrevit`. Setup preserves conflicting entries.
 
 ## For people: start here
+
+These steps are for Claude. For another tool, use the table above.
 
 1. Open the **Claude desktop app** and click the **Code** tab. Pick any folder when it asks (for example your Documents folder).
 2. Copy this message, paste it into Claude, and press Enter:
@@ -70,12 +85,13 @@ The skills also work in AI tools other than Claude Code. `providers/README.md` e
 - OpenAI Codex: `providers/codex/`
 - ChatGPT and Codex desktop apps (plugin v0, not verified on a desktop yet): `providers/chatgpt/`
 - Cursor: `providers/cursor/`
-- VS Code with GitHub Copilot: `providers/vscode-copilot/`
+- GitHub Copilot (CLI and VS Code): `providers/vscode-copilot/`. It installs as a plugin, without the script
 - OpenCode: `providers/opencode/`
 - Google Antigravity (IDE and CLI): `providers/antigravity/`
 - Gemini CLI (replaced by Antigravity CLI): `providers/gemini/`
 - Gemini desktop app: cannot use Revit or Rhino tools today; use Antigravity (`providers/gemini/`)
 - Doubao Work and Doubao CLI: `providers/doubao/`
+- Any other AI agent: `providers/agents/`
 
 ---
 
@@ -89,7 +105,7 @@ Read this whole section before you act. The user is usually an architect, not a 
 
 - Windows 10/11, Windows PowerShell 5.1. **No admin rights.** Never use `-Verb RunAs`, never ask for elevation, never install for all users.
 - Claude desktop app, Code tab. The `claude` CLI may not be on PATH. If you need it, look for it the way `plugins/revit/skills/am-pyrevit7-setup/scripts/pyrevit7-setup.ps1` (`Find-ClaudeCli`) does. Never use `AnthropicClaude\claude.exe`, which is the desktop app, not the CLI.
-- Revit 2024, 2025 or 2026 may be installed. Rhino 8 may be installed. Either may be open with unsaved work: **never close or kill Revit or Rhino.** Ask the user to save and close when a step needs it.
+- Revit 2024, 2025 or 2026 may be installed. Rhino 8 or 9 may be installed. Either may be open with unsaved work: **never close or kill Revit or Rhino.** Ask the user to save and close when a step needs it.
 
 ### Prerequisites
 
@@ -110,6 +126,8 @@ Check these before step 1 of the install. An office PC often has none of them. E
 - **A new install is not on PATH in the current session.** Call the tool by the full path that winget prints, or start a new session. In PowerShell, put `&` before a quoted path: `& "<path>\gh.exe" auth login`. Without `&`, PowerShell stops with `Unexpected token 'auth'`.
 
 ### Install procedure
+
+This procedure is for Claude Code. If you are another agent, do not run the `/plugin` commands. Use the install line of your tool in "Install: pick your AI tool", then read `providers/shared/ARCHI-MAGIC.md`.
 
 1. Add the marketplace and install the plugin. Type these in Claude Code (or run them with the `claude` CLI: `claude plugin marketplace add ...` and `claude plugin install ...`):
    ```
@@ -143,7 +161,7 @@ Optional add-ons, installed only when the user needs them:
 | 3D viewer mod | `/plugin install am-model-viewer@archi-magic` | Claude Code 2.1.299 or later (the desktop app's bundled version). Node.js, to build the viewer page with the `am-model-viewer` skill script (see "Node.js without admin rights") |
 | Schedule viewer mod | `/plugin install am-schedule-view@archi-magic` | Claude Code 2.1.299 or later |
 | Rhino game mod (Setback) | `/plugin install am-rhino-setback@archi-magic` | Rhino 8 |
-| Rhino MCP (McNeel, official) | Run `am-rhino-setup` first; it tells you when to run `/plugin install rhino-mcp@archi-magic` | Rhino 8, Node.js |
+| Rhino MCP (McNeel, official) | Run `am-rhino-setup` first; it tells you when to run `/plugin install rhino-mcp@archi-magic` | Rhino 8 or 9, Node.js |
 
 **The 3D viewer mod has a new name.** It was `am-bim-viewer`. It is now `am-model-viewer`. If you installed the old mod, run `/plugin install am-model-viewer@archi-magic` one time. If `/plugin` still lists `am-bim-viewer` after that, remove it there. The `/bim-view` command still works as a second name for `/model-view`. `am-doctor` shows `MOD_RENAMED` while the old mod is installed.
 
@@ -316,12 +334,12 @@ Logs: archi-magic writes one JSON line per event to `%LOCALAPPDATA%\archi-magic\
 | `am-feedback` | Asks how much of the session to review, whether to include its sub-sessions, and what to do after posting. Then it looks back over your session (any architect work, not only Revit), finds what went wrong, cost time or is missing from archi-magic, removes private data (it never quotes email, web or document text), and posts it as a GitHub issue on archi-magic after you click Post. After more than 10 Post clicks, it posts clean feedback without asking (state: `%LOCALAPPDATA%\archi-magic\feedback-state.json`; say "ask before posting" to stop this). Ask "send feedback to archi-magic". |
 | `am-backlog` | Works the archi-magic backlog on GitHub: open issues, open pull requests and branches. It reads the comments of each item before it judges the item, gives each item a disposition (do now, done already, duplicate, superseded, wait for the owner, blocked by the environment), resolves the items in scope on branches with pull requests, and reports what is done, what waits for the owner, and what is still open. It never closes an issue without evidence and never merges its own pull request. Ask "clear the backlog". |
 | `am-design-principles` | Reviews a building layout, scheme, or drawing set against 96 checkable design rules: ordering principles, space organization, circulation, proportion and scale, form, construction systems, drawing expression, interior design, and terminology. Concepts are paraphrased with book-and-chapter citations; numeric thresholds are adjustable review defaults, not book claims. Eighteen checks run as a script (`scripts/review.py`) on a layout description JSON and report pass, warn, fail, or unknown with evidence. It is not a code review and not a structural calculation. Ask "review my layout" or "scheme self-check". |
-| `am-rhino-setup` | Connects Claude Code to Rhino 8 **without admin rights**, using McNeel's official `rhino-mcp` plugin. It checks Rhino and Node.js, installs the Rhino package, and makes Claude ask before any tool that changes a file or the model. It also documents the RhinoCode CLI fallback. Ask Claude to "set up Rhino". |
+| `am-rhino-setup` | Connects Claude Code to Rhino 8 or 9 **without admin rights**, using McNeel's official `rhino-mcp` plugin. It checks Rhino and Node.js, installs the Rhino package for Rhino 8 (Rhino 9 has the connector built in), and makes Claude ask before any tool that changes a file or the model. It also documents the RhinoCode CLI fallback. Ask Claude to "set up Rhino". |
 | `am-rhino-model-health` | Read-only health check of the open Rhino document: units and tolerance, invalid geometry, small strays, open polysurfaces, objects on Default, empty layers, unused blocks, breps without render meshes, ground that faces down. Ask Claude to "check my Rhino model". |
 | `am-rhino-area-report` | Read-only areas by layer (and by a user text key such as "Room") from closed planar curves, planar surfaces and hatches, in m2 and ft2, with a CSV option. Ask for "Rhino areas by layer". |
 | `am-rhino-layer-cleanup` | Deletes empty layers and moves objects off the Default layer, only after a preview and your "Apply"; one Undo reverses it. Ask Claude to "clean up my Rhino layers". |
 | `am-rhino-surface-pattern` | Puts circles, hexagons, diamonds or your own curves on a curved surface, with no Grasshopper. It shows a preview and how much the pattern stretches, and adds the curves only after your "Apply"; one Undo removes them. Ask Claude to "put a hexagon pattern on this surface". |
-| `am-revit2rhino` | Sends the active Revit 3D view to Rhino 8 on the same PC. DWG route: Revit's own DWG export (solids, internal origin), then an import with an explicit unit and a size check. Mesh route: element meshes with the Revit element id as user text. It never changes the Revit model, never writes into an open .3dm, and reports counts. Ask "send this view to Rhino". |
+| `am-revit2rhino` | Sends the active Revit 3D view to Rhino 8 or 9 on the same PC. DWG route: Revit's own DWG export (solids, internal origin), then an import with an explicit unit and a size check. Mesh route: element meshes with the Revit element id as user text. It never changes the Revit model, never writes into an open .3dm, and reports counts. Ask "send this view to Rhino". |
 | `am-rhino2revit` | Sends selected Rhino geometry to the open Revit model as DirectShape elements (Generic Models, Mass or Site). It scales once to Revit feet, shows a preview, and changes Revit only after a dry run and your Keep/Discard. Each element keeps the Rhino object id for a later round trip. Ask "send this to Revit". |
 | `am-revit-api-docs` | Looks up the Revit API in the documentation installed with **your** Revit version, and compares years. Ask "does Revit 2024 have ElementId.Value?" |
 | `am-pyrevit-docs` | Searches the official pyRevit documentation and the installed pyRevit source. Ask "how do I show a table in the pyRevit output window?" |

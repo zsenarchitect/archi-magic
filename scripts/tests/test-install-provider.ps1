@@ -291,6 +291,26 @@ try {
     Check (@(Get-ChildItem $dbSkills -Directory -Force).Count -eq 0) 'doubao: junctions removed'
     Check (([IO.File]::ReadAllText((Join-Path $ws7 'AGENTS.md'))).Trim() -ceq $dbText.Trim()) 'doubao: user text kept after remove'
 
+    # ---- agents: AGENTS.md, .agents\skills, server fields only ----
+    Write-Host 'Case: agents'
+    $ws8 = Join-Path $Base 'ws-agents'
+    New-Item -ItemType Directory -Path $ws8 | Out-Null
+    $agText = "# Own rules`r`n"
+    [IO.File]::WriteAllText((Join-Path $ws8 'AGENTS.md'), $agText, $utf8)
+    Remove-Item $log -ErrorAction SilentlyContinue
+    $ag = Run-Install @('-Provider', 'agents', '-Workspace', $ws8, '-PyRevit', $fake)
+    Check ($ag.Code -eq 0) 'agents: install exits 0'
+    $agSkills = Join-Path $ws8 '.agents\skills'
+    $agLinked = @(Get-ChildItem $agSkills -Directory -Force | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Test-Path (Join-Path $_.FullName 'SKILL.md')) }).Count
+    Check ($agLinked -eq $expectedSkills.Count) "agents: junctions in .agents\skills ($agLinked)"
+    $agT = [IO.File]::ReadAllText((Join-Path $ws8 'AGENTS.md'))
+    Check ($agT.StartsWith($agText) -and $agT.Contains('archi-magic:begin')) 'agents: block added to AGENTS.md, user text kept'
+    Check ($ag.Out -match 'STDIO' -and $ag.Out -match 'pyrevit') 'agents: server fields printed'
+    Check (-not (Test-Path $log)) 'agents: pyrevit not called'
+    Run-Install @('-Provider', 'agents', '-Workspace', $ws8, '-PyRevit', $fake, '-Remove') | Out-Null
+    Check (@(Get-ChildItem $agSkills -Directory -Force).Count -eq 0) 'agents: junctions removed'
+    Check (([IO.File]::ReadAllText((Join-Path $ws8 'AGENTS.md'))).Trim() -ceq $agText.Trim()) 'agents: user text kept after remove'
+
     # ---- errors ----
     Write-Host 'Case: errors'
     $bad = Run-Install @('-Provider', 'cursor', '-PyRevit', $fake)

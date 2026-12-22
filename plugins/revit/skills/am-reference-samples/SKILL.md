@@ -1,6 +1,6 @@
 ---
 name: am-reference-samples
-description: Build and check reference sample views in a Revit model: one sample per type, drawn with that type, label equals the type name. Use when the user asks for a "reference sample view", "one sample per type", or a sample "drawn with that type". It covers line styles, text types, dimension types, filled region types and fill patterns. It checks coverage first (read only), then fixes samples before labels, lists types that cannot have a sample as text rows, guards the layout, and warns about mixed sizes. NOT for families or view templates (Revit lists those live), NOT for model changes outside sample views (use am-safe-change), NOT for schedules (use am-schedule-view).
+description: Build and check reference sample views in a Revit model (one sample per type, drawn with that type, label equals the type name). Use when the user asks for a "reference sample view", "one sample per type", or a sample "drawn with that type". It covers line styles, text types, dimension types, filled region types and fill patterns. It checks coverage first (read only), then fixes samples before labels, lists types that cannot have a sample as text rows, guards the layout, and warns about mixed sizes. NOT for families or view templates (Revit lists those live), NOT for model changes outside sample views (use am-safe-change), NOT for schedules (use am-schedule-view).
 metadata:
   layer: "L3"
   app: "revit"

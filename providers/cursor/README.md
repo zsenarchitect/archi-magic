@@ -29,7 +29,7 @@ Facts come from `providers-research.md` (2026-12-12). The Cursor docs could not 
 - `pyrevit mcp install cursor --project` writes `.cursor/mcp.json` (key `mcpServers`) in the current folder.
 - `pyrevit mcp install cursor` writes `%USERPROFILE%\.cursor\mcp.json`.
 - Restart Cursor after a change.
-- Rhino: no source says how to register rhino-mcp in Cursor. Add the entry from `providers/shared/mcp-servers.json` to `mcp.json` by hand (unconfirmed).
+- Rhino: type `MCPConnect` in Rhino 8 or 9. Add the command that it gives to `mcp.json` as `mcpServers.rhino`. McNeel names Cursor as a supported client. Not tested here. See `direct_router` in `providers/shared/mcp-servers.json`.
 
 ## Usage guard
 
