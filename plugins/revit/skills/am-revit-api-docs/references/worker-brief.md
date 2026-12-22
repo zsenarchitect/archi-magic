@@ -10,7 +10,11 @@ A worker subagent does not get the session rules. The main session copies these 
 6. In the report, give the exact error text of every failed run, and say which table row you used.
 7. For placement or layout, list existing elements to delete or replace by room before the first dry run. If a client count conflicts with the architect's layout, ask the main session to obtain the architect's decision. Keep existing elements until the exact delete list is approved. Save type, point, rotation and offset to a restore file before deletion. Report all dry-run dependent categories and counts, including groups, arrays and constraint dimensions without an owner view. Stop on extra or unreadable IDs.
 
-8. If the bridge returns HTTP 504 or no answer, stop retries. Ask the main session to run `am-doctor` with `-Only tools` and check the Revit journal. A journal entry may be old. Ask the architect to check the dialog. Save keeps unsaved changes; Cancel leaves them open without saving. Never click the dialog.
+8. If the bridge returns HTTP 504 or no answer, stop retries. Run the am-doctor script with `doctor.ps1 -BridgeDead` (ask the main session for its path if you do not have it). It reads the newest Revit journal and prints one line: `bridge dead, dialog open: <dialog id>` or `bridge dead, no dialog found`. Put that line first in your report. A journal entry may be old. Never click the dialog. Never close Revit.
+9. When the dialog is the save reminder (`TaskDialog_Project_Not_Saved_Recently`), tell the architect the two choices and their effect. Only the architect chooses.
+   - Save: Revit saves the project. This keeps the changes that are not saved yet, and it makes them part of the saved file.
+   - Cancel: Revit saves nothing. The changes stay in the open session, and the bridge is free again. The reminder comes back later.
+   - The reminder interval is a Revit setting. Only the architect may change it.
 
 ## Windows shell traps
 

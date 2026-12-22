@@ -35,6 +35,10 @@
   (AGENT_ELEVATED_REVIT, read only: the process token, else EnableLUA=0 with an admin account).
   -ElevationFixture is its test parameter.
 
+  -BridgeDead: after HTTP 504 or no answer from the Revit bridge. Runs no other check. Prints one line,
+  "bridge dead, dialog open: <dialog id>" or "bridge dead, no dialog found", from the newest Revit
+  journal tail (-JournalRoot). Read only: it never clicks a dialog. Exit 0.
+
   Groups for -Only: py7, repoint, install, agent, revit, mcp, docs, deps,
     addins (Revit add-in security dialog: which add-in makes Revit ask "Always Load / Load Once /
             Do Not Load" at start; read only; helper scripts\lib\revit-addin-trust.ps1),
@@ -107,7 +111,9 @@ param(
     [string]$AddinTrustFixture = '',
     # Test parameter for the elevated-Revit check: a JSON file with pids (fake Revit processes), token
     # (elevated | not-elevated | denied), enableLua (0 | 1) and admin (true | false).
-    [string]$ElevationFixture = ''
+    [string]$ElevationFixture = '',
+    # After HTTP 504 or no answer from the Revit bridge: print one line from the newest journal, then stop.
+    [switch]$BridgeDead
 )
 # -Only accepts 'a,b' as one string too (powershell -File passes it that way).
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
@@ -115,6 +121,17 @@ $badOnly = @($Only | Where-Object { $_ -notin 'py7', 'repoint', 'install', 'agen
 if ($badOnly.Count) { Write-Host "[am-doctor] Unknown -Only value(s): $($badOnly -join ', '). Use: py7, repoint, install, agent, revit, mcp, docs, deps, addins, config, tools."; exit 2 }
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
+
+if ($BridgeDead) {
+    try {
+        . (Join-Path $PSScriptRoot '..\..\..\scripts\lib\revit-bridge-diagnostic.ps1')
+        Write-Output (Get-AmRevitBridgeLine -JournalRoot $JournalRoot)
+        exit 0
+    } catch {
+        Write-Output "bridge dead, no dialog found (journal check failed: $($_.Exception.GetType().Name))"
+        exit 2
+    }
+}
 
 $IssuesUrl = 'https://github.com/zsenarchitect/archi-magic/issues'
 $PluginRoot = Join-Path $PSScriptRoot '..\..\..'
@@ -1005,7 +1022,9 @@ if (Test-Want 'tools') {
         if (-not (Test-Path -LiteralPath $bridgeLib)) { throw 'journal helper not found' }
         . $bridgeLib
         $diag = Get-AmRevitBridgeDiagnostic -JournalRoot $JournalRoot
-        if ($diag.Status -eq 'RecentDialog' -and $diag.Id -eq 'TaskDialog_Project_Not_Saved_Recently') {
+        if ($diag.Status -eq 'RecentDialog' -and $diag.Answered) {
+            Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' "recent journal dialog: $($diag.Id) (the journal records an answer)" 'Check Revit before retrying the bridge.'
+        } elseif ($diag.Status -eq 'RecentDialog' -and $diag.Id -eq 'TaskDialog_Project_Not_Saved_Recently') {
             Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' 'journal: save reminder recorded: TaskDialog_Project_Not_Saved_Recently (recent journal entry; confirm in Revit)' 'Ask the architect to check the dialog. Save keeps unsaved changes; Cancel leaves them open without saving. Do not click it.'
         } elseif ($diag.Status -eq 'RecentDialog') {
             Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' "recent journal dialog: $($diag.Id) (may already be closed)" 'Check Revit before retrying the bridge.'

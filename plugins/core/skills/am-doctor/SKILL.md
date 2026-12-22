@@ -44,6 +44,12 @@ Diagnose archi-magic problems with the tested script `scripts/doctor.ps1` in thi
 6. If the problem continues and the doctor does not find it, offer a bug report (step 7).
 7. Bug report: run the doctor with `-Report`. Show the full title and body to the user. Ask with AskUserQuestion if they want to send it. Only on "yes", run it again with `-Report -OpenIssue`. That copies the body to the clipboard and opens https://github.com/zsenarchitect/archi-magic/issues/new. Tell the user to paste the body and click Submit.
 
+## Revit bridge gives HTTP 504 or no answer
+
+1. Stop the retries.
+2. Run `doctor.ps1 -BridgeDead`. It prints one line: `bridge dead, dialog open: <dialog id>` or `bridge dead, no dialog found`. Put that line first in your report.
+3. Ask the architect to check the Revit window. A journal entry may be old. Never click the dialog.
+
 ## Findings and fixes
 
 | Code | What it means | Fix (`-Fix <CODE>` runs) |
