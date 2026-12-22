@@ -108,7 +108,7 @@ class Distortion(unittest.TestCase):
     def test_a_folded_result_is_never_picked(self):
         r = {"size": {"usable": False, "length_error_p95": 0.01, "size_error_p95": 0.0},
              "angle": {"usable": True, "length_error_p95": 0.3, "size_error_p95": 0.1},
-             "balanced": {"usable": True, "length_error_p95": 0.2, "size_error_p95": 0.2}}
+             "balanced": {"usable": True, "length_error_p95": 0.2, "size_error_p95": 0.1}}
         self.assertEqual(sp.pick_method(r), "balanced")
         self.assertIsNone(sp.pick_method({"size": {"usable": False, "why": "x"}}))
 
@@ -116,7 +116,9 @@ class Distortion(unittest.TestCase):
         r = {"size": {"usable": True, "length_error_p95": 0.37, "size_error_p95": 0.06},
              "angle": {"usable": True, "length_error_p95": 0.355, "size_error_p95": 0.3}}
         self.assertEqual(sp.pick_method(r), "size")
-        r["size"]["length_error_p95"] = 0.6
+        r["angle"]["length_error_p95"] = 0.337  # the same shape in millimetres: no sudden change
+        self.assertEqual(sp.pick_method(r), "size")
+        r["size"]["length_error_p95"] = 0.7
         self.assertEqual(sp.pick_method(r), "angle")
 
     def test_size_error(self):

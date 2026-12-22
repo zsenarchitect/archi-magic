@@ -206,14 +206,10 @@ def length_error(largest, smallest):
 
 def pick_method(reports):
     """reports: {name: {"usable", "length_error_p95", "size_error_p95"}}.
-    The least length error wins. When methods are nearly equal, the most even cell size wins:
+    The usable method with the least length error plus size error. Length error alone is not enough:
     people see holes of different sizes sooner than holes that are slightly oval."""
-    usable = {n: r for n, r in reports.items() if r.get("usable")}
-    if not usable:
-        return None
-    limit = min(r["length_error_p95"] for r in usable.values()) * 1.1 + 0.005
-    near = [(r["size_error_p95"], n) for n, r in usable.items() if r["length_error_p95"] <= limit]
-    return min(near)[1]
+    usable = [(r["length_error_p95"] + r["size_error_p95"], n) for n, r in reports.items() if r.get("usable")]
+    return min(usable)[1] if usable else None
 
 
 def size_error(largest, smallest):
@@ -324,6 +320,16 @@ def run(doc, inputs):
         area += props.Area if props else 0.0
     if area <= 0:
         raise Stop("Rhino cannot compute the area of the selection. Run Check on it.")
+    # Work near the origin: far from it, mesh points lose precision. The targets are copies.
+    # `home` brings every result back to its place.
+    whole = rg.BoundingBox.Empty
+    for g in targets:
+        whole.Union(g.GetBoundingBox(True))
+    home = rg.Vector3d(whole.Center)
+    for g in targets:
+        g.Translate(-home)
+    # A tolerance that is very small for the size of the shape only finds noise.
+    tol = max(tol, 1e-5 * whole.Diagonal.Length)
 
     # ---- one clean triangle mesh. The size of the triangles follows the pattern.
     coarse, fine = math.sqrt(2 * area / 8000.0), math.sqrt(2 * area / float(MAX_FACES))
@@ -546,7 +552,7 @@ def run(doc, inputs):
             corners = [crv.ClosestPoint(p)[1] for p in pl] if ok else []
             n = max(8, min(2000, int(math.ceil(crv.GetLength() / step))))
             params = sorted(set(list(crv.DivideByCount(n, True)) + corners + [crv.Domain.Min, crv.Domain.Max]))
-            pts = [(p.X, p.Y) for p in (crv.PointAt(t) for t in params)]
+            pts = [(p.X - home.X, p.Y - home.Y) for p in (crv.PointAt(t) for t in params)]
             if any(abs(crv.PointAt(t).Z) > 10 * tol for t in params):
                 raise Stop("The flat curves must lie on the world XY plane (Z = 0), inside the flat outline.")
             if crv.IsClosed:
@@ -631,12 +637,15 @@ def run(doc, inputs):
                 raise Stop("Rhino refused to add the layer " + name)
             return index
         top = add_layer(head, root, (0, 0, 0))
-        jobs = [("Flat outline", [([(x, y, 0.0) for x, y in b], False) for b in flat_borders], (40, 40, 40))]
+        def on_plan(points):
+            return [(x + home.X, y + home.Y, 0.0) for x, y in points]
+        jobs = [("Flat outline", [(on_plan(b), False) for b in flat_borders], (40, 40, 40))]
         if count and pattern != "curves":
-            jobs.append(("Flat pattern", [([(x, y, 0.0) for x, y in p], pattern == "circles") for p in flat_lines],
+            jobs.append(("Flat pattern", [(on_plan(p), pattern == "circles") for p in flat_lines],
                          (120, 120, 120)))
         if count:
-            jobs.append(("3D pattern", [(q, pattern == "circles") for q in lines], (176, 48, 32)))
+            jobs.append(("3D pattern", [([(x + home.X, y + home.Y, z + home.Z) for x, y, z in q], pattern == "circles")
+                                         for q in lines], (176, 48, 32)))
         for name, items, color in jobs:
             attrs = Rhino.DocObjects.ObjectAttributes()
             attrs.LayerIndex = add_layer(name, top, color)

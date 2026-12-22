@@ -18,7 +18,14 @@ Think of a sticker sheet. The script lays the surface flat, draws the pattern on
 
 Rhino has **no Keep/Discard approval**. The only gates are the user's answer to your question and the permission prompt of the agent. So always show the preview first, and never apply without an explicit "Apply".
 
-There is one script: `scripts/rhino_surface_pattern.py` in this skill's folder. Read the file and pass its full text as the `script` argument of the rhino-mcp tool `run_python` (in Claude Code: `mcp__plugin_rhino-mcp_rhino__run_python`; other agents show the same tool under their own prefix). To pass inputs, put one line `INPUTS = {...}` before the script text. The result is the one output line that starts with `AM_RESULT `: parse the JSON after that prefix.
+There is one script: `scripts/rhino_surface_pattern.py` in this skill's folder. Run it with the rhino-mcp tool `run_python` (in Claude Code: `mcp__plugin_rhino-mcp_rhino__run_python`; other agents show the same tool under their own prefix). Pass these two lines as the `script` argument, with your inputs and the full path of the file:
+
+```python
+INPUTS = {"mode": "inspect"}
+exec(compile(open(r"<full path>\rhino_surface_pattern.py", encoding="utf-8").read(), "am", "exec"), globals())
+```
+
+If Rhino cannot read that path, pass the `INPUTS` line and the full text of the file instead. The result is the one output line that starts with `AM_RESULT `: parse the JSON after that prefix.
 
 | `mode` | Changes the model? | What it does |
 |---|---|---|
@@ -34,7 +41,7 @@ There is one script: `scripts/rhino_surface_pattern.py` in this skill's folder. 
 4. Ask for the pattern: circles, hexagons, diamonds, or the user's own curves (see below). Then ask for the cell size and the distance between cell centers, in the document `units`. Offer `suggested_spacing` as the recommended distance, and half of it as the size. Do not ask about the method.
 5. Run the preview, for example:
    `INPUTS = {"mode": "preview", "object_ids": ["<id>"], "pattern": "hexagons", "size": 1.2, "spacing": 2.0}`.
-   A large surface can take 10 seconds or more.
+   A large surface can take 10 seconds or more. If the status is not `ok`, tell the user the text in `problems`, and do not offer "Apply".
 6. Show the picture at `preview_file` if the agent can show a file. Else give the path. Then show this table:
 
    | Show | From |
@@ -75,7 +82,7 @@ A closed curve that crosses the border is left out. An open curve is cut at the 
 - The flat shape is for design, not for cutting material. Do not send it to a fabricator.
 - At most 5000 cells in one run.
 - Tested in Rhino 8. Not tested in Rhino 9.
-- With no `run_python` tool, use the RhinoCode fallback in am-rhino-setup. Put `import Rhino; __rhino_doc__ = Rhino.RhinoDoc.ActiveDoc` before the `INPUTS` line, because only `run_python` supplies the document. This path is not tested.
+- With no `run_python` tool, use the RhinoCode fallback in am-rhino-setup. Call `run(doc, INPUTS)` from the script inside `job(doc)` of its template `rhinocode_job.py`, so that the result goes to the JSON file. Printed text does not come back on that path. This path is not tested.
 
 ## Rules
 
