@@ -404,9 +404,10 @@ def fade_function(fade, box, center, seed):
     }[fade]
 
 
-def refine(points, tris, limit, max_tris):
+def refine(points, tris, limit, max_tris, near=None):
     """Splits every edge that is longer than limit. Neighbors always stay connected.
     points: tuples that start with x, y, z; all other values are carried along.
+    near(middle point, length), if given, says whether an edge needs a split. It saves triangles.
     Returns (points, tris), or None if the result has more than max_tris."""
     points, tris = list(points), list(tris)
     top = limit * limit
@@ -417,8 +418,10 @@ def refine(points, tris, limit, max_tris):
             key = (a, b) if a < b else (b, a)
             if key not in middle:
                 p, q = points[a], points[b]
-                if (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 > top:
-                    points.append(tuple([(s + t) / 2.0 for s, t in zip(p, q)]))
+                d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2
+                m = tuple([(s + t) / 2.0 for s, t in zip(p, q)]) if d > top else None
+                if m and (near is None or near(m, math.sqrt(d))):
+                    points.append(m)
                     middle[key] = len(points) - 1
                 else:
                     middle[key] = None
@@ -481,6 +484,13 @@ def smooth_normals(points, tris, rounds=2):
                 m[2] += v[2]
         n = [unit_vector(v) for v in s]
     return n
+
+
+def smooth_rounds(points, tris, distance):
+    """Rounds of smooth_normals that spread a turn over about this distance."""
+    edge = weighted_percentile([(math.sqrt(sum((points[a][k] - points[b][k]) ** 2 for k in (0, 1, 2))), 1.0)
+                                for a, b, _ in tris], 0.5)
+    return int(max(2, min(60, 2.0 * (distance / edge) ** 2)))
 
 
 def folded_part(before, after, tris):
@@ -742,13 +752,11 @@ def run(doc, inputs):
     angle, offset = inputs.get("angle", 0), inputs.get("offset", 0)
     if result != "curves":
         # Triangles that are small enough to show the pattern. An even triangle has the area 0.433 * side^2.
-        feature = spacing / (16.0 if pattern == "contours" else 12.0) if result == "relief" else inputs.get("size_min", size) / 8.0
+        feature = spacing / (16.0 if pattern == "contours" else 12.0) if result == "relief" else inputs.get("size_min", size) / 5.0
         need = 2.3 * area / feature ** 2
-        if need > MAX_FINE:
-            grow = 1.05 * math.sqrt(need / MAX_FINE)
-            raise Stop("The pattern is too fine for a surface of this area. Use a %s of at least %.3g, or a part of "
-                       "the surface." % (("spacing", spacing * grow) if result == "relief" else
-                                         ("smallest hole size", inputs.get("size_min", size) * grow)))
+        if result == "relief" and need > MAX_FINE:
+            raise Stop("The pattern is too fine for a surface of this area. Use a spacing of at least %.3g, or a "
+                       "part of the surface." % (1.05 * spacing * math.sqrt(need / MAX_FINE)))
     if size:
         guess = lattice_estimate(pattern, spacing, aspect, area)
         if guess > MAX_CELLS:
@@ -1058,9 +1066,37 @@ def make_mesh(job):
     seed = inputs.get("seed", 1)
     weight = fade_function(inputs.get("fade", "none"), box, center, seed)
 
-    rows = [c + (p.X, p.Y) for c, p in ((c, flat.Vertices.Point3dAt(i)) for i, c in enumerate(job["c3"]))]
+    # The direction of the bumps must turn slowly at a kink between two faces. A quick turn breaks a ridge
+    # into a step there. So smooth the directions on the coarse mesh, over about the size of one bump.
+    turn = max(2.0 * abs(inputs.get("height", 0)), 0.5 * spacing, inputs.get("thickness", 0))
+    normals = smooth_normals(job["c3"], job["tris"], smooth_rounds(job["c3"], job["tris"], turn))
+    rows = [c + (p.X, p.Y) + n for c, p, n in zip(job["c3"], [flat.Vertices.Point3dAt(i) for i in
+                                                              range(len(job["c3"]))], normals)]
     limit = 1.4 * feature
-    fine = refine(rows, job["tris"], limit, MAX_FINE)
+    dropped, ratios, near_hole = 0, [], None
+    if result == "holes":
+        small = inputs.get("size_min", size)
+        cells = []
+        for c in lattice(pattern, spacing, aspect, box, angle):
+            w = small + (size - small) * weight(*c)
+            # A little space around the hole: a hole must not cut into the border.
+            wide = cell_outline(pattern, c, w + 3.0 * limit, aspect, angle, w / 6.0)
+            true = cell_outline(pattern, c, w, aspect, angle, w / 6.0)
+            if all(locate(*p) for p in wide[:-1]) and add_loop(true):
+                cells.append(c + (w,))
+            elif locate(*c) or any(locate(*p) for p in true[:-1]):
+                dropped += 1
+        if not cells:
+            base.update({"status": "empty", "count": 0, "problems": [
+                "No hole fits inside the outline. Use a smaller size, or a smaller spacing."]})
+            return base
+        ratios = [outline_length(q) / outline_length(p) for p, q in zip(job["flat_lines"], job["lines"])]
+        reach = size / 2.0 * max(1.0, aspect, 2.0 / math.sqrt(3)) * 1.01
+        field = cells_field(pattern, cells, aspect, angle, reach)
+
+        def near_hole(p, length):
+            return abs(field(p[3], p[4])) < length
+    fine = refine(rows, job["tris"], limit, MAX_FINE, near_hole)
     if fine is None:
         raise Stop("The pattern is too fine for this surface. Use a larger size and spacing, or a part of the surface.")
     rows, tris = fine
@@ -1074,8 +1110,7 @@ def make_mesh(job):
             if best is None or c.DistanceTo(q) < best.DistanceTo(q):
                 best = c
         points.append((best.X, best.Y, best.Z))
-    normals = smooth_normals(points, tris)
-    dropped, ratios = 0, []
+    normals = [unit_vector(r[5:]) for r in rows]
 
     if result == "relief":
         shape = relief_function(pattern, spacing, angle, aspect, seed, center, 3.0 * limit)
@@ -1096,24 +1131,6 @@ def make_mesh(job):
         base["height_range"] = [round(min(high), 4), round(max(high), 4)]
         word = "height"
     else:
-        small = inputs.get("size_min", size)
-        cells = []
-        for c in lattice(pattern, spacing, aspect, box, angle):
-            w = small + (size - small) * weight(*c)
-            # A little space around the hole: a hole must not cut into the border.
-            wide = cell_outline(pattern, c, w + 3.0 * limit, aspect, angle, w / 6.0)
-            true = cell_outline(pattern, c, w, aspect, angle, w / 6.0)
-            if all(locate(*p) for p in wide[:-1]) and add_loop(true):
-                cells.append(c + (w,))
-            elif locate(*c) or any(locate(*p) for p in true[:-1]):
-                dropped += 1
-        if not cells:
-            base.update({"status": "empty", "count": 0, "problems": [
-                "No hole fits inside the outline. Use a smaller size, or a smaller spacing."]})
-            return base
-        ratios = [outline_length(q) / outline_length(p) for p, q in zip(job["flat_lines"], job["lines"])]
-        reach = size / 2.0 * max(1.0, aspect, 2.0 / math.sqrt(3)) * 1.01
-        field = cells_field(pattern, cells, aspect, angle, reach)
         values = [p + n for p, n in zip(points, normals)]
         values, tris = cut_holes(values, tris, [field(x, y) for x, y in plan], 0.02 * feature)
         normals = [unit_vector(v[3:]) for v in values]
@@ -1165,7 +1182,10 @@ def make_mesh(job):
         out.Faces.AddFace(a, b, c)
     if result == "holes":
         out.Unweld(math.radians(50), True)  # sharp hole edges in a rendered view
-    out.Normals.ComputeNormals()
+        out.Normals.ComputeNormals()
+    else:  # smooth light and shadow: the plain normals of small triangles look rough
+        for x, y, z in smooth_normals(moved, tris, 3):
+            out.Normals.Add(x, y, z)
     base["closed"] = bool(out.IsClosed)
     if result == "holes" and not (out.IsClosed and out.IsValid):
         raise Stop("The new sheet is not closed, so nothing was added. Use a slightly different size.")
