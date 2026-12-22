@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $HostExe = (Get-Process -Id $PID).Path
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Hook = Join-Path $Repo 'hooks\session-rules.ps1'
-$RulesText = [IO.File]::ReadAllText((Join-Path $Repo 'hooks\session-rules.md')).Replace('{PLUGIN_ROOT}', $Repo)
+$RulesText = [IO.File]::ReadAllText((Join-Path $Repo 'hooks\session-rules.md')).Replace('{PLUGIN_ROOT}/plugins/revit/', ([IO.Path]::GetFullPath((Join-Path $Repo '..\revit')) + '/')).Replace('{PLUGIN_ROOT}', $Repo)
 $Root = Join-Path ([IO.Path]::GetTempPath()) ("am-session-rules-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $script:Fail = 0; $script:Asserts = 0
 
@@ -106,6 +106,37 @@ try {
     Assert-True 'hooks.json command: startup gives the full block' (Test-Full (Invoke-Entry (New-Input 'startup' $webT))) ''
     Assert-True 'hooks.json command: compact, web work only gives the pointer' (Test-Pointer (Invoke-Entry (New-Input 'compact' $webT))) ''
     Assert-True 'hooks.json command: empty stdin gives the full block' (Test-Full (Invoke-Entry '')) ''
+
+    # 7. Every file that the block names must exist, in the repository and in the plugin cache layout.
+    function Get-NamedFiles([string]$text) {
+        return @([regex]::Matches($text, '[A-Za-z]:[\\/][^\s"]*?\.md') | ForEach-Object { $_.Value } | Select-Object -Unique)
+    }
+    function Invoke-CoreHook([string]$core) {
+        return (& $HostExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $core 'hooks\session-rules.ps1') -PluginRoot $core 2>&1 | Out-String)
+    }
+    function New-CachePlugin([string]$cache, [string]$plugin, [string]$version, [string[]]$files) {
+        foreach ($f in $files) {
+            $p = Join-Path $cache "$plugin\$version\$f"
+            New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
+            $src = Join-Path $Repo $f
+            if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src $p } else { [IO.File]::WriteAllText($p, 'x') }
+        }
+    }
+    $coreFiles = 'hooks\session-rules.ps1', 'hooks\session-rules.md', 'hooks\usage-guard\RULES.md'
+    $revitFiles = 'skills\am-revit-api-docs\SKILL.md', 'skills\am-revit-api-docs\references\worker-brief.md'
+    $named = Get-NamedFiles (Invoke-CoreHook $Repo)
+    Assert-True 'repository: the block names 3 files and all exist' ($named.Count -eq 3 -and @($named | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) ($named -join ', ')
+
+    $cache = Join-Path $Root 'cache'
+    New-CachePlugin $cache 'archi-magic-core' 'v2' $coreFiles
+    $out = Invoke-CoreHook (Join-Path $cache 'archi-magic-core\v2')
+    Assert-True 'cache without the Revit plugin: names the plugin, no wrong path' ($out -match 'archi-magic-revit plugin folder \(not found' -and $out -notmatch 'archi-magic-core.v2.plugins.revit') $out
+    New-CachePlugin $cache 'archi-magic-revit' 'v2' $revitFiles
+    New-CachePlugin $cache 'archi-magic-revit' 'v1' $revitFiles      # written last, so newest by time
+    $named = Get-NamedFiles (Invoke-CoreHook (Join-Path $cache 'archi-magic-core\v2'))
+    Assert-True 'cache: the block names 3 files and all exist' ($named.Count -eq 3 -and @($named | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) ($named -join ', ')
+    Assert-True 'cache: uses the Revit plugin of the same version' (@($named | Where-Object { $_ -match 'archi-magic-revit.v2' }).Count -eq 2) ($named -join ', ')
+
     $timer = [Diagnostics.Stopwatch]::StartNew()
     [void](Invoke-Hook (New-Input 'compact' $webT))
     Write-Host ("INFO small transcript run: {0} ms (includes starting PowerShell)" -f $timer.ElapsedMilliseconds)
