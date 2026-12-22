@@ -35,7 +35,7 @@ Facts come from `providers-research.md` (2026-12-12) and, for the marks changed 
 - This repository also has `scripts/setup-codex.ps1`, which sets up pyRevit 7 for Codex (see the README).
 - Codex loads a project file `.codex/config.toml`, but disables it when the folder is not trusted (`codex-rs/config/src/loader/mod.rs`, comment on the layers). Write it by hand if you need it, and trust the folder.
 - Restart Codex after a change. The tool time limit is 60 s by default. The pyRevit entry sets `tool_timeout_sec = 3600`.
-- Rhino: `providers/shared/mcp-servers.json` lists the rhino-mcp server (command `node`). No source says how to register it in Codex. Add it by hand to `config.toml` as `[mcp_servers.rhino-mcp]` (unconfirmed).
+- Rhino: type `MCPConnect` in Rhino 8 or 9. It gives the command. Add it to `~/.codex/config.toml` as `[mcp_servers.rhino]`, with `args = ["--default-version", "9"]` (`8` for Rhino 8). Source: McNeel's guide for Codex (https://mcneel.github.io/RhinoAI/docs/getting-started/codex/). Not tested here. See `direct_router` in `providers/shared/mcp-servers.json`.
 
 ## Quick start
 

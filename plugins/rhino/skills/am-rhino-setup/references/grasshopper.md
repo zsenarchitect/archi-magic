@@ -8,6 +8,8 @@ Adapted from mcneel/RhinoAI (MIT), `rhino/plugin/Tools/GH1/` and `rhino/plugin/T
 
 Grasshopper 1 is the Grasshopper in Rhino 8 and Rhino 9. Grasshopper 2 is in Rhino 9 only.
 
+If Rhino 9 is open and no `g2_*` tool is in the tool list, the AI tool probably uses the router of the Rhino 8 package. That router lists no `g2_*` tools (0.4.1, checked 2026-12-21). See "Rhino 9" in `../kit-README.md`.
+
 ## Which tools exist (from the RhinoAI source; not tested live)
 
 Each tool name starts with `g1_` (Grasshopper 1) or `g2_` (Grasshopper 2). The full name in Claude Code has a prefix: `mcp__plugin_rhino-mcp_rhino__g1_apply_graph`.

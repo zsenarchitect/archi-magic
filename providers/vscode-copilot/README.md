@@ -52,7 +52,7 @@ The plugin needs none of these folders. The script install uses them.
 - `pyrevit mcp install vscode --project` writes `.vscode/mcp.json` (key `servers`, `"type": "stdio"`).
 - `pyrevit mcp install vscode` writes `%APPDATA%\Code\User\mcp.json`.
 - That is the format of the deprecated Local harness. The native Copilot harness reads `~/.copilot/mcp-config.json` or workspace `.mcp.json` (key `mcpServers`, experimental setting). If the tools do not appear, copy the entry by hand.
-- Rhino: no source says how to register rhino-mcp here. Add the entry from `providers/shared/mcp-servers.json` by hand (unconfirmed).
+- Rhino: type `MCPConnect` in Rhino 8 or 9. It gives the command. Add it to `.vscode/mcp.json` as `servers.rhino`, with `"args": ["--default-version", "9"]` (`8` for Rhino 8). Source: McNeel's guide for GitHub Copilot (https://mcneel.github.io/RhinoAI/docs/getting-started/copilot/). For the native Copilot harness, put the same command and arguments in `~/.copilot/mcp-config.json` or `.mcp.json` as `mcpServers.rhino`. Neither was tested here. See `direct_router` in `providers/shared/mcp-servers.json`.
 
 ## Install with the script
 

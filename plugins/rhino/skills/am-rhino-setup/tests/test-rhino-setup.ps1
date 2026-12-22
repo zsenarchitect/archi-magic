@@ -18,6 +18,8 @@
     8. Tool inventory (rhino-mcp-tool-inventory.json): every class-ask tool is in $WriteTools, every
        $WriteTools entry is in the inventory, every tool has a valid class, always_ask equals $CoreTools.
     9. -Verify in do-not-ask mode: no warning for the core rules, a warning when one is missing.
+   10. Rhino 9 (connector built in): selected when it is the only Rhino, never runs Yak, router and
+       old-package checks, default-version check. Rhino 8 stays the default when both are installed.
 
   powershell -NoProfile -ExecutionPolicy Bypass -File plugins\rhino\skills\am-rhino-setup\tests\test-rhino-setup.ps1
   Exit 0 = all cases pass.
@@ -48,7 +50,7 @@ function Assert-True([string]$name, [bool]$ok, [string]$detail) {
 }
 function Read-Settings([string]$p) { return ([IO.File]::ReadAllText($p) | ConvertFrom-Json) }
 
-$envNames = @('USERPROFILE', 'APPDATA', 'CLAUDE_CONFIG_DIR', 'ProgramFiles', 'ARCHI_MAGIC_PROGRAM_FILES', 'PATH')
+$envNames = @('USERPROFILE', 'APPDATA', 'CLAUDE_CONFIG_DIR', 'ProgramFiles', 'ARCHI_MAGIC_PROGRAM_FILES', 'PATH', 'RHINO_MCP_DEFAULT_VERSION')
 function Invoke-Setup([string]$HomeDir, [string[]]$ArgList, [switch]$WithNode) {
     $saved = @{}
     foreach ($n in $envNames) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
@@ -63,6 +65,7 @@ function Invoke-Setup([string]$HomeDir, [string[]]$ArgList, [switch]$WithNode) {
         # Windows does not pass a changed ProgramFiles to child processes; the script reads this instead.
         [Environment]::SetEnvironmentVariable('ARCHI_MAGIC_PROGRAM_FILES', (Join-Path $HomeDir 'pf'), 'Process')
         [Environment]::SetEnvironmentVariable('PATH', $path, 'Process')
+        [Environment]::SetEnvironmentVariable('RHINO_MCP_DEFAULT_VERSION', $null, 'Process')
         $exe = Join-Path $PSHOME 'powershell.exe'
         # Native stderr with EAP=Stop is a terminating error in PS 5.1; collect it as text instead.
         $ErrorActionPreference = 'Continue'
@@ -73,7 +76,7 @@ function Invoke-Setup([string]$HomeDir, [string[]]$ArgList, [switch]$WithNode) {
         foreach ($n in $envNames) { [Environment]::SetEnvironmentVariable($n, $saved[$n], 'Process') }
     }
 }
-function New-Home([string]$name, [switch]$FakeRhino, [switch]$FakePackage, [switch]$NodeStub) {
+function New-Home([string]$name, [switch]$FakeRhino, [switch]$FakePackage, [switch]$NodeStub, [switch]$FakeRhino9, [switch]$StagedRouter, [string[]]$Packages = @()) {
     $h = Join-Path $Root $name
     foreach ($d in 'user', 'appdata', 'claude', 'pf', 'bin') { New-Item -ItemType Directory -Force (Join-Path $h $d) | Out-Null }
     if ($FakeRhino) {
@@ -83,6 +86,25 @@ function New-Home([string]$name, [switch]$FakeRhino, [switch]$FakePackage, [swit
     }
     if ($FakePackage) {
         New-Item -ItemType Directory -Force (Join-Path $h 'appdata\McNeel\Rhinoceros\packages\8.0\Rhino-MCP-Platform\0.3.0') | Out-Null
+    }
+    if ($FakeRhino9) {
+        $sys = Join-Path $h 'pf\Rhino 9\System'
+        New-Item -ItemType Directory -Force $sys | Out-Null
+        # No Yak.exe: a run that needs Yak fails with exit 3.
+        foreach ($f in 'Rhino.exe', 'RhinoCode.exe') { [IO.File]::WriteAllBytes((Join-Path $sys $f), [byte[]]@()) }
+    }
+    $data = Join-Path $h 'appdata\McNeel\Rhinoceros'
+    if ($StagedRouter) {
+        New-Item -ItemType Directory -Force (Join-Path $data 'ai\bin') | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $data 'ai\bin\rhino-mcp-router.exe'), [byte[]]@())
+    }
+    foreach ($p in $Packages) {       # for example '8.0\0.4.1'
+        $v, $n = $p -split '\\'
+        foreach ($rid in 'win-x64', 'win-arm64') {
+            $d = Join-Path $data "packages\$v\Rhino-MCP-Platform\$n\router\$rid"
+            New-Item -ItemType Directory -Force $d | Out-Null
+            [IO.File]::WriteAllBytes((Join-Path $d 'rhino-mcp-router.exe'), [byte[]]@())
+        }
     }
     if ($NodeStub) {
         [IO.File]::WriteAllText((Join-Path $h 'bin\node.cmd'), "@echo v20.0.0`r`n")
@@ -197,6 +219,46 @@ try {
     Assert-True 'inventory: always_ask tools equal $CoreTools and are class ask' ($coreBad.Count -eq 0 -and @($tools | Where-Object { $_.always_ask -eq $true -and $_.class -ne 'ask' }).Count -eq 0) ('differs: ' + ($coreBad -join ', '))
     $mp = Join-Path $PSScriptRoot '..\..\..\.claude-plugin\marketplace.json'
     if (Test-Path $mp) { Assert-True 'inventory: pinned_sha equals the marketplace pin' ([IO.File]::ReadAllText($mp) -match [regex]::Escape($inv.pinned_sha)) $mp }
+
+    # 10. Rhino 9: the connector is built in.
+    $verWarn = 'WARNING: RHINO_MCP_DEFAULT_VERSION is not 9'
+    $routerWarn = 'WARNING: The router file is missing'
+    $oldPkgWarn = 'WARNING: An old Rhino-MCP-Platform package is installed for Rhino 9'
+
+    $h = New-Home 'r9only' -FakeRhino9 -NodeStub
+    $s = Join-Path $h 'claude\settings.json'
+    $r = Invoke-Setup $h @('-Install', '-SettingsPath', $s) -WithNode
+    Assert-True 'rhino 9 only: selected without a switch, no Yak, exit 0' ($r.Code -eq 0 -and $r.Out -match 'Using Rhino 9' -and $r.Out -match 'connector built in' -and $r.Out -notmatch 'yak') $r.Out
+    Assert-True 'rhino 9 only: says to start Rhino 9 once' ($r.Out -match 'NEXT: Start Rhino 9 once') $r.Out
+    $r = Invoke-Setup $h @('-Install', '-Force', '-SettingsPath', $s) -WithNode
+    Assert-True 'rhino 9: -Force does not run Yak either' ($r.Code -eq 0 -and $r.Out -notmatch 'yak') $r.Out
+    $r = Invoke-Setup $h @('-Install', '-RhinoVersion', '8', '-SettingsPath', $s) -WithNode
+    Assert-True 'rhino 9 only: explicit 8 still exits 2' ($r.Code -eq 2) $r.Out
+    $r = Invoke-Setup $h @('-Install', '-SettingsPath', $s)
+    Assert-True 'rhino 9 without Node.js: exit 7, names MCPConnect' ($r.Code -eq 7 -and $r.Out -match 'MCPConnect') $r.Out
+    $r = Invoke-Setup $h @('-Verify', '-SettingsPath', $s) -WithNode
+    Assert-True 'rhino 9 verify: no router = warning, no package warning' ($r.Out -match $routerWarn -and $r.Out -notmatch 'is not installed for Rhino' -and $r.Out -notmatch $oldPkgWarn) $r.Out
+    Assert-True 'rhino 9 verify: default version not set = warning' ($r.Out -match $verWarn) $r.Out
+
+    $h = New-Home 'r9ready' -FakeRhino9 -NodeStub -StagedRouter
+    $s = Join-Path $h 'claude\settings.json'
+    [IO.File]::WriteAllText($s, '{"env":{"RHINO_MCP_DEFAULT_VERSION":"9"}}', (New-Object Text.UTF8Encoding $false))
+    $r = Invoke-Setup $h @('-AskRules', '-SettingsPath', $s) -WithNode
+    New-Item -ItemType Directory -Force (Join-Path $h 'claude\plugins') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $h 'claude\plugins\installed_plugins.json'), '{"plugins":{"rhino-mcp@archi-magic":[]}}', (New-Object Text.UTF8Encoding $false))
+    $r = Invoke-Setup $h @('-Verify', '-SettingsPath', $s) -WithNode
+    Assert-True 'rhino 9 ready: verify exit 0, no warning' ($r.Code -eq 0 -and $r.Out -notmatch 'WARNING') $r.Out
+
+    $h = New-Home 'r9old' -FakeRhino9 -NodeStub -StagedRouter -Packages '9.0\0.1.5'
+    $r = Invoke-Setup $h @('-Verify', '-SettingsPath', (Join-Path $h 'claude\settings.json')) -WithNode
+    Assert-True 'rhino 9 with an old 9.0 package: warning with the uninstall command' ($r.Out -match $oldPkgWarn -and $r.Out -match 'uninstall Rhino-MCP-Platform') $r.Out
+
+    $h = New-Home 'both' -FakeRhino -FakeRhino9 -NodeStub -Packages '8.0\0.4.1'
+    $s = Join-Path $h 'claude\settings.json'
+    $r = Invoke-Setup $h @('-Verify', '-SettingsPath', $s) -WithNode
+    Assert-True 'rhino 8 and 9: Rhino 8 stays the default' ($r.Out -match 'Rhino-MCP-Platform: 0\.4\.1 \(Rhino 8\)' -and $r.Out -match 'Also found Rhino 9' -and $r.Out -notmatch $verWarn) $r.Out
+    $r = Invoke-Setup $h @('-Verify', '-RhinoVersion', '9', '-SettingsPath', $s) -WithNode
+    Assert-True 'rhino 8 and 9, 9 selected: notes the Rhino 8 router, no router warning' ($r.Out -match 'Grasshopper 2 tools' -and $r.Out -notmatch $routerWarn) $r.Out
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Root
 }

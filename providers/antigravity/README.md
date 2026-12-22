@@ -38,7 +38,7 @@ Facts come from the official docs at `https://antigravity.google/docs/` (read 20
 - `pyrevit mcp install` supports `claude`, `codex`, `cursor`, `vscode` and `opencode` only. It has no antigravity client (output of `pyrevit mcp --help`, pyRevit 7 on the test PC, 2026-12-13).
 - Config file (`/docs/mcp/`): project `.agents/mcp_config.json`; user `~/.gemini/config/mcp_config.json`. All three surfaces share these paths. The App also shows its path under **Copy Config File Path**.
 - On Windows, `scripts\install-provider.ps1` adds and updates the `pyrevit` entry in `mcp_config.json` automatically. It keeps all other servers and top-level keys. `-Remove` deletes only the `pyrevit` entry (and removes the file if nothing else remains).
-- On macOS and Linux, `scripts/install-provider.sh` manages `pyrevit` in `mcp_config.json` when you pass `--pyrevit <path>` or when `pyrevit` is on `PATH`. Otherwise it skips `pyrevit` (pyRevit is Windows-only) and points you to `providers/shared/mcp-servers.json` for `rhino-mcp`.
+- On macOS and Linux, `scripts/install-provider.sh` manages `pyrevit` in `mcp_config.json` when you pass `--pyrevit <path>` or when `pyrevit` is on `PATH`. Otherwise it skips `pyrevit` (pyRevit is Windows-only) and points you to `providers/shared/mcp-servers.json` for `rhino-mcp` (use `direct_router`).
 - The `pyrevit` entry uses `timeoutSeconds: 3600` to replace the default limits of 300 s (connect) and 180 s (tool call) (`/docs/mcp/`):
 
 ```json
@@ -55,7 +55,7 @@ Facts come from the official docs at `https://antigravity.google/docs/` (read 20
 
 - CLI alternative: `agy mcp add pyrevit -- <pyrevit.exe> mcp` (`/docs/mcp/`). Subcommands: `remove`, `list`, `enable`, `disable`. Run `/mcp` in the CLI to check the server state.
 - A community article says `env` values were not passed on and the top-level `timeout` is not supported (`https://dev.to/gde/configuring-mcp-servers-and-skills-for-antigravity-cli-and-ide-2bh0`). The official page lists `env`; test it before you rely on it.
-- Rhino: add the `rhino-mcp` entry from `providers/shared/mcp-servers.json` to `mcp_config.json` under `mcpServers` (unconfirmed for this server).
+- Rhino: type `MCPConnect` in Rhino 8 or 9. Add the command that it gives to `mcp_config.json` under `mcpServers`. McNeel names Antigravity as a supported client. Not tested here. See `direct_router` in `providers/shared/mcp-servers.json`.
 
 ## Hooks
 
@@ -133,7 +133,7 @@ To undo, run the same command with `-Remove`.
 
 1. Run `scripts/install-provider.sh --provider antigravity --workspace /path/to/my-project --what-if`. Read the plan.
 2. Run the same command without `--what-if`. For all projects, use `--scope user` instead of `--workspace`.
-3. If you use Rhino on macOS, add `rhino-mcp` from `providers/shared/mcp-servers.json` to `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`).
+3. If you use Rhino on macOS, type `MCPConnect` in Rhino and add the command that it gives (`direct_router` in `providers/shared/mcp-servers.json`) to `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`).
 4. Start `agy` in the project folder, or open the folder in Antigravity IDE or Antigravity App. Run `/skills` and `/mcp`.
 5. Ask: "Read providers/shared/ARCHI-MAGIC.md. Then list the available skills."
 

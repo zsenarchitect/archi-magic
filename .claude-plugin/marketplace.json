@@ -67,7 +67,7 @@
         "path": "cc-plugin",
         "sha": "15822fd1944aed31090b891db7558305ae62e21d"
       },
-      "description": "McNeel's official Rhino MCP plugin (MIT): lets Claude read and edit the open Rhino 8 or 9 document. On demand: needs Rhino, Node.js and the Rhino-MCP-Platform Rhino package. Run am-rhino-setup first."
+      "description": "McNeel's official Rhino MCP plugin (MIT): lets Claude read and edit the open Rhino 8 or 9 document. On demand: needs Rhino and Node.js, and for Rhino 8 the Rhino-MCP-Platform package. Run am-rhino-setup first."
     },
     {
       "name": "archi-magic-revit",

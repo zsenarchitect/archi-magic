@@ -61,7 +61,7 @@ Checked 2026-12-13. This can change. Check it again before you rely on it.
 - Keep `"trust": false`. Gemini then asks before each tool call.
 - Or use `gemini mcp add -s project pyrevit <pyrevit.exe> mcp`.
 - Avoid underscores in server names.
-- Rhino: add the rhino-mcp entry from `providers/shared/mcp-servers.json` the same way (unconfirmed for this server).
+- Rhino: type `MCPConnect` in Rhino 8 or 9. It gives the command. Add it to `~/.gemini/settings.json` as `mcpServers.rhino`, with `"args": ["--default-version", "9"]` (`8` for Rhino 8). Source: McNeel's guide for Gemini CLI (https://mcneel.github.io/RhinoAI/docs/getting-started/gemini/). Not tested here. See `direct_router` in `providers/shared/mcp-servers.json`.
 
 ## Quick start
 
