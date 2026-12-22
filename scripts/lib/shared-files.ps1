@@ -20,6 +20,7 @@ $AmSharedFiles = @(
     # pages, and an installed plugin cannot read files above its own folder, so it
     # holds its own copy. Edit the source, then run scripts/sync-shared-files.ps1.
     @{ Source = 'plugins/rhino/skills/am-rhino-setup/references/rhino-gotchas.md'; Copy = 'plugins/rhino/skills/am-rhino-layer-cleanup/references/rhino-gotchas.md' }
+    @{ Source = 'plugins/rhino/skills/am-rhino-setup/references/rhino-gotchas.md'; Copy = 'plugins/rhino/skills/am-rhino-surface-pattern/references/rhino-gotchas.md' }
     # JSON helper for Windows PowerShell 5.1 (no 2 MB limit, arrays stay arrays). The scripts/lib file is the source.
     @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/revit/skills/am-schedule-view/scripts/lib/am-json.ps1' },
     # Units helpers for Revit-Rhino moves. The source is the am-revit2rhino copy;
