@@ -1,6 +1,6 @@
 ---
 name: am-modeling-helpers
-description: Read-only helpers for room finishing work in the open Revit model, through the pyRevit Agent Runtime. Finds sliver, ring and broken rooms. Finds room parameters that a room key schedule drives (the "parameter is read-only" error) and plans a key edit. Measures how much of each floor lies in each room, then plans to retype or split each finish floor. Plans door sill values from the floor finishes on both sides and the transition details. Use when the user asks "which floors are in these rooms", "split the finish floor by room", "floor finish is read-only", "room key schedule check", "find sliver rooms", "ring room", "is this room safe to model a finish from", or "fill the door sill from the transition details", "outside door into the ground", "ground against floor", "can this wall take an outside door", or "survey frame check". NOT for the model change itself (use am-safe-change), NOT for room area totals (use am-area-report), and NOT for unplaced or not-enclosed room counts (use am-model-health).
+description: Read-only helpers for room finishing work in the open Revit model, through pyRevit. Finds sliver, ring and broken rooms. Finds room parameters that a room key schedule drives (the "parameter is read-only" error) and plans a key edit. Measures how much of each floor lies in each room, then plans to retype or split each finish floor. Plans door sill values from the floor finishes on both sides and the transition details. Use when the user asks "which floors are in these rooms", "split the finish floor by room", "floor finish is read-only", "room key schedule check", "find sliver rooms", "ring room", "is this room safe to model a finish from", or "fill the door sill from the transition details", "outside door into the ground", "ground against floor", "can this wall take an outside door", "storeys at grade", or "survey frame check". NOT for the model change itself (use am-safe-change), NOT for room area totals (use am-area-report), and NOT for unplaced or not-enclosed room counts (use am-model-health).
 metadata:
   layer: "L2"
   app: "revit"
@@ -72,6 +72,10 @@ To fill an empty door sill (threshold) parameter with the transition detail refe
 ## Ground against floor, before outside doors
 
 Before the first outside door, window, or service room on an outside wall, read [references/ground-against-floor.md](references/ground-against-floor.md) and run `scripts/ground_against_floor.py`. Prove the survey frame against the model frame with 3 to 5 control points first; a rotated survey read as model coordinates put doors into a ground bank about 2 m above the floor. Then compare ground with floor along the full length of each wall at a fixed spacing. One corner reading is not a wall reading. Show the wall table before you propose a door (issue #614).
+
+## Storeys at grade, before entrances and routes
+
+A sloped site can put two or more storeys at grade. Before you plan an entrance, an accessible route, egress, or a public-space rule, read [references/storeys-at-grade.md](references/storeys-at-grade.md). Run `scripts/read_storeys_at_grade.py` with `run_query`, then `scripts/storeys_report.py`. Find the storeys from the outside doors, not from level names or the site model. The architect confirms in a 3D view or a section before the result drives a decision. Classify a space by its door links, not by its room name. Not verified in live Revit (issue #663).
 
 ## Ceilings and floors that follow walls
 
