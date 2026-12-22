@@ -18,8 +18,8 @@ You can set `AM_RHINO_LIVE=1` in place of `--run`. Set `RHINO_EXE` to use a Rhin
 - The fixture, in meters: layers `AMLive`, `AMLive::Areas`, `AMLive::Empty`, `AMLive::Dup-A`, `AMLive::Dup_A` (current layer `AMLive::Areas`); a closed 10 x 5 rectangle curve and a planar 4 x 3 surface on `AMLive::Areas`; one point on `Default`. It first removes the empty start layers of a new document (`Layer 01` to `Layer 05`).
 - `finish.py` runs last. It marks the document as unchanged, so that Rhino exits and does not ask to save.
 - The skill scripts are `am-rhino-model-health` (`rhino_health.py`), `am-rhino-area-report` (`rhino_area_report.py`) and `am-rhino-layer-cleanup` (`rhino_layer_plan.py`, the read-only plan step). The harness checks their results against the fixture: object count and layers, the empty-layer and Default-layer findings, the total area (62 m2), the empty-layer plan, the duplicate names and the Default objects.
-- It prints PASS or FAIL for each check. Exit code 0 means all passed or skipped. Exit code 1 means a failure.
-- If Rhino is still open after 180 seconds, it ends only its own process.
+- It prints PASS, FAIL or WARN for each check. Exit code 0 means no failure, or skipped. Exit code 1 means a failure.
+- When all scripts are done, Rhino gets 20 seconds to close itself. Then the harness ends only its own process and prints WARN. The limit for the full run is 180 seconds.
 
 ## Skip
 
@@ -27,7 +27,7 @@ It exits 0 with one line that starts with `skipped:` when you did not opt in, wh
 
 ## Not done yet
 
-- A full pass. The first live run (Rhino 8.30.26103.11001, 2026-12-22) gave 18 passed and 1 failed. The failure was in the harness, not in a skill script: the start layers were not expected. Rhino also did not exit by itself. Both are changed since then. Run it again and record the Rhino build and the result on issue #381.
+- A clean exit. In the live runs on Rhino 8.30.26103.11001 (2026-12-22), all skill-script checks passed after the start layers were removed. Rhino closed its windows, but its process stayed. This also happened with an empty document and only `_-Exit`, so the document is not the cause. A third-party plug-in is possible, not confirmed. The harness prints WARN and ends its own process.
 - The MCP route (router, `spawn_slot`, `run_python`) is not covered. It needs Node.js and the pinned plugin.
 - The Rhino side of `am-revit2rhino` and `am-rhino2revit` is not run yet.
 - CI wiring needs the repo owner.

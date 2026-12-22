@@ -13,7 +13,9 @@ Route: the RhinoCode fallback of am-rhino-setup (the Rhino command _-RunPythonSc
        script in SKILL_SCRIPTS and captures its AM_RESULT line to a file, then finish.py
        marks the document as unchanged so that Rhino exits. The rows below check those
        results against EXPECTED, the fixture values.
-Exit:  0 all checks pass or skipped, 1 a check failed or Rhino gave no result.
+       When Rhino does not close itself after the last script, the harness ends its own
+       process and prints WARN. The skill results are complete at that point.
+Exit:  0 all checks pass (WARN is not a failure) or skipped, 1 a check failed or Rhino gave no result.
 CI does not run this file. The pytest file next to it tests the skip paths only.
 """
 import json
@@ -34,6 +36,9 @@ FIXTURE = os.path.join(HERE, "fixture.py")
 RUNNER = os.path.join(HERE, "skill_runner.py")
 FINISH = os.path.join(HERE, "finish.py")
 TIMEOUT_SECONDS = 180
+# After finish.py, Rhino gets this time to close itself. In the live runs (Rhino 8.30) the
+# windows closed but the process stayed, also with an empty document and only _-Exit.
+EXIT_GRACE_SECONDS = 20
 
 # The read-only skill scripts, in run order: (skill name, script path from the repo root).
 # Each prints one AM_RESULT line; skill_runner.py captures and parses it.
@@ -244,6 +249,34 @@ def log_says_done(path):
     return bool(lines) and lines[-1] == "done"
 
 
+def wait_for_rhino(proc, done_path, timeout=TIMEOUT_SECONDS, grace=EXIT_GRACE_SECONDS,
+                   clock=time.time, sleep=time.sleep):
+    """Wait until Rhino exits, or `grace` seconds after done_path shows, or the timeout.
+
+    Returns (exited, done). It ends nothing.
+    """
+    deadline = clock() + timeout
+    done = False
+    while clock() < deadline:
+        if proc.poll() is not None:
+            break
+        if not done and os.path.isfile(done_path):
+            done = True
+            deadline = min(deadline, clock() + grace)
+        sleep(1)
+    return proc.poll() is not None, done or os.path.isfile(done_path)
+
+
+def exit_row(exited, done):
+    """Rhino that stays open after the last script is a warning. Before that it is a failure."""
+    if exited and done:
+        return ("rhino_exited", "PASS", "Rhino closed itself")
+    if done:
+        return ("rhino_exited", "WARN",
+                "all scripts are done, but Rhino did not close itself; the harness ended its own process")
+    return ("rhino_exited", "FAIL", "finish.py did not run")
+
+
 def main(argv=None, environ=None):
     argv = sys.argv[1:] if argv is None else argv
     environ = os.environ if environ is None else environ
@@ -280,13 +313,11 @@ def main(argv=None, environ=None):
             skill_bases[skill_name] = base
             scripts.append(make_runner(skill_name, os.path.join(REPO_ROOT, rel_path),
                                        base, base + ".py"))
-        scripts.append(shutil.copyfile(FINISH, os.path.join(work, "finish.py")))
+        finish_base = os.path.join(work, "finish")
+        scripts.append(make_script(FINISH, finish_base, finish_base + ".py"))
         proc = subprocess.Popen(build_command(exe, scripts))
         print("Started its own Rhino (pid %d), waiting up to %d s" % (proc.pid, TIMEOUT_SECONDS))
-        deadline = time.time() + TIMEOUT_SECONDS
-        while time.time() < deadline and proc.poll() is None:
-            time.sleep(1)
-        exited = proc.poll() is not None
+        exited, done = wait_for_rhino(proc, finish_base + ".json")
         if not exited:
             print("Rhino did not exit in time; ending only its own pid %d" % proc.pid)
             proc.kill()
@@ -298,8 +329,7 @@ def main(argv=None, environ=None):
             rows.append(("template_log_done", "FAIL", "job.log has no final 'done' line"))
         else:
             rows.append(("template_log_done", "PASS", "done"))
-        rows.append(_row("rhino_exited", exited,
-                         "Rhino closed itself" if exited else "Rhino was still open at the time limit"))
+        rows.append(exit_row(exited, done))
     finally:
         if proc is not None and proc.poll() is None:
             proc.kill()
@@ -309,7 +339,8 @@ def main(argv=None, environ=None):
         print("%-5s %s: %s" % (status, name, detail))
         if status == "FAIL":
             failed += 1
-    print("%d passed, %d failed" % (sum(1 for r in rows if r[1] == "PASS"), failed))
+    print("%d passed, %d failed, %d warning(s)"
+          % (sum(1 for r in rows if r[1] == "PASS"), failed, sum(1 for r in rows if r[1] == "WARN")))
     return 1 if failed else 0
 
 

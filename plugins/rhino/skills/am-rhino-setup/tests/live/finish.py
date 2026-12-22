@@ -5,7 +5,12 @@
 The fixture changes the document, so _-Exit would ask to save it and wait for a click.
 This script marks the harness document as unchanged. It runs only in the Rhino that
 run_live.py started, on its new document that has no file. It never saves.
+run_live.py replaces the OUT_BASE line. The file <OUT_BASE>.json tells it that all
+scripts are done.
 """
+import io
+
+OUT_BASE = r"C:\temp\am-rhino-live-finish"
 
 
 def mark_unchanged(doc):
@@ -20,4 +25,8 @@ except ImportError:
     Rhino = None
 
 if Rhino is not None:
-    mark_unchanged(Rhino.RhinoDoc.ActiveDoc)
+    try:
+        mark_unchanged(Rhino.RhinoDoc.ActiveDoc)
+    finally:
+        with io.open(OUT_BASE + ".json", "w", encoding="utf-8") as f:
+            f.write(u'{"done": true}')

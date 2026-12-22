@@ -291,3 +291,42 @@ def test_finish_marks_only_a_document_with_no_file():
     saved = FakeDoc(path="a.3dm")
     assert raises(finish.mark_unchanged, saved)
     assert saved.Modified is True
+
+
+class FakeProc:
+    """A process that exits at a given time of the fake clock (None = never)."""
+
+    def __init__(self, exit_at=None):
+        self.now, self.exit_at = 0, exit_at
+
+    def poll(self):
+        return 0 if self.exit_at is not None and self.now >= self.exit_at else None
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def wait(proc, done_path):
+    return live.wait_for_rhino(proc, done_path, 180, 20, proc.clock, proc.sleep)
+
+
+def test_wait_ends_soon_after_the_last_script():
+    with tempfile.TemporaryDirectory() as d:
+        done = os.path.join(d, "finish.json")
+        never = FakeProc()
+        assert wait(never, done) == (False, False) and never.now == 180
+        open(done, "w").close()
+        stays = FakeProc()
+        assert wait(stays, done) == (False, True) and stays.now == 20
+        closes = FakeProc(exit_at=5)
+        assert wait(closes, done) == (True, True) and closes.now == 5
+
+
+def test_exit_row_warns_only_when_all_scripts_are_done():
+    assert live.exit_row(True, True)[1] == "PASS"
+    assert live.exit_row(False, True)[1] == "WARN"
+    assert live.exit_row(False, False)[1] == "FAIL"
+    assert live.exit_row(True, False)[1] == "FAIL"
