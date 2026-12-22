@@ -112,6 +112,8 @@ The agent policy tells pyRevit what an agent run may do. The doctor reports it a
 - Switch back: `pyrevit configs agent policy ask`.
 - Change the policy only when the user asks for it in chat (for example "we do not need to confirm in Revit"). Say the new policy back, and say how to switch back. Never change it on your own, and never to skip a Keep/Discard prompt.
 
+- Revit itself does not install, or the Autodesk installer seems stuck: use `am-revit-install-doctor` (read-only log check).
+
 ## Problems that belong to am-revit-crash-doctor
 
 The connection can be fine while Revit or the computer has a problem. Send these to `am-revit-crash-doctor`:
