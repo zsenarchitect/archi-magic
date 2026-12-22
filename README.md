@@ -7,7 +7,20 @@
 
 # archi-magic
 
-archi-magic gives Claude Code skills for architects who work in Revit and Rhino. You do not need to know how to code. You talk to Claude in normal words, and Claude does the technical steps.
+archi-magic gives AI agents skills for architects who work in Revit and Rhino. You do not need to know how to code. You talk to your AI tool in normal words, and it does the technical steps.
+
+## Install: pick your AI tool
+
+| Your tool | Install |
+|---|---|
+| Claude Code (desktop app or CLI) | See "For people: start here" below |
+| GitHub Copilot CLI | `copilot plugin marketplace add zsenarchitect/archi-magic`, then `copilot plugin install archi-magic@archi-magic` |
+| GitHub Copilot in VS Code | Run **Chat: Install Plugin from Source** from the Command Palette and enter `zsenarchitect/archi-magic`. Details: `providers/vscode-copilot/README.md` |
+| OpenAI Codex | See "Codex on Windows" below |
+| Cursor, OpenCode, Antigravity, Gemini CLI, Doubao | The guide of your tool in `providers/` |
+| Any other AI agent | `providers/agents/README.md` |
+
+The skills work the same way in each tool. For live Revit work, each tool also needs the pyRevit server: ask it to run `am-pyrevit7-setup`.
 
 ## Orchestrator mode
 
@@ -36,6 +49,8 @@ Add `-CheckOnly` to the command to inspect registration and agent settings witho
 If another pyrevit entry exists, review it with `codex mcp get pyrevit`. Setup preserves conflicting entries.
 
 ## For people: start here
+
+These steps are for Claude. For another tool, use the table above.
 
 1. Open the **Claude desktop app** and click the **Code** tab. Pick any folder when it asks (for example your Documents folder).
 2. Copy this message, paste it into Claude, and press Enter:
@@ -70,12 +85,13 @@ The skills also work in AI tools other than Claude Code. `providers/README.md` e
 - OpenAI Codex: `providers/codex/`
 - ChatGPT and Codex desktop apps (plugin v0, not verified on a desktop yet): `providers/chatgpt/`
 - Cursor: `providers/cursor/`
-- VS Code with GitHub Copilot: `providers/vscode-copilot/`
+- GitHub Copilot (CLI and VS Code): `providers/vscode-copilot/`. It installs as a plugin, without the script
 - OpenCode: `providers/opencode/`
 - Google Antigravity (IDE and CLI): `providers/antigravity/`
 - Gemini CLI (replaced by Antigravity CLI): `providers/gemini/`
 - Gemini desktop app: cannot use Revit or Rhino tools today; use Antigravity (`providers/gemini/`)
 - Doubao Work and Doubao CLI: `providers/doubao/`
+- Any other AI agent: `providers/agents/`
 
 ---
 
@@ -110,6 +126,8 @@ Check these before step 1 of the install. An office PC often has none of them. E
 - **A new install is not on PATH in the current session.** Call the tool by the full path that winget prints, or start a new session. In PowerShell, put `&` before a quoted path: `& "<path>\gh.exe" auth login`. Without `&`, PowerShell stops with `Unexpected token 'auth'`.
 
 ### Install procedure
+
+This procedure is for Claude Code. If you are another agent, do not run the `/plugin` commands. Use the install line of your tool in "Install: pick your AI tool", then read `providers/shared/ARCHI-MAGIC.md`.
 
 1. Add the marketplace and install the plugin. Type these in Claude Code (or run them with the `claude` CLI: `claude plugin marketplace add ...` and `claude plugin install ...`):
    ```

@@ -1,6 +1,6 @@
 ---
 name: am-ifc-check
-description: Check an IFC file without Revit: read its schema, list its elements by type and storey, and report problems in plain words. Use when the user asks "check this IFC file", "what is in this IFC", "validate this IFC", "how many walls are in this IFC", "open this IFC in 3D". NOT for changes to the file (this skill only reads) and NOT for a Revit model (use am-model-health).
+description: Check an IFC file without Revit. Read its schema, list its elements by type and storey, and report problems in plain words. Use when the user asks "check this IFC file", "what is in this IFC", "validate this IFC", "how many walls are in this IFC", "open this IFC in 3D". NOT for changes to the file (this skill only reads) and NOT for a Revit model (use am-model-health).
 metadata:
   layer: "L1"
   app: "files"

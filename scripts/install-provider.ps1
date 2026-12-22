@@ -16,7 +16,7 @@
     c) MCP: runs "pyrevit mcp install <client>" (with --project for project scope where the
        client supports it). For antigravity, the script manages the "pyrevit" entry in
        mcp_config.json (.agents\mcp_config.json or ~\.gemini\config\mcp_config.json) directly,
-       preserving all other servers and top-level keys. For gemini and doubao, the script
+       preserving all other servers and top-level keys. For gemini, doubao and agents, the script
        prints manual setup instructions and edits nothing.
     d) Hooks (antigravity only): adds the "archi-magic-session-rules" SessionStart hook to
        hooks.json (.agents\hooks.json or ~\.gemini\config\hooks.json), preserving all other
@@ -28,7 +28,8 @@
   Provider notes (what is unconfirmed) are in providers\<tool>\README.md.
 
 .PARAMETER Provider
-  codex, cursor, vscode-copilot, opencode, gemini, antigravity or doubao.
+  codex, cursor, vscode-copilot, opencode, gemini, antigravity, doubao or agents.
+  Use agents for any other tool that reads the open Agent Skills folder .agents\skills.
 
 .PARAMETER Workspace
   Your project folder. Required for -Scope project.
@@ -53,7 +54,7 @@
 #>
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('codex', 'cursor', 'vscode-copilot', 'opencode', 'gemini', 'antigravity', 'doubao')]
+    [ValidateSet('codex', 'cursor', 'vscode-copilot', 'opencode', 'gemini', 'antigravity', 'doubao', 'agents')]
     [string]$Provider,
     [string]$Workspace,
     [ValidateSet('project', 'user')]
@@ -104,6 +105,9 @@ $cfg = @{
                           InstrName = 'AGENTS.md'; InstrUser = (Join-Path $home1 '.gemini\AGENTS.md');
                           Client = $null; HasProject = $false }
     'doubao'         = @{ SkillsProject = '.agents\skills'; SkillsUser = (Join-Path $home1 '.agents\skills');
+                          InstrName = 'AGENTS.md'; InstrUser = $null;
+                          Client = $null; HasProject = $false }
+    'agents'         = @{ SkillsProject = '.agents\skills'; SkillsUser = (Join-Path $home1 '.agents\skills');
                           InstrName = 'AGENTS.md'; InstrUser = $null;
                           Client = $null; HasProject = $false }
 }
@@ -516,6 +520,17 @@ function Invoke-PyRevitMcp([string]$verb) {
                 Say '     The connector works only in local-computer mode. This script edits no config file.'
             } else {
                 Say 'MCP: the doubao connector was added by hand. Remove the pyrevit connector in the app (Plugins, Manage) by hand.'
+            }
+            return
+        }
+        if ($Provider -eq 'agents') {
+            if ($verb -eq 'install') {
+                Say 'MCP: each tool has its own place for MCP servers. Add this server in your tool by hand:'
+                Say '     Server name: pyrevit   Transport: STDIO   Arguments: mcp   Environment: none'
+                Say ('     Command: ' + $PyRevit)
+                Say '     All servers: providers\shared\mcp-servers.json. This script edits no config file.'
+            } else {
+                Say 'MCP: the pyrevit server was added by hand. Remove it in your tool by hand.'
             }
             return
         }

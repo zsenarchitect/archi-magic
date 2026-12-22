@@ -187,6 +187,44 @@ try {
     Set-Text $pj ($man | ConvertTo-Json -Depth 10)
     Expect "break: game mod manifest declares hooks ($gm) -> red" (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true ("mods/{0} : game mod plugin\.json declares 'hooks'" -f [regex]::Escape($gm))
 
+    # 5f. Break: descriptions that other AI tools drop or cut (Agent Skills limits).
+    foreach ($bad in @(
+            @{ Name = 'over 1024 characters'; Text = ('word ' * 210).Trim(); Want = 'max is 1024' },
+            @{ Name = 'colon and space'; Text = 'Interview the user: one question at a time.'; Want = 'colon and a space' },
+            @{ Name = 'space and hash'; Text = 'Interview the user, see issue #1.'; Want = 'space and a # sign' })) {
+        $t = New-Tree ('m5f' + $script:Cases)
+        $md = Join-Path $t 'plugins\core\skills\am-grilling\SKILL.md'
+        Set-Text $md ([regex]::Replace([IO.File]::ReadAllText($md), '(?m)^description:[^\r\n]*', ('description: ' + $bad.Text)))
+        Expect "break: description $($bad.Name) -> red" (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true $bad.Want
+    }
+
+    # 5g. Legitimate: exactly 1024 characters, with a colon and a hash that YAML accepts.
+    $t = New-Tree 'm5g'
+    $md = Join-Path $t 'plugins\core\skills\am-grilling\SKILL.md'
+    $okText = 'See https://example.com/a#b at 10:30. '
+    $okText = $okText + ('x' * (1024 - $okText.Length))
+    Set-Text $md ([regex]::Replace([IO.File]::ReadAllText($md), '(?m)^description:[^\r\n]*', ('description: ' + $okText)))
+    Update-SkillIndex $t
+    Expect 'legitimate: description of 1024 characters -> green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+
+    # 5h. Break: the Copilot manifest misses a skill folder, or loses its hooks entry.
+    $t = New-Tree 'm5h'
+    $pj = Join-Path $t 'plugin.json'
+    $orig = [IO.File]::ReadAllText($pj)
+    Set-Text $pj ($orig -replace ',\s*"plugins/rhino/skills/"', '')
+    Expect 'break: root plugin.json misses a skill folder -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'root plugin.json lists the skill folders'
+    Set-Text $pj ($orig -replace 'providers/vscode-copilot/hooks.json', 'hooks/hooks.json')
+    Expect 'break: root plugin.json uses the Claude hooks -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'Copilot loads the Claude hooks'
+
+    # 5i. Break: an Agent Plugins manifest with another name, and one with a pinned version.
+    $t = New-Tree 'm5i'
+    $pj = Join-Path $t 'plugins\rhino\plugin.json'
+    $orig = [IO.File]::ReadAllText($pj)
+    Set-Text $pj ($orig -replace '"archi-magic-rhino"', '"archi-magic-rino"')
+    Expect 'break: Agent Plugins name differs -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true "differs from \.claude-plugin name 'archi-magic-rhino'"
+    Set-Text $pj ($orig -replace '"name":', '"version": "1.0.0", "name":')
+    Expect 'break: Agent Plugins manifest pins a version -> red' (Invoke-Check 'check-version-bump.ps1' $t) $true 'pins "version"'
+
     # 6. Break: a root skills/ folder comes back (the meta holds no skills).
     $t = New-Tree 'm6'
     New-Item -ItemType Directory -Force (Join-Path $t 'skills') | Out-Null
