@@ -11,6 +11,7 @@ first skill produces and the second skill consumes.
 flowchart TB
   subgraph L0["L0 Foundation"]
     am_backlog["am-backlog"]
+    am_chatgpt_voice["am-chatgpt-voice"]
     am_feedback["am-feedback"]
     am_grill_me["am-grill-me"]
     am_grilling["am-grilling"]
@@ -127,6 +128,7 @@ flowchart TB
 | `am-backlog` | L0 | none | meta | - | - | - |
 | `am-bep-docs` | L4 | office | write | - | - | - |
 | `am-blender-model` | L1 | files | write | - | geometry | - |
+| `am-chatgpt-voice` | L0 | none | meta | - | - | - |
 | `am-coord-round` | L3 | none | gate | findings | findings | - |
 | `am-corner-guard` | L3 | revit | write | - | - | - |
 | `am-d5-lite` | L1 | none | write | - | image-set | - |
