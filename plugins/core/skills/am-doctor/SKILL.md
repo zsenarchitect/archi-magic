@@ -112,8 +112,6 @@ The agent policy tells pyRevit what an agent run may do. The doctor reports it a
 - Switch back: `pyrevit configs agent policy ask`.
 - Change the policy only when the user asks for it in chat (for example "we do not need to confirm in Revit"). Say the new policy back, and say how to switch back. Never change it on your own, and never to skip a Keep/Discard prompt.
 
-- Revit itself does not install, or the Autodesk installer seems stuck: use `am-revit-install-doctor` (read-only log check).
-
 ## Problems that belong to am-revit-crash-doctor
 
 The connection can be fine while Revit or the computer has a problem. Send these to `am-revit-crash-doctor`:
@@ -121,6 +119,8 @@ The connection can be fine while Revit or the computer has a problem. Send these
 - Revit crashed or froze: the crash check.
 - Revit or the computer is slow: the read-only slow check (`scripts/slow_check.py`, issue #287). It names what started each heavy process. It never ends a process or changes a setting.
 - Synchronize with Central or Reload Latest says "Your local file is not compatible with the central model": the rescue recipe `recipes/local-not-compatible.md` in the `am-revit-crash-doctor` skill (archi-magic-revit; issue #281). Do not copy anything into central before its compare step.
+
+Revit itself does not install, or the Autodesk installer seems stuck: use `am-revit-install-doctor` (read-only log check).
 
 ## When archi-magic does not load
 
