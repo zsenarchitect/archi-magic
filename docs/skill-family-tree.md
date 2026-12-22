@@ -72,6 +72,7 @@ flowchart TB
     am_reference_samples["am-reference-samples"]
     am_revit2rhino["am-revit2rhino"]
     am_rhino_layer_cleanup["am-rhino-layer-cleanup"]
+    am_rhino_surface_pattern["am-rhino-surface-pattern"]
     am_rhino2revit["am-rhino2revit"]
     am_safe_change["am-safe-change"]
   end
@@ -169,6 +170,7 @@ flowchart TB
 | `am-rhino-layer-cleanup` | L3 | rhino | write | - | - | - |
 | `am-rhino-model-health` | L2 | rhino | read | - | findings | am-rhino-layer-cleanup |
 | `am-rhino-setup` | L1 | rhino | meta | - | - | - |
+| `am-rhino-surface-pattern` | L3 | rhino | write | - | - | - |
 | `am-rhino2revit` | L3 | revit | write | geometry | - | - |
 | `am-safe-change` | L3 | revit | gate | findings change-set tracker | - | am-issue-board |
 | `am-scan-to-bim` | L1 | files | write | - | geometry | am-ifc-check |
