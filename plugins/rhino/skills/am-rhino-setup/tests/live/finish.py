@@ -1,0 +1,23 @@
+#! python 3
+# -*- coding: utf-8 -*-
+"""Live Rhino harness: last script before _-Exit (issue #381).
+
+The fixture changes the document, so _-Exit would ask to save it and wait for a click.
+This script marks the harness document as unchanged. It runs only in the Rhino that
+run_live.py started, on its new document that has no file. It never saves.
+"""
+
+
+def mark_unchanged(doc):
+    if doc.Path:
+        raise RuntimeError("the document has a file, so it is not the harness document")
+    doc.Modified = False
+
+
+try:
+    import Rhino
+except ImportError:
+    Rhino = None
+
+if Rhino is not None:
+    mark_unchanged(Rhino.RhinoDoc.ActiveDoc)

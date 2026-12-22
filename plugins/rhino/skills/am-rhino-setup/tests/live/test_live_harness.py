@@ -220,3 +220,74 @@ def test_fixture_source_builds_the_expected_layers():
     for name in ('"AMLive"', '"Areas"', '"Empty"', '"Dup-A"', '"Dup_A"'):
         assert name in text, name
     assert "EXPECTED" in text  # the keep-in-step note for run_live.py
+
+
+def load_script(path):
+    """Load a harness script with plain Python (no Rhino, so it runs nothing)."""
+    s = importlib.util.spec_from_file_location(os.path.basename(path)[:-3], path)
+    module = importlib.util.module_from_spec(s)
+    s.loader.exec_module(module)
+    return module
+
+
+class FakeLayer:
+    def __init__(self, index, path):
+        self.Index, self.FullPath, self.IsDeleted = index, path, False
+
+
+class FakeLayers(list):
+    current = 3
+    refuse = ()
+
+    def FindByFullPath(self, path, missing):
+        return next((l.Index for l in self if l.FullPath == path and not l.IsDeleted), missing)
+
+    def SetCurrentLayerIndex(self, index, quiet):
+        self.current = index
+        return True
+
+    def Delete(self, index, quiet):
+        if index == self.current or index in self.refuse:
+            return False
+        self[index].IsDeleted = True
+        return True
+
+
+class FakeDoc:
+    def __init__(self, path=None, count=0):
+        names = ["Default"] + ["Layer 0%d" % n for n in range(1, 6)]
+        self.Layers = FakeLayers(FakeLayer(i, n) for i, n in enumerate(names))
+        self.Objects = type("Objects", (), {"Count": count})()
+        self.Path, self.Modified = path, True
+
+
+def raises(call, *args):
+    try:
+        call(*args)
+    except RuntimeError as exc:
+        return str(exc)
+    return ""
+
+
+def test_fixture_removes_the_start_layers_and_keeps_default():
+    fixture = load_script(live.FIXTURE)
+    doc = FakeDoc()
+    assert fixture.remove_start_layers(doc) == 0
+    assert [l.FullPath for l in doc.Layers if not l.IsDeleted] == ["Default"]
+    # Not the empty harness document: change nothing.
+    for other in (FakeDoc(path="a.3dm"), FakeDoc(count=1)):
+        assert "not the empty harness document" in raises(fixture.remove_start_layers, other)
+        assert not any(l.IsDeleted for l in other.Layers)
+    stuck = FakeDoc()
+    stuck.Layers.refuse = (2,)
+    assert "Layer 02" in raises(fixture.remove_start_layers, stuck)
+
+
+def test_finish_marks_only_a_document_with_no_file():
+    finish = load_script(live.FINISH)
+    doc = FakeDoc()
+    finish.mark_unchanged(doc)
+    assert doc.Modified is False
+    saved = FakeDoc(path="a.3dm")
+    assert raises(finish.mark_unchanged, saved)
+    assert saved.Modified is True

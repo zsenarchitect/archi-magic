@@ -10,8 +10,9 @@ Route: the RhinoCode fallback of am-rhino-setup (the Rhino command _-RunPythonSc
        that the user opened and never opens or saves a file. It ends only its own process.
        Order in that one Rhino: the probe and the template job on the empty document, then
        fixture.py builds known geometry, then skill_runner.py runs each read-only skill
-       script in SKILL_SCRIPTS and captures its AM_RESULT line to a file. The rows below
-       check those results against EXPECTED, the fixture values.
+       script in SKILL_SCRIPTS and captures its AM_RESULT line to a file, then finish.py
+       marks the document as unchanged so that Rhino exits. The rows below check those
+       results against EXPECTED, the fixture values.
 Exit:  0 all checks pass or skipped, 1 a check failed or Rhino gave no result.
 CI does not run this file. The pytest file next to it tests the skip paths only.
 """
@@ -31,6 +32,7 @@ TEMPLATE = os.path.join(SETUP_DIR, "scripts", "rhinocode_job.py")
 PROBE = os.path.join(HERE, "probe_checks.py")
 FIXTURE = os.path.join(HERE, "fixture.py")
 RUNNER = os.path.join(HERE, "skill_runner.py")
+FINISH = os.path.join(HERE, "finish.py")
 TIMEOUT_SECONDS = 180
 
 # The read-only skill scripts, in run order: (skill name, script path from the repo root).
@@ -95,7 +97,7 @@ def make_script(source_path, out_base, dest_path):
 
 def build_command(exe, script_paths):
     """One command line: a new Rhino, no splash, no template, run each script, then exit.
-    _-Exit asks nothing because the new document is unchanged."""
+    _-Exit asks nothing because finish.py, the last script, marks the document as unchanged."""
     macro = " ".join('-_RunPythonScript ""%s""' % p for p in script_paths) + " _-Exit"
     return '"%s" /nosplash /notemplate /runscript="%s"' % (exe, macro)
 
@@ -278,12 +280,14 @@ def main(argv=None, environ=None):
             skill_bases[skill_name] = base
             scripts.append(make_runner(skill_name, os.path.join(REPO_ROOT, rel_path),
                                        base, base + ".py"))
+        scripts.append(shutil.copyfile(FINISH, os.path.join(work, "finish.py")))
         proc = subprocess.Popen(build_command(exe, scripts))
         print("Started its own Rhino (pid %d), waiting up to %d s" % (proc.pid, TIMEOUT_SECONDS))
         deadline = time.time() + TIMEOUT_SECONDS
         while time.time() < deadline and proc.poll() is None:
             time.sleep(1)
-        if proc.poll() is None:
+        exited = proc.poll() is not None
+        if not exited:
             print("Rhino did not exit in time; ending only its own pid %d" % proc.pid)
             proc.kill()
         rows = evaluate(read_json(probe_base + ".json"), read_json(job_base + ".json"))
@@ -294,6 +298,8 @@ def main(argv=None, environ=None):
             rows.append(("template_log_done", "FAIL", "job.log has no final 'done' line"))
         else:
             rows.append(("template_log_done", "PASS", "done"))
+        rows.append(_row("rhino_exited", exited,
+                         "Rhino closed itself" if exited else "Rhino was still open at the time limit"))
     finally:
         if proc is not None and proc.poll() is None:
             proc.kill()
