@@ -31,6 +31,7 @@ flowchart TB
     am_pyrevit7_setup["am-pyrevit7-setup"]
     am_revit_api_docs["am-revit-api-docs"]
     am_revit_crash_doctor["am-revit-crash-doctor"]
+    am_revit_install_doctor["am-revit-install-doctor"]
     am_rhino_setup["am-rhino-setup"]
     am_scan_to_bim["am-scan-to-bim"]
     am_site_terrain["am-site-terrain"]
@@ -103,6 +104,8 @@ flowchart TB
   am_param_qa -->|findings| am_safe_change
   am_param_qa -->|findings| am_issue_board
   am_pyrevit7_setup --> am_doctor
+  am_revit_install_doctor --> am_doctor
+  am_revit_install_doctor --> am_pyrevit7_setup
   am_rhino_model_health --> am_rhino_layer_cleanup
   am_safe_change --> am_issue_board
   am_scan_to_bim -->|geometry| am_ifc_check
@@ -165,6 +168,7 @@ flowchart TB
 | `am-research` | L2 | none | read | - | - | - |
 | `am-revit-api-docs` | L1 | revit | meta | - | - | - |
 | `am-revit-crash-doctor` | L1 | revit | read | - | - | - |
+| `am-revit-install-doctor` | L1 | revit | read | - | - | am-doctor am-pyrevit7-setup |
 | `am-revit2rhino` | L3 | rhino | write | - | geometry | - |
 | `am-rhino-area-report` | L2 | rhino | read | - | findings | - |
 | `am-rhino-layer-cleanup` | L3 | rhino | write | - | - | - |

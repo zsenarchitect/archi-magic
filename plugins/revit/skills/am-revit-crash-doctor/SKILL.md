@@ -17,6 +17,7 @@ Finds the crash evidence on this computer, analyzes it, and explains it. The tes
 ## Rules
 
 - Never kill, close or start Revit. Never need admin rights.
+- Revit did not install, or the installer seems stuck: use `am-revit-install-doctor`.
 - A journal (Revit's own log of a session) that belongs to a Revit that is still running is `IN_PROGRESS`. It is not a crash. Say so.
 - Never say "no crash" when a source could not be read. Exit code 2 means no journal could be read: say that the check is not possible, not that Revit is fine.
 - Privacy: journals contain user names, folder paths and project names. Show only the script's redacted output. Never paste raw journal text into the chat.
