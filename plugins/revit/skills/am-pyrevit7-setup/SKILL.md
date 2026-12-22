@@ -57,6 +57,7 @@ This was seen on one Revit 2026.4 computer. It is not tested on Revit 2024 or 20
    - `-Verify` alone only checks. It changes no setting. To check only, add no other switch.
    - Pass each switch bare, for example `-Verify`. Do not pass a value such as `-EnableAgent:$false`: with `powershell -File`, the value arrives as text and the run stops with a parameter conversion error.
    - If it says "No running Revit with the agent host", ask for pyRevit tab → Reload, then verify again. This can take a second reload.
+   - **Reload does not help when Revit is elevated** (runs as administrator). pyRevit then does not start the agent host. If Reload and a Revit restart change nothing, run `am-doctor` and read AGENT_ELEVATED_REVIT. The user starts Revit without "Run as administrator". Never elevate, and never change the registry.
    - If no pyRevit tab shows, or pyRevit > About shows 6.x, run `am-doctor` before you ask more questions.
 4. Tell the user to restart the Claude desktop app and open a new Code session; the `pyrevit` MCP tools load only in new sessions. After the restart, tell the user to paste exactly this line:
    "Setup is done. Run am-welcome and give me a first safe Revit question."
