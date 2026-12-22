@@ -14,6 +14,7 @@ Never copy shared text into a provider folder. Point to the shared file.
 | Tool | Folder |
 |---|---|
 | OpenAI Codex (CLI and IDE) | `codex/` |
+| ChatGPT and Codex desktop apps (plugin v0) | `chatgpt/` |
 | Cursor | `cursor/` |
 | GitHub Copilot (CLI and VS Code) | `vscode-copilot/` |
 | OpenCode | `opencode/` |

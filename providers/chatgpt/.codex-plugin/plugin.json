@@ -1,0 +1,17 @@
+{
+  "author": {
+    "name": "zsenarchitect"
+  },
+  "description": "archi-magic for the ChatGPT and Codex desktop apps: skills for architects who work in Revit and Rhino, plus one local MCP server with eight tools. The server runs on the user's computer only. Read tools run at once. The one write tool asks first, then reads its change back.",
+  "keywords": [
+    "aec",
+    "architecture",
+    "bim",
+    "revit",
+    "rhino"
+  ],
+  "mcpServers": "./.mcp.json",
+  "name": "archi-magic",
+  "repository": "https://github.com/zsenarchitect/archi-magic",
+  "skills": "./skills/"
+}
