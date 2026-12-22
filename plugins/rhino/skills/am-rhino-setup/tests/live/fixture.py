@@ -5,12 +5,13 @@
 run_live.py copies this file to a work folder and replaces the OUT_BASE line.
 Rhino runs it after the probe and the template job (both need the empty document)
 and before the skill scripts. It writes <OUT_BASE>.json with what it built.
-It only adds to the new, unsaved document that the harness started. It never
+It only changes the new, unsaved document that the harness started. It never
 opens or saves a file, and it never touches a Rhino that the user opened.
 
 The fixture, in meters:
   layers   AMLive, AMLive::Areas, AMLive::Empty, AMLive::Dup-A, AMLive::Dup_A
-           (plus the Default layer of the new document; current layer AMLive::Areas)
+           (plus the Default layer of the new document; current layer AMLive::Areas).
+           The other layers of a new document (Layer 01 to Layer 05) are removed.
   objects  a closed 10 x 5 rectangle curve on AMLive::Areas (area 50),
            a planar 4 x 3 surface on AMLive::Areas (area 12),
            one point on Default.
@@ -48,20 +49,34 @@ def add_layer(doc, name, parent_id=None):
     return doc.Layers[index]
 
 
+def remove_start_layers(doc):
+    """Remove the empty layers that Rhino puts in a new document. Default stays."""
+    if doc.Path or doc.Objects.Count:
+        raise RuntimeError("the document is not the empty harness document")
+    default_index = doc.Layers.FindByFullPath("Default", -1)
+    if default_index < 0:
+        raise RuntimeError("the new document has no Default layer")
+    doc.Layers.SetCurrentLayerIndex(default_index, True)
+    extra = [(l.Index, l.FullPath) for l in doc.Layers
+             if not l.IsDeleted and l.Index != default_index]
+    for index, path in extra:
+        if not doc.Layers.Delete(index, True):
+            raise RuntimeError("could not remove the start layer %s" % path)
+    return default_index
+
+
 def build(doc):
     import Rhino
     G = Rhino.Geometry
     # Units first, before any geometry exists, so nothing is scaled.
     doc.ModelUnitSystem = Rhino.UnitSystem.Meters
+    default_index = remove_start_layers(doc)
 
     parent = add_layer(doc, "AMLive")
     areas = add_layer(doc, "Areas", parent.Id)
     add_layer(doc, "Empty", parent.Id)
     add_layer(doc, "Dup-A", parent.Id)
     add_layer(doc, "Dup_A", parent.Id)
-    default_index = doc.Layers.FindByFullPath("Default", -1)
-    if default_index < 0:
-        raise RuntimeError("the new document has no Default layer")
     doc.Layers.SetCurrentLayerIndex(areas.Index, True)
 
     def attrs(layer_index):
