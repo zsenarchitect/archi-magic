@@ -64,6 +64,11 @@
        (never Revit), records the run as TIMEOUT, skips the remaining
        scripts and restores the policy.
 
+    With -HoldPolicy the policy stays "auto" after a run, until -Stop or
+    -Restore. pyRevit asks the user in Revit ("pyRevit Agent policy") after
+    each change to "auto". This script never answers that question. -HoldPolicy
+    makes one change for the whole test session, so the user answers once.
+
   -Stop -RevitPid <pid>
     Runs the preflight. Deletes the started-Revit state file when it names
     this pid. Stops the Revit only when its active document is a file
@@ -130,6 +135,16 @@
   Without this switch, the reminder is answered with "Do not save the
   project" only in the test Revit that -Start started (proved by the state
   file in attach mode). It never presses "Save the project".
+
+.PARAMETER HoldPolicy
+  With -Script: keep the policy "auto" after the run, for the next -HoldPolicy
+  run in the same test Revit. Only for a Revit that -Start started (state-file
+  proof). The marker file keeps the old policy. -Stop and -Restore set it back.
+  The policy also goes back at once when a check fails, a run hits the
+  watchdog, the save reminder blocks, or another Revit runs. A script that
+  ends with an error keeps the hold, so that the next script can run. Always
+  end the session with -Stop or -Restore: the policy is one setting for the
+  whole computer.
 
 .PARAMETER Minimized
   With -Start: starts the Revit window minimized (Start-Process -WindowStyle
@@ -198,6 +213,7 @@ param(
     [switch]$KeepAddinPrompts,
     [switch]$KeepSaveReminder,
     [switch]$NoDocument,
+    [switch]$HoldPolicy,
     [switch]$Stop,
     [switch]$Restore,
     [Alias('WhatIf')]
@@ -256,6 +272,39 @@ function Restore-Policy([string]$Wanted) {
     } catch {
         Write-Host "Restore error: $($_.Exception.Message)" -ForegroundColor Red
     }
+    return $false
+}
+
+# The marker file as an object, or $null when there is none or it cannot be read.
+function Read-PolicyMarker {
+    if (-not (Test-Path -LiteralPath $MarkerFile)) { return $null }
+    try { return (Get-Content -LiteralPath $MarkerFile -Raw | ConvertFrom-Json) } catch { return $null }
+}
+
+# True when the marker says that -HoldPolicy keeps "auto" for this Revit pid.
+function Test-HeldMarker($Marker, [int]$ProcId) {
+    if ($null -eq $Marker) { return $false }
+    foreach ($n in 'hold', 'revit_pid', 'old_policy') { if (-not $Marker.PSObject.Properties[$n]) { return $false } }
+    return ($Marker.hold -eq $true -and [int]$Marker.revit_pid -eq $ProcId -and [string]$Marker.old_policy -ne '')
+}
+
+# Only a finished script (ok, or ended with an error) keeps the hold. A failed check, a timeout, the save
+# reminder or an unexpected error sets the policy back.
+function Test-KeepHold([bool]$Hold, [int]$ExitCode, [bool]$Unexpected) {
+    return ($Hold -and -not $Unexpected -and ($ExitCode -eq 0 -or $ExitCode -eq 2))
+}
+
+# Ends a hold: sets the old policy back and deletes the marker. Does nothing with no held marker.
+function Stop-PolicyHold([int]$ProcId) {
+    $marker = Read-PolicyMarker
+    if (-not (Test-HeldMarker $marker $ProcId)) { return $true }
+    $old = [string]$marker.old_policy
+    if (Restore-Policy $old) {
+        Remove-Item -LiteralPath $MarkerFile -Force -ErrorAction SilentlyContinue
+        Write-Host "The policy hold ended. Policy is back to '$old' (verified). Marker deleted."
+        return $true
+    }
+    Write-RestoreFailure $old
     return $false
 }
 
@@ -880,6 +929,7 @@ if ($Start) {
 
 # ---- Argument checks (default mode and -Stop) -----------------------------
 if (-not $RevitPid) { Stop-Check '-RevitPid is required (unless -Restore or -Start).' }
+if ($HoldPolicy -and $Stop) { Stop-Check '-HoldPolicy and -Stop cannot be used together.' }
 $scriptPaths = @()
 if (-not $Stop) {
     if (-not $Script -or $Script.Count -eq 0) { Stop-Check '-Script is required (one or more .py files).' }
@@ -904,9 +954,12 @@ if ($Stop) {
     $sessions = @($found)
 } else {
     if ($sessions.Count -ne 1) {
+        # Another Revit must not run under a held "auto".
+        if (-not $DryRun -and -not (Stop-PolicyHold $RevitPid)) { exit 3 }
         Stop-Check "Expected exactly one Revit with the agent host, found $($sessions.Count). Close the other Revit sessions: the policy is one setting for the whole computer."
     }
     if ([int]$sessions[0].pid -ne $RevitPid) {
+        if (-not $DryRun -and -not (Stop-PolicyHold $RevitPid)) { exit 3 }
         Stop-Check "The running Revit has pid $($sessions[0].pid), not $RevitPid."
     }
 }
@@ -938,11 +991,18 @@ if (-not $Stop -and $script:AddinLibOk) {
 
 if (-not $OutDir) { $OutDir = Join-Path $env:TEMP ('revit-auto-test-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 
-if (-not $Stop -and (Test-Path -LiteralPath $MarkerFile)) {
+$held = $false
+$marker = $null
+if ($HoldPolicy) {
+    if (-not $script:HelperStarted) { Stop-Check '-HoldPolicy needs a test Revit that -Start started (no state-file proof for this pid).' }
+    $marker = Read-PolicyMarker
+    $held = Test-HeldMarker $marker $RevitPid
+}
+if (-not $Stop -and -not $held -and (Test-Path -LiteralPath $MarkerFile)) {
     Stop-Check "A marker file exists: $MarkerFile. An earlier test did not restore the policy. Run: scripts\revit-auto-test.ps1 -Restore"
 }
 
-$oldPolicy = Get-Policy
+$oldPolicy = $(if ($held) { [string]$marker.old_policy } else { Get-Policy })
 
 # ---- Preflight query script (IronPython 2.7 and CPython 3 safe) -----------
 $preflightPath = Join-Path $OutDir 'preflight.py'
@@ -1108,6 +1168,7 @@ if ($Stop) {
     Stop-Process -Id $RevitPid -Force
     Write-Host "Stopped Revit pid $RevitPid."
     if ($script:AddinLibOk) { Remove-StartedState $RevitPid }
+    $holdEnded = Stop-PolicyHold $RevitPid
     if (Test-Path -LiteralPath $TestDir) {
         $limit = (Get-Date).AddDays(-1)
         foreach ($f in @(Get-ChildItem -LiteralPath $TestDir -Filter 'test-*.rte' -File | Where-Object { $_.CreationTime -lt $limit })) {
@@ -1115,6 +1176,7 @@ if ($Stop) {
             Write-Host "Deleted old copy: $($f.Name)"
         }
     }
+    if (-not $holdEnded) { exit 3 }
     exit 0
 }
 
@@ -1123,6 +1185,7 @@ if ($DryRun) {
     Write-Host "  pyrevit.exe : $script:Exe"
     Write-Host "  Revit       : pid $RevitPid, version $($sessions[0].revit_version)"
     Write-Host "  Policy now  : $oldPolicy (would go to auto, then back to $oldPolicy)"
+    if ($HoldPolicy) { Write-Host '  Hold        : the policy stays auto after the run, until -Stop or -Restore' }
     Write-Host "  Out folder  : $OutDir"
     Write-Host "  Test folder : $TestDir"
     Write-Host "  Run timeout : $RunTimeoutSec s per run (watchdog)"
@@ -1146,12 +1209,14 @@ $markerObj = [ordered]@{
     revit_pid  = $RevitPid
     started    = (Get-Date).ToString('o')
     out_dir    = $OutDir
+    hold       = [bool]$HoldPolicy
 }
 $markerObj | ConvertTo-Json | Set-Content -LiteralPath $MarkerFile -Encoding ASCII
 
 $exit = 0
 $summary = @()
 $restored = $false
+$unexpected = $false
 try {
     # Preflight on the current document BEFORE we switch to auto.
     $why = Test-SafeDocument -ScriptFiles $scriptPaths
@@ -1159,7 +1224,10 @@ try {
         Write-Host "CHECK FAILED: $why" -ForegroundColor Red
         $exit = $(if ($script:SaveReminderBlocker) { 5 } else { 1 })
     } else {
-        Set-Policy 'auto'
+        if (-not $held -or (Get-Policy) -ne 'auto') {
+            Set-Policy 'auto'
+            Write-Host 'pyRevit can now ask in Revit: "pyRevit Agent policy". The user answers it. This script never does. The run waits until then.' -ForegroundColor Yellow
+        }
         if ((Get-Policy) -ne 'auto') { throw 'Could not set the policy to auto.' }
         Write-Host "Policy is now auto (was $oldPolicy). Running $($scriptPaths.Count) script(s)."
         foreach ($p in $scriptPaths) {
@@ -1187,10 +1255,14 @@ try {
 } catch {
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host $_.InvocationInfo.PositionMessage
+    $unexpected = $true
     if ($exit -eq 0) { $exit = 2 }
 } finally {
-    $restored = Restore-Policy $oldPolicy
-    if ($restored) {
+    $keepHold = Test-KeepHold $HoldPolicy $exit $unexpected
+    $restored = $(if ($keepHold) { $true } else { Restore-Policy $oldPolicy })
+    if ($keepHold) {
+        Write-Host "POLICY HOLD: the policy stays 'auto' for the next -HoldPolicy run in pid $RevitPid. Do not open another Revit. End the session with -Stop or -Restore (back to '$oldPolicy')." -ForegroundColor Yellow
+    } elseif ($restored) {
         Remove-Item -LiteralPath $MarkerFile -Force -ErrorAction SilentlyContinue
         Write-Host "Policy is back to '$oldPolicy' (verified). Marker deleted."
     } else {
@@ -1200,7 +1272,8 @@ try {
         [pscustomobject]@{
             revit_pid       = $RevitPid
             old_policy      = $oldPolicy
-            policy_restored = $restored
+            policy_restored = ($restored -and -not $keepHold)
+            policy_held     = $keepHold
             exit_code       = $(if ($restored) { $exit } else { 3 })
             runs            = $summary
         } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $OutDir 'summary.json') -Encoding ASCII

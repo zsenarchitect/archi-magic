@@ -16,7 +16,8 @@ Result: {"payload": "<JSON text>"} with kind "storeys-read":
    rooms  [{id, number, name, level_id, area_sf}] (placed, in the phase)
    site   {elements, z_max_ft, triangles [[[x, y, z] x 3]], truncated,
            links_not_loaded}
-   skipped {doors_not_in_phase, doors_read_failed}, loaded_links, complete}
+   skipped {doors_not_in_phase, doors_read_failed, rooms_not_in_phase,
+           rooms_phase_unknown}, loaded_links, complete}
 Site ground is Topography and Toposolid, of the model and of loaded links.
 Only the triangles near a possible outside door are returned.
 Doors and rooms of linked models are not read.
@@ -46,6 +47,14 @@ def eid(element_id):
     if hasattr(element_id, "Value"):
         return int(element_id.Value)
     return int(element_id.IntegerValue)
+
+
+def room_phase_id(room):
+    """The phase of a room. Room.CreatedPhaseId is always -1 in Revit, so read the parameter."""
+    try:
+        return eid(room.get_Parameter(DB.BuiltInParameter.ROOM_PHASE).AsElementId())
+    except Exception:
+        return None
 
 
 def text_of(element, bip):
@@ -201,9 +210,18 @@ def read_storeys(document, phase):
               for level in DB.FilteredElementCollector(document).OfClass(DB.Level)]
     levels.sort(key=lambda row: row["elevation_ft"])
     complete = True
+    skipped = {"doors_not_in_phase": 0, "doors_read_failed": 0,
+               "rooms_not_in_phase": 0, "rooms_phase_unknown": 0}
     rooms = []
     for room in elements_of(document, DB.BuiltInCategory.OST_Rooms):
-        if room.Area <= 0 or eid(room.CreatedPhaseId) != eid(phase.Id):
+        if room.Area <= 0:
+            continue
+        room_phase = room_phase_id(room)
+        if room_phase is None or room_phase < 0:
+            skipped["rooms_phase_unknown"] += 1
+            continue
+        if room_phase != eid(phase.Id):
+            skipped["rooms_not_in_phase"] += 1
             continue
         if len(rooms) >= MAX_ROOMS:
             complete = False
@@ -213,7 +231,6 @@ def read_storeys(document, phase):
                       "name": text_of(room, DB.BuiltInParameter.ROOM_NAME),
                       "level_id": eid(room.LevelId), "area_sf": round(float(room.Area), 1)})
     doors, points = [], []
-    skipped = {"doors_not_in_phase": 0, "doors_read_failed": 0}
     for door in elements_of(document, DB.BuiltInCategory.OST_Doors):
         if len(doors) >= MAX_DOORS:
             complete = False

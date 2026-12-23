@@ -15,7 +15,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $
 Check ($errs.Count -eq 0) 'helper parses'
 # The shared runner (ConvertTo-ArgString, Invoke-CliWatched) lives in scripts/lib/am-run-watched.ps1.
 . (Join-Path $PSScriptRoot '..\lib\am-run-watched.ps1')
-foreach ($name in 'Get-JournalDialogs', 'Write-JournalDialogs', 'Get-RevitYearFromPath', 'Select-LiveRevitSessions', 'Test-RevitMainWindow', 'Get-AgentSessions', 'Test-RevitBusyText', 'Get-BusyWindowNames', 'Test-StartedRevitGone') {
+foreach ($name in 'Get-JournalDialogs', 'Write-JournalDialogs', 'Get-RevitYearFromPath', 'Select-LiveRevitSessions', 'Test-RevitMainWindow', 'Get-AgentSessions', 'Test-RevitBusyText', 'Get-BusyWindowNames', 'Test-StartedRevitGone', 'Read-PolicyMarker', 'Test-HeldMarker', 'Test-KeepHold', 'Stop-PolicyHold') {
     $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) | Select-Object -First 1
     Check ($null -ne $fn) "function $name found"
     if ($fn) { . ([scriptblock]::Create($fn.Extent.Text)) }
@@ -61,6 +61,33 @@ Check (-not (Test-StartedRevitGone @())) 'gone: a new Revit runs'
 $script:FakeRevit = @()
 Check (Test-StartedRevitGone @()) 'gone: no Revit runs'
 Remove-Item function:Get-Process
+
+Write-Host 'Case: policy hold (-HoldPolicy)'
+$MarkerFile = Join-Path ([IO.Path]::GetTempPath()) ('am-hold-' + [guid]::NewGuid().ToString('N') + '.json')
+$script:PolicySet = @(); $script:RestoreOk = $true
+function Restore-Policy([string]$Wanted) { $script:PolicySet += $Wanted; return $script:RestoreOk }
+function Write-RestoreFailure([string]$Wanted) { }
+function Set-Marker($o) { $o | ConvertTo-Json | Set-Content -LiteralPath $MarkerFile -Encoding ASCII }
+try {
+    Check (-not (Test-HeldMarker (Read-PolicyMarker) 7)) 'hold: no marker is no hold'
+    Check ((Stop-PolicyHold 7) -and $script:PolicySet.Count -eq 0) 'hold: with no marker nothing is set'
+    Set-Marker @{ old_policy = 'ask'; revit_pid = 7 }
+    Check (-not (Test-HeldMarker (Read-PolicyMarker) 7)) 'hold: a marker of a normal run is no hold'
+    Check ((Stop-PolicyHold 7) -and (Test-Path -LiteralPath $MarkerFile)) 'hold: the marker of a normal run stays for -Restore'
+    Set-Marker @{ old_policy = 'ask'; revit_pid = 7; hold = $true }
+    Check (Test-HeldMarker (Read-PolicyMarker) 7) 'hold: same pid is held'
+    Check (-not (Test-HeldMarker (Read-PolicyMarker) 8)) 'hold: another pid is not held'
+    $script:RestoreOk = $false
+    Check (-not (Stop-PolicyHold 7) -and (Test-Path -LiteralPath $MarkerFile)) 'hold: a failed restore keeps the marker'
+    $script:RestoreOk = $true
+    Check ((Stop-PolicyHold 7 6>$null) -and $script:PolicySet[-1] -eq 'ask' -and -not (Test-Path -LiteralPath $MarkerFile)) 'hold: the end sets the old policy and deletes the marker'
+    Set-Content -LiteralPath $MarkerFile -Value 'not json' -Encoding ASCII
+    Check ($null -eq (Read-PolicyMarker)) 'hold: a damaged marker is no hold'
+} finally { Remove-Item -LiteralPath $MarkerFile -Force -ErrorAction SilentlyContinue }
+Remove-Item function:Restore-Policy, function:Write-RestoreFailure, function:Set-Marker
+Check ((Test-KeepHold $true 0 $false) -and (Test-KeepHold $true 2 $false)) 'hold: a finished script keeps the hold'
+Check (-not (Test-KeepHold $true 1 $false) -and -not (Test-KeepHold $true 4 $false) -and -not (Test-KeepHold $true 5 $false)) 'hold: a failed check, a timeout and the save reminder end it'
+Check (-not (Test-KeepHold $true 2 $true) -and -not (Test-KeepHold $false 0 $false)) 'hold: an unexpected error or no switch ends it'
 
 Write-Host 'Case: Revit main window selection'
 Check (-not (Test-RevitMainWindow 0 'Autodesk Revit 2026 - [Project A]')) 'window: no handle is not ready'
