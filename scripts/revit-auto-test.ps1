@@ -430,9 +430,18 @@ function Test-RevitBusyText([string]$Text) {
 
 # The window titles in a busy answer (they are in quotes). Left out: a "Monitor" progress window, a nameless
 # HwndWrapper window and the Revit main window. None of them is a dialog that blocks.
+# After "Open Revit windows:" the list is '<title>' (<class>), '<title>' (<class>). The help text that follows the
+# list also has quotes, so only the unbroken list is read.
 function Get-BusyWindowNames([string]$Text) {
     $names = @()
-    foreach ($m in [regex]::Matches($Text, '"([^"]+)"|''([^'']+)''')) {
+    $pattern = '"([^"]+)"|''([^'']+)'''
+    $mark = 'Open Revit windows:'
+    $at = $Text.IndexOf($mark, [StringComparison]::OrdinalIgnoreCase)
+    if ($at -ge 0) {
+        $Text = $Text.Substring($at + $mark.Length)
+        $pattern = '\G[\s,]*(?:"(.+?)"|''(.+?)'')\s*\([^)]*\)'
+    }
+    foreach ($m in [regex]::Matches($Text, $pattern)) {
         $n = $m.Groups[1].Value
         if (-not $n) { $n = $m.Groups[2].Value }
         if ($n -match 'Monitor\s*$|^HwndWrapper|^Autodesk Revit \d{4}' -or $n -eq 'revit_busy') { continue }
