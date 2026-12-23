@@ -99,7 +99,8 @@ one exact number for an estimated height.
    and the query date from the spec. Then offer the viewer: show
    the context with am-model-viewer, per the `viewer_auto_show`
    setting. Terrain under the context comes from am-site-terrain.
-   Sun checks run in am-sun-study.
+   Sun checks run in am-sun-study. Write the geometry hand-off
+   per `references/handoff.md`.
 
 ## Limits
 
