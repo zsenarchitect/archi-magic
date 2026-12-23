@@ -50,7 +50,8 @@ class Inputs(unittest.TestCase):
                           (RELIEF, {"fade": "north"}), (RELIEF, {"seed": 1.5}), (RELIEF, {"border_fade": -1}),
                           (RELIEF, {"center": [0.5]}), (RELIEF, {"result": "solid"}), (HOLES, {"thickness": 0}),
                           (HOLES, {"pattern": "maze"}), (HOLES, {"size_min": 0.4}), (HOLES, {"spacing": 1.05}),
-                          (HOLES, {"size_min": 2.0, "fade": "left"}), (CURVES, {"pattern": "maze"})):
+                          (HOLES, {"size_min": 2.0, "fade": "left"}), (HOLES, {"fade": "left"}),
+                          (RELIEF, {"center": [50, 50]}), (CURVES, {"pattern": "maze"})):
             self.assertEqual(len(sp.validate_inputs(dict(base, **bad))), 1, bad)
 
 
@@ -158,6 +159,28 @@ class Holes(unittest.TestCase):
             volume = sum(sum(u * v for u, v in zip(solid[a], sp.cross_of((0, 0, 0), solid[b], solid[c]))) / 6.0
                          for a, b, c in faces)
             self.assertAlmostEqual(volume, 0.5 * sheet_area(cut, left), places=6)
+
+    def test_narrow_bridges_stay(self):
+        for name, spacing, aspect, small in (("circles", 1.1, 1.0, 1.0), ("hexagons", 1.1, 1.0, 1.0),
+                                             ("hexagons", 1.15, 1.0, 0.6), ("diamonds", 1.1, 1.0, 1.0),
+                                             ("diamonds", 1.25, 1.0, 1.0), ("diamonds", 1.5, 0.3, 1.0)):
+            for angle in (0, 17):
+                limit = 1.4 * sp.hole_feature(name, 1.0, small, spacing, aspect)
+                cells = [c + (small if i % 2 else 1.0,) for i, c in enumerate(sp.lattice(
+                    name, spacing, aspect, (0.0, 0.0, 6.0, 6.0), angle)) if all(0.9 < k < 5.1 for k in c)]
+                field, snap = sp.cells_field(name, cells, aspect, angle, 0.6), 0.02 * limit / 1.4
+                pts, tris = sp.refine(*sheet(), limit=limit, max_tris=400000,
+                                      near=lambda p, q, m, length: abs(field(m[3], m[4])) < length)
+                tris = sp.turn_edges([p[3:5] for p in pts], tris)
+                tris = sp.cut_holes(pts, tris, sp.drop_specks(tris, [field(p[3], p[4]) for p in pts], snap, name, small, aspect),
+                                    snap)[1]
+                self.assertEqual(sp.pieces_and_loops(tris), (1, len(cells) + 1), (name, spacing, aspect, angle))
+
+    def test_pieces_and_loops(self):
+        pts, tris = sheet()
+        self.assertEqual(sp.pieces_and_loops(tris), (1, 1))
+        self.assertEqual(sp.pieces_and_loops(tris[:28] + tris[30:]), (1, 2))  # one square is open
+        self.assertEqual(sp.pieces_and_loops(tris[:12] + tris[24:]), (2, 2))  # one row is gone
 
     def test_picture_shows_the_shape(self):
         pts, tris = sheet()
