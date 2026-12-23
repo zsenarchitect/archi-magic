@@ -48,9 +48,9 @@ exec(compile(src, p, "exec"), globals())
 2. Call `get_skill("revit-scripting")` before you submit a script.
 3. If the pyrevit tools are missing, use am-pyrevit7-setup first.
 4. Ask these questions with AskUserQuestion. Do not guess the answers.
-   - **Which level first?** Start with one pilot level, usually the entrance level. Review it. Then do the other levels. Do not read or draw all levels at once.
+   - **Which level first?** First find the storeys at grade: a sloped site can have two or more. Use `am-modeling-helpers` (`references/storeys-at-grade.md`), and let the architect confirm in 3D or section. Report each storey at grade. Then start with one pilot level, usually one of these storeys. Review it. Then do the other levels. Do not read or draw all levels at once.
    - **Which code and edition apply?** The user names it. If the model already has code notes, show them and ask which one is right. Do not pick one.
-   - **Which room is the entrance?** Ask for the room number of the entrance room, or each entrance room. If the user does not know, use the hints in step 3 of "Steps". Never mark an entrance as accessible on your own.
+   - **Which room is the entrance?** Ask for the room number of the entrance room on each storey at grade, not only on one. In `--start`, give several as `"<number>@<level>"` with commas. A room that opens to an outside entrance, directly or through a vestibule, is entrance space whatever its name is. If the user does not know, use the hints in step 3 of "Steps". Never mark an entrance as accessible on your own.
 5. An outside door needs ground at floor level along its wall, and a step-free route. Before you plan an outside door, run the site check in `am-modeling-helpers` (`references/ground-against-floor.md`): prove the survey frame, then compare ground with floor along the whole wall. A door into a ground bank has no accessible route.
 
 ## Steps

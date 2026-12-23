@@ -422,6 +422,32 @@ function Write-JournalDialogs([string]$Year, [datetime]$Since, [hashtable]$Told,
     }
 }
 
+# True when the CLI answer says that Revit is blocked. pyRevit 7.1 does not always print revit_busy:
+# "Revit did not become idle within 30s. Open Revit windows: '<title>' (#32770), ..." (seen live, issue #590).
+function Test-RevitBusyText([string]$Text) {
+    return ($Text -match 'revit_busy|did not become idle|Open Revit windows:')
+}
+
+# The window titles in a busy answer (they are in quotes). Left out: a "Monitor" progress window, a nameless
+# HwndWrapper window and the Revit main window. None of them is a dialog that blocks.
+function Get-BusyWindowNames([string]$Text) {
+    $names = @()
+    foreach ($m in [regex]::Matches($Text, '"([^"]+)"|''([^'']+)''')) {
+        $n = $m.Groups[1].Value
+        if (-not $n) { $n = $m.Groups[2].Value }
+        if ($n -match 'Monitor\s*$|^HwndWrapper|^Autodesk Revit \d{4}' -or $n -eq 'revit_busy') { continue }
+        $names += $n
+    }
+    return $names
+}
+
+# True when no Revit process started after -Start began. The first Revit process can hand over to another pid,
+# so the check looks for any new Revit, not only for the first pid.
+function Test-StartedRevitGone([int[]]$PidsBefore) {
+    $new = @(Get-Process -Name Revit -ErrorAction SilentlyContinue | Where-Object { $PidsBefore -notcontains $_.Id })
+    return ($new.Count -eq 0)
+}
+
 function Write-NotRegistered([int]$ProcId) {
     Write-Host "The Revit process I started (pid $ProcId) never registered with the agent host. A dialog or a failed pyRevit load may be the cause." -ForegroundColor Yellow
     Write-Host "To end ONLY that process, run: Stop-Process -Id $ProcId" -ForegroundColor Yellow
@@ -730,6 +756,7 @@ if ($Start) {
 
     # Wait for the agent host to list the new Revit (max 5 minutes).
     $newPid = $null
+    $goneCount = 0
     $deadline = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $deadline -and -not $newPid) {
         # The security dialog blocks here: pyRevit cannot load while it is open. Poll it every second.
@@ -745,7 +772,15 @@ if ($Start) {
                 Write-Host "Minimize the Revit main window: IsIconic=$m"
             }
         }
-        if (-not $newPid) { Write-JournalDialogs $RevitYear $startedAt $jTold (Test-AddinPromptAnswered) }
+        if (-not $newPid) {
+            Write-JournalDialogs $RevitYear $startedAt $jTold (Test-AddinPromptAnswered)
+            # Two polls in a row, so that a change of process is not read as an exit.
+            if (Test-StartedRevitGone $pidsBefore) { $goneCount++ } else { $goneCount = 0 }
+            if ($goneCount -ge 2) {
+                Write-Host 'CHECK FAILED: the test Revit closed itself before it was ready. A license problem is one possible cause: read the end of the newest Revit journal. Then run -Start again.' -ForegroundColor Red
+                exit 1
+            }
+        }
     }
     if (-not $newPid) {
         Update-AddinPrompts
@@ -756,7 +791,7 @@ if ($Start) {
     }
     Write-Host "Agent host lists the new Revit: pid $newPid. Waiting until it answers."
 
-    # Wait until "agent context" answers without revit_busy (max 10 minutes).
+    # Wait until "agent context" answers and Revit is not busy (max 10 minutes).
     $deadline = (Get-Date).AddMinutes(10)
     $ready = $false
     $told = @{}
@@ -785,19 +820,12 @@ if ($Start) {
         } catch {
             $ctx = $_.Exception.Message
         }
-        if ($code -eq 0 -and $ctx -notmatch 'revit_busy') {
+        if ($code -eq 0 -and -not (Test-RevitBusyText $ctx)) {
             $ready = $true
             break
         }
-        if ($ctx -match 'revit_busy') {
-            # Window names are in quotes. A name that ends in "Monitor" is a progress window: ignore it.
-            $names = @()
-            foreach ($m in [regex]::Matches($ctx, '"([^"]+)"|''([^'']+)''')) {
-                $n = $m.Groups[1].Value
-                if (-not $n) { $n = $m.Groups[2].Value }
-                if ($n -and $n -notmatch 'Monitor\s*$' -and $n -ne 'revit_busy') { $names += $n }
-            }
-            foreach ($n in $names) {
+        if (Test-RevitBusyText $ctx) {
+            foreach ($n in @(Get-BusyWindowNames $ctx)) {
                 if (-not $told.ContainsKey($n)) {
                     $told[$n] = $true
                     Write-Host "A dialog may block Revit: '$n'. Ask the user to close it. Still waiting (nothing is closed by this script)." -ForegroundColor Yellow
@@ -994,12 +1022,12 @@ function Invoke-AgentRun([string]$File, [string]$Mode, [string]$Title) {
     # earlier reminder is not a blocker, and an answered reminder is not one.
     $blocker = $false
     if ($year -and $script:AddinLibOk) {
-        $busyText = $stdout
+        $busyText = $stdout + "`n" + $cli.Stderr
         if ($resp) {
             try { $busyText = $busyText + "`n" + ($resp | ConvertTo-Json -Depth 5 -Compress) } catch { }
         }
         $answeredDuring = ($script:SaveReminderAnswered -gt $answeredBefore)
-        if (($cli.TimedOut -or $busyText -match 'revit_busy') -and -not $answeredDuring) {
+        if (($cli.TimedOut -or (Test-RevitBusyText $busyText)) -and -not $answeredDuring) {
             $journalAfter = @(Get-JournalDialogs $year $revitStart)
             if (Test-SaveReminderAppeared $journalBefore $journalAfter) {
                 $blocker = $true

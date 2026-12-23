@@ -937,3 +937,53 @@ def test_powershell_twin_agrees_on_a_tampered_pattern_file(tmp_path):
         code_ps, out_ps = run_copy(text)
         assert code_py == code_ps == 2, out_ps
         assert out_py.strip() == out_ps
+
+
+# ---- Method drafts (issue #661) ----------------------------------------------------------------
+
+METHOD_DRAFT = """## Context
+A method from one session.
+## The method
+Task type: draft a specification section
+Steps (abstract):
+1. Ask for the section number. 2. Write the three parts. 3. Check the number form.
+Inputs and outputs: a section number; a document.
+Prompt template (placeholders only):
+%s
+## Evidence that it worked
+The user accepted the result.
+## Proposed target
+recipe in am-masterformat
+## Acceptance ideas
+The draft has the three parts.
+"""
+
+
+@pytest.mark.parametrize("pasted", [
+    "Subject: Re: lobby glazing schedule",
+    "> From: Jane Doe",
+    "Sent: Monday, November 16",
+    "On Mon, Nov 16, 2026 Jane Doe wrote:",
+    "please reply to jdoe@example.com",
+])
+def test_a_method_draft_with_a_pasted_email_line_fails_the_scan(tmp_path, pasted):
+    draft = write(tmp_path / "method.md", METHOD_DRAFT % pasted)
+    code, out = scan(draft)
+    assert code == 1, out
+    assert "SCAN HITS" in out
+
+
+def test_a_rewritten_method_template_scans_clean(tmp_path):
+    draft = write(tmp_path / "method.md", METHOD_DRAFT % "Write section <section number> about <product type>.")
+    code, out = scan(draft)
+    assert code == 0, out
+
+
+@pytest.mark.skipif(PWSH is None, reason="no PowerShell on this computer")
+def test_powershell_twin_agrees_on_method_drafts(tmp_path):
+    bad = write(tmp_path / "bad.md", METHOD_DRAFT % "Subject: Re: lobby glazing schedule")
+    good = write(tmp_path / "good.md", METHOD_DRAFT % "Write section <section number>.")
+    code, out = run_ps(bad)
+    assert code == 1 and "email-line" in out, out
+    code, out = run_ps(good)
+    assert code == 0, out

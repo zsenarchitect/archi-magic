@@ -18,7 +18,9 @@
     mcp__pyrevit__ does not count).
   Fail open: with no transcript, an unreadable transcript, a transcript over -MaxBytes (16 MB, so the scan stays near 100 ms), a failed
   scan or any error, the full block is printed. The block text is never shortened or changed.
-  No network, no folder scan, one file read. Always exit 0.
+  Paths in the block: {PLUGIN_ROOT}/plugins/revit/ becomes the folder of the archi-magic-revit plugin, which
+  is a separate plugin next to this one. {PLUGIN_ROOT} becomes the folder of this plugin.
+  No network, no deep folder scan, one file read. Always exit 0.
   Test parameters: -HookInputJson, -PluginRoot, -MaxBytes.
 #>
 param(
@@ -69,8 +71,29 @@ function Test-SessionUsedRevit([string]$Path, [int]$Limit) {
     return $false
 }
 
+function Get-RevitPluginRoot([string]$Core) {
+    # Repository or marketplace clone: plugins/core and plugins/revit.
+    # Plugin cache: <marketplace>/archi-magic-core/<version> and <marketplace>/archi-magic-revit/<version>.
+    # Returns '' when the Revit plugin is not installed.
+    $probe = 'skills\am-revit-api-docs\SKILL.md'
+    $dirs = @([IO.Path]::Combine($Core, '..', 'revit'))
+    $all = [IO.Path]::Combine($Core, '..', '..', 'archi-magic-revit')
+    if ([IO.Directory]::Exists($all)) {
+        # The same version as this plugin first, then the newest one.
+        $dirs += [IO.Path]::Combine($all, [IO.Path]::GetFileName($Core.TrimEnd('\', '/')))
+        $dirs += @(Get-ChildItem -LiteralPath $all -Directory | Sort-Object LastWriteTime -Descending | ForEach-Object { $_.FullName })
+    }
+    foreach ($d in $dirs) {
+        if ([IO.File]::Exists([IO.Path]::Combine($d, $probe))) { return [IO.Path]::GetFullPath($d) }
+    }
+    return ''
+}
+
 $rulesPath = [IO.Path]::Combine($PluginRoot, 'hooks', 'session-rules.md')
-$rules = [IO.File]::ReadAllText($rulesPath).Replace('{PLUGIN_ROOT}', $PluginRoot)
+$revitRoot = ''
+try { $revitRoot = Get-RevitPluginRoot $PluginRoot } catch { $revitRoot = '' }
+$revitText = if ($revitRoot) { "$revitRoot/" } else { 'the archi-magic-revit plugin folder (not found; install archi-magic-revit), ' }
+$rules = [IO.File]::ReadAllText($rulesPath).Replace('{PLUGIN_ROOT}/plugins/revit/', $revitText).Replace('{PLUGIN_ROOT}', $PluginRoot)
 $full = $true
 try {
     if ($HookInputJson) {

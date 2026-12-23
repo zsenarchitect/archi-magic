@@ -15,7 +15,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $
 Check ($errs.Count -eq 0) 'helper parses'
 # The shared runner (ConvertTo-ArgString, Invoke-CliWatched) lives in scripts/lib/am-run-watched.ps1.
 . (Join-Path $PSScriptRoot '..\lib\am-run-watched.ps1')
-foreach ($name in 'Get-JournalDialogs', 'Write-JournalDialogs', 'Get-RevitYearFromPath', 'Select-LiveRevitSessions', 'Test-RevitMainWindow', 'Get-AgentSessions') {
+foreach ($name in 'Get-JournalDialogs', 'Write-JournalDialogs', 'Get-RevitYearFromPath', 'Select-LiveRevitSessions', 'Test-RevitMainWindow', 'Get-AgentSessions', 'Test-RevitBusyText', 'Get-BusyWindowNames', 'Test-StartedRevitGone') {
     $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) | Select-Object -First 1
     Check ($null -ne $fn) "function $name found"
     if ($fn) { . ([scriptblock]::Create($fn.Extent.Text)) }
@@ -43,6 +43,22 @@ $out = @(Select-LiveRevitSessions @([pscustomobject]@{ pid = 100 }) $lookup 6>$n
 Check ($out.Count -eq 1) 'stale filter: single live session kept'
 $me = Select-LiveRevitSessions @([pscustomobject]@{ pid = $PID }) $null 6>$null
 Check (@($me).Count -eq 0) 'stale filter: default lookup drops this non-Revit process'
+
+Write-Host 'Case: busy answers of the CLI (issue #590)'
+$live = "Error: Revit did not become idle within 30s. Open Revit windows: 'External Tools - External Tool Failure' (#32770), 'Autodesk Revit 2026.5 - [Home]' (Afx), 'HwndWrapper[Revit;;1]' (HwndWrapper), 'Task Monitor' (x)"
+Check (Test-RevitBusyText $live) 'busy: the pyRevit 7.1 text with no revit_busy is busy'
+Check (Test-RevitBusyText '{"error":"revit_busy"}') 'busy: revit_busy is busy'
+Check (-not (Test-RevitBusyText '{"title":"Project1","policy":"ask"}')) 'busy: a normal context answer is not busy'
+$names = @(Get-BusyWindowNames $live)
+Check ($names.Count -eq 1 -and $names[0] -eq 'External Tools - External Tool Failure') 'busy: only the blocking dialog is named'
+Check (@(Get-BusyWindowNames 'revit_busy: "Sheet Issues" is open')[0] -eq 'Sheet Issues') 'busy: a title in double quotes is named'
+function Get-Process { param($Name, $ErrorAction) $script:FakeRevit }
+$script:FakeRevit = @([pscustomobject]@{ Id = 10 })
+Check (Test-StartedRevitGone @(10)) 'gone: only a Revit from before the start runs'
+Check (-not (Test-StartedRevitGone @())) 'gone: a new Revit runs'
+$script:FakeRevit = @()
+Check (Test-StartedRevitGone @()) 'gone: no Revit runs'
+Remove-Item function:Get-Process
 
 Write-Host 'Case: Revit main window selection'
 Check (-not (Test-RevitMainWindow 0 'Autodesk Revit 2026 - [Project A]')) 'window: no handle is not ready'

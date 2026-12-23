@@ -182,6 +182,15 @@ function Get-AutoUpdateNudge([string]$Market) {
     }
 }
 
+function Get-UpdateCommands($Entries) {
+    # One command for each plugin that is behind: "claude plugin update archi-magic" does not update
+    # archi-magic-core, archi-magic-revit or archi-magic-rhino when they are already installed.
+    return (@($Entries | ForEach-Object {
+        $mk = if ($_.Market) { [string]$_.Market } else { 'archi-magic' }
+        '"claude plugin update ' + $_.Name + '@' + $mk + '"'
+    }) -join ', ')
+}
+
 function Show-LocalNotice {
     # One short notice when an installed plugin is not at the commit of the local marketplace clone.
     # Returns $true when it wrote the notice. Never throws.
@@ -199,7 +208,7 @@ function Show-LocalNotice {
                 'To update: type /plugin, open the Marketplaces tab, select archi-magic, choose Update marketplace. ' +
                 'Then type /reload-plugins (or start a new session).'
         $ctx = "archi-magic is out of date: $list. Skills in this session can be older than the repository text. " +
-               'Tell the user once; update only when the user asks: "claude plugin update archi-magic@archi-magic", then /reload-plugins.'
+               'Tell the user once; update only when the user asks. Run each command: ' + (Get-UpdateCommands $stale) + ', then /reload-plugins.'
         Write-HookOut $user $ctx
         return $true
     } catch {
@@ -334,7 +343,7 @@ try {
     $ctx = "archi-magic is out of date: $list; latest release $tag. "
     if ($missingText) { $ctx += "Skills in the latest release that are not loaded in this session: $missingText. " }
     $ctx += 'If the user names an archi-magic skill or command that you do not have (for example "feedback am" for am-feedback), it may be new in the latest release: say so and offer the update steps. ' +
-            'If the user asks about it: run "claude plugin marketplace update archi-magic" then "claude plugin update archi-magic@archi-magic", or use the menu (/plugin > Marketplaces > archi-magic > Update marketplace, or Installed > the plugin > Update now), then /reload-plugins, which also installs any new dependency. ' +
+            'If the user asks about it: run "claude plugin marketplace update archi-magic" then each of these commands: ' + (Get-UpdateCommands $stale) + ' (one plugin does not update the others), or use the menu (/plugin > Marketplaces > archi-magic > Update marketplace, or Installed > each plugin > Update now), then /reload-plugins, which also installs any new dependency. ' +
             'Install commands must use the qualified name, for example archi-magic@archi-magic. ' +
             '"/plugin marketplace update archi-magic" alone refreshes the listing only and does not update the plugin. Do not update plugins without the user asking.'
     Write-HookOut $user $ctx

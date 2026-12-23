@@ -24,6 +24,7 @@ Read this before you start the setup.
    - **When no pyRevit tab shows, or About says 6.x:** this is not harmless. Close Revit and run `Setup-pyRevit7.cmd -Repoint -Verify`. Read its warnings, then start Revit again. With Claude Code, ask it to run `am-doctor`: it finds two per-user pyRevit manifests, or one with the same file name as the machine-wide manifest. If About still says 6.x after that, send `IT-REQUEST.md` to IT.
    - Why: the setup writes `%APPDATA%\Autodesk\Revit\Addins\<year>\pyRevit7.addin`, with the same add-in ID (AddInId) as the machine-wide `pyRevit.addin`. Older versions of this kit wrote the per-user file as `pyRevit.addin`, the same name as the machine-wide one. Then Revit said the file "is duplicated", and Revit 2026.4 loaded no pyRevit at all (issue #258). A new run removes that old file (the undo journal keeps a copy).
 5. Double-click `Setup-pyRevit7.cmd` again. This time the Verify section shows `Revit 20xx ... responding`.
+   - **When it does not respond:** do not start Revit with "Run as administrator". pyRevit does not start the agent host in such a Revit, and Reload does not help. With User Account Control (UAC) off, an admin account always runs Revit this way. `am-doctor` shows this as AGENT_ELEVATED_REVIT.
 6. Restart the Claude desktop app. In a **new** Code session, paste this line: *"Setup is done. Run am-welcome and give me a first safe Revit question."* Without the archi-magic plugin (kit only), ask instead: *"use the pyrevit tools to get the context of my open Revit model"*.
 
 ## Option B: let Claude Code do it
@@ -58,6 +59,8 @@ Undo does not need admin rights and does not stop Revit. If Revit is running, th
 ## Script switches
 
 `pyrevit7-setup.ps1 [-Install] [-Repoint] [-EnableAgent] [-Verify] [-Force] [-StopMcp] [-Policy ask|readonly]`, or `pyrevit7-setup.ps1 -Undo [-Stamp <timestamp>] [-Force]`. With no switch, it runs all four setup steps. `-Verify` alone only checks and changes no setting. Pass each switch bare: with `powershell -File`, a value such as `-EnableAgent:$false` arrives as text and the run stops with a parameter conversion error. `-Install` installs the latest release only when the installed version is missing or older; `-Force` reinstalls even when the latest is present. `-StopMcp` stops the `pyrevit.exe` processes that run from the per-user install before the installer runs (see exit code 9); without it the script never stops them. After `-Install` alone, run `-Repoint` too: the installer removes the per-user fix.
+
+`-ClaudeCli <path to claude.exe>` names the Claude Code command-line program (CLI). Use it when the script says `Claude Code CLI not found` (exit code 6). The message lists the folders that the script searched.
 
 `-EnableAgent` sets the agent policy to `ask`, so every model change needs Keep/Discard in Revit. Use `-Policy readonly` to block all model changes. A re-run keeps an existing `readonly` policy unless you pass `-Policy`. The script never sets `auto` (changes without approval). `-Verify` reports a problem when the policy is not `ask` or `readonly`.
 

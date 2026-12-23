@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -662,3 +663,88 @@ def test_digest_redacts_emails_paths_and_phones():
 def test_digest_redacts_an_address_and_a_path_in_a_tool_command(tmp_path):
     got = _tool_texts(tmp_path, ["mail jdoe@example.com from /Users/jdoe/x"])
     assert got == ["mail [REDACTED] from [REDACTED]"]
+
+
+# ---- Host tags and the scout fixtures (issue #661) --------------------------------------------
+
+FIXTURES = os.path.join(HERE, "fixtures")
+
+
+def _fixture_digest(tmp_path, name, **kw):
+    proj = tmp_path / "projects" / "demo"
+    proj.mkdir(parents=True)
+    shutil.copyfile(os.path.join(FIXTURES, name), str(proj / name))
+    return td.build_digest(str(tmp_path / "projects"), td.parse_utc(SINCE), **kw)
+
+
+def _header(out):
+    return [line for line in out.splitlines() if line.startswith("== session ")]
+
+
+def test_rhino_fixture_shows_the_tag_the_error_the_correction_and_the_accepted_sequence(tmp_path):
+    out = _fixture_digest(tmp_path, "rhino-session.jsonl")
+    assert _header(out)[0].endswith("Rhino calls 9; hosts Rhino")
+    assert "ERROR mcp__rhino__execute_rhinoscript_python_code Error:" in out
+    assert "user [correction?] No, that is wrong." in out
+    assert "user Good, that works. Do the same" in out
+    assert out.count("main tool mcp__rhino__capture_viewport") == 2
+
+
+def test_office_fixture_without_a_cad_tool_is_tagged_as_office_work(tmp_path):
+    out = _fixture_digest(tmp_path, "office-session.jsonl")
+    head = _header(out)
+    assert len(head) == 1, out  # kept without --all
+    assert head[0].endswith("skills none; Rhino calls 0; hosts office")
+    assert "section-draft" not in head[0] and ".xlsx" not in head[0]
+    assert "user [correction?] No, the section number is wrong." in out
+
+
+@pytest.mark.parametrize("name,inp,expected", [
+    ("Read", {"file_path": "/w/a.3dm"}, {"Rhino"}),
+    ("Write", {"file_path": "C:\\w\\facade.GH"}, {"Grasshopper"}),
+    ("Bash", {"command": "ls *.dwg plan.skp"}, {"AutoCAD", "SketchUp"}),
+    ("Read", {"file_path": "a.docx"}, {"office"}),
+    ("Read", {"file_path": "set.pdf"}, {"PDF"}),
+    ("mcp__rhino__gh_solve", {}, {"Rhino", "Grasshopper"}),
+    ("mcp__grasshopper__solve", {}, {"Grasshopper"}),
+    ("mcp__autocad-mcp__draw", {}, {"AutoCAD"}),
+    ("mcp__sketchup__eval", {}, {"SketchUp"}),
+    ("mcp__blender__run", {}, {"Blender"}),
+    ("mcp__adobe_photoshop__run", {}, {"Adobe"}),
+    ("mcp__word__open", {}, {"office"}),
+    ("WebSearch", {"query": "exit width"}, {"web"}),
+    ("mcp__1password__get", {}, set()),
+    ("Bash", {"command": "curl https://cli.github.com/x; open claude.ai"}, set()),
+    ("Write", {"file_path": "notes.md", "content": "export to a.dwg and b.pdf"}, set()),
+])
+def test_host_tags_from_tool_names_and_extensions(name, inp, expected):
+    assert td.tool_hosts(name, inp) == expected
+
+
+def test_host_tags_from_skill_names():
+    skills = ["am-autocad-draw", "am-sketchup-scripting", "am-blender-model", "am-adobe-scripting", "am-excel-vba",
+              "am-rhino-setup", "am-safe-change"]
+    assert td.skill_hosts(skills) == {"AutoCAD", "SketchUp", "Blender", "Adobe", "office", "Rhino"}
+
+
+def test_header_holds_tags_and_no_file_name(tmp_path):
+    proj = tmp_path / "projects" / "p"
+    write_jsonl(proj / "a.jsonl", [tool_use("Read", {"file_path": "/w/quiet-name.3dm"}),
+                                   tool_use("Read", {"file_path": "/w/other-name.gh"}, tid="t2")])
+    head = _header(td.build_digest(str(tmp_path / "projects"), td.parse_utc(SINCE)))[0]
+    assert head.endswith("hosts Rhino, Grasshopper")
+    assert "quiet-name" not in head and "other-name" not in head
+
+
+def test_scout_text_has_the_method_kind_and_envelope_section():
+    core = os.path.join(HERE, "..", "..", "..")
+    with io.open(os.path.join(core, "agents", "am-feedback-scout.md"), encoding="utf-8") as fh:
+        agent = fh.read()
+    with io.open(os.path.join(HERE, "..", "SKILL.md"), encoding="utf-8") as fh:
+        skill = fh.read()
+    for text in (agent, skill):
+        assert "Rhino and Grasshopper" in text and "any host" in text
+    assert "Methods worth packaging:" in agent
+    assert "target: <new skill | recipe in am-xxx | reference doc>" in agent
+    assert "Evidence that it worked, Proposed target" in skill
+    assert "the draft is not a method draft" in skill

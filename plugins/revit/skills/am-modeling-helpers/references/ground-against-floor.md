@@ -4,6 +4,8 @@ Read this recipe before the first outside door, window, or
 service room on an outside wall. A door in a wall where the
 ground outside stands above the floor opens into earth.
 Three site-data errors cause this. Each error has a check here.
+To find which storeys are at grade at all, read
+[storeys-at-grade.md](storeys-at-grade.md) first.
 
 The script is `scripts/ground_against_floor.py`. It runs with
 Python 3, standard library only. Exit code 0 means done. Exit
