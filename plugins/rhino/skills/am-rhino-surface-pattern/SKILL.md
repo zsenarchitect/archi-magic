@@ -1,6 +1,6 @@
 ---
 name: am-rhino-surface-pattern
-description: Put a flat pattern on a curved surface in the open Rhino 8 or 9 document, with no Grasshopper and no add-on. It flattens the surface, lays circles, hexagons, diamonds or the user's own curves on the flat shape, maps them back to 3D as curves, and reports how much the pattern stretches. A read-only preview comes first; after the user says yes, it adds the curves on new layers in one undo step and never changes the surface. Use when the user asks "put holes on this curved surface", "map a pattern onto a surface in Rhino", "hexagon pattern on my canopy", "perforated facade panel", "flatten this surface and draw on it", "wrap these curves on a surface". NOT for making fabrication flat patterns, NOT for textures or images on a surface, and NOT for Revit (use am-safe-change).
+description: Put a flat pattern on a curved surface in the open Rhino 8 or 9 document, with no Grasshopper and no add-on. It flattens the surface, lays a pattern on the flat shape, and maps it back to 3D as curves, as a smooth relief (ribs, fins, waves, contours, maze) or as a sheet with real holes that can change in size. It reports how much the pattern stretches. A read-only preview comes first; after the user says yes, it adds the result on new layers in one undo step and never changes the surface. Use when the user asks "put holes on this curved surface", "map a pattern onto a surface in Rhino", "hexagon pattern on my canopy", "perforated facade panel", "wavy relief on this wall", "holes that get smaller to one side", "flatten this surface and draw on it", "wrap these curves on a surface". NOT for making fabrication flat patterns, NOT for textures or images on a surface, and NOT for Revit (use am-safe-change).
 metadata:
   layer: "L3"
   app: "rhino"
@@ -12,7 +12,7 @@ metadata:
 
 # am-rhino-surface-pattern
 
-Puts a pattern of curves on a curved surface. The user needs no Grasshopper knowledge, and neither does the agent.
+Puts a pattern on a curved surface: curves, a smooth relief, or a sheet with holes. The user needs no Grasshopper knowledge, and neither does the agent.
 
 Think of a sticker sheet. The script lays the surface flat, draws the pattern on the flat sheet, and puts the sheet back on the surface. A shape that curves in two directions must stretch a little. The report says how much.
 
@@ -30,32 +30,59 @@ If Rhino cannot read that path, pass the `INPUTS` line and the full text of the 
 | `mode` | Changes the model? | What it does |
 |---|---|---|
 | `inspect` | No | Checks that the surface is one open shape. Gives the size, the units and a spacing to start with. |
-| `preview` | No | Computes the pattern and the stretch. Writes one picture to the temp folder. |
-| `apply` | Yes, only after "Apply"; one Undo step | Adds the curves on new layers. |
+| `preview` | No | Computes the result and the stretch. Writes one picture to the temp folder. |
+| `apply` | Yes, only after "Apply"; one Undo step | Adds the curves or one mesh on new layers. |
 
 ## Steps
 
 1. If the Rhino tools are missing, use am-rhino-setup first. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in this skill). Run `list_slots` first, and pass the `slot` in every call. If more than one Rhino is open, ask which one. If a call times out, do not run it again at once: read that page's timeout checklist.
 2. Ask the user to select the surface in Rhino. A polysurface, a mesh and a SubD also work.
 3. Run `INPUTS = {"mode": "inspect"}`. Keep `object_ids` from the result and pass them in every later call, so that a changed selection has no effect. If the status is `not_usable` or `stopped`, tell the user the text in `problems`, and stop. It says what to do in Rhino.
-4. Ask for the pattern: circles, hexagons, diamonds, or the user's own curves (see below). Then ask for the cell size and the distance between cell centers, in the document `units`. Offer `suggested_spacing` as the recommended distance, and half of it as the size. Do not ask about the method.
+4. Ask what the user wants: curves, a relief (bumps on the surface), or a sheet with holes. For a relief or holes, use the inputs in "Relief and holes" below. Then ask for the pattern: for curves and holes, circles, hexagons or diamonds. Curves can also be the user's own (see below). Then ask for the cell size and the distance between cell centers, in the document `units`. Offer `suggested_spacing` as the recommended distance, and half of it as the size. Do not ask about the method.
 5. Run the preview, for example:
    `INPUTS = {"mode": "preview", "object_ids": ["<id>"], "pattern": "hexagons", "size": 1.2, "spacing": 2.0}`.
-   A large surface can take 10 seconds or more. If the status is not `ok`, tell the user the text in `problems`, and do not offer "Apply".
+   A large surface can take 10 seconds or more. A relief or holes on a large surface can take 1 minute: tell the user before you start. If the status is not `ok`, tell the user the text in `problems`, and do not offer "Apply".
 6. Show the picture at `preview_file` if the agent can show a file. Else give the path. Then show this table:
 
    | Show | From |
    |---|---|
-   | Number of curves | `count` |
+   | Number of curves or holes (for a relief: number of triangles) | `count` |
    | Cells left out at the border | `dropped_at_border` |
    | Size on the surface, compared with the size that the user asked for | `size_on_surface_percent` (smallest and largest) |
-   | Pattern area as a part of the surface | `pattern_area_percent` |
+   | Pattern area as a part of the surface (curves only) | `pattern_area_percent` |
+   | Smallest and largest height (relief), or hole size (holes) | `height_range` or `hole_sizes` |
    | Stretch | `distortion`: low, medium or high |
 
    If `distortion` is `high`, say it first. Tell the user that cells near tight curves will look uneven, and that a split of the surface at a sharp bend helps.
 7. Ask with AskUserQuestion, or with a plain question in another agent: "Add this pattern to the model?". Options: "Apply (Recommended)", "Change" (another size, spacing, angle or pattern; go back to step 5), "Cancel".
 8. On "Apply", run the same inputs with `"mode": "apply"` and `"expect_count": <count from the preview>`. If the status is `changed`, the model changed after the preview: show a new preview. Do not change `expect_count` by hand.
-9. Report the layers and curve counts in `added`. If the status is `partial` or `error`, say so. Tell the user: one Undo in Rhino removes all of it. Save the file to keep it.
+9. Report the layers and the counts in `added`. If the status is `partial` or `error`, say so. Tell the user: one Undo in Rhino removes all of it. Save the file to keep it. After a relief or holes, tell the user that the new mesh lies on the original surface. Tell the user to hide the original surface to see the result.
+
+## Relief and holes
+
+Both results are one mesh. Add `"result"` to the inputs of the preview and of the apply. Examples:
+
+```python
+INPUTS = {"mode": "preview", "object_ids": ["<id>"], "result": "relief", "pattern": "contours", "spacing": 1.6, "height": 0.3, "border_fade": 1.0}
+INPUTS = {"mode": "preview", "object_ids": ["<id>"], "result": "holes", "pattern": "circles", "size": 0.8, "size_min": 0.5, "spacing": 1.1, "thickness": 0.1, "fade": "left"}
+```
+
+| Input | For | Meaning |
+|---|---|---|
+| `pattern` | Relief | `ribs` (round waves), `fins` (one steep side), `diamonds`, `ripples` (rings around `center`), `contours` (flowing lines), `maze` (short curved ridges). |
+| `spacing` | Relief | The distance between two ridges. |
+| `height` | Relief, required | The height of the ridges, in document units. A negative value goes to the other side. Start with 0.2 times `spacing`. |
+| `border_fade` | Relief | The relief goes down to zero over this distance from every border. |
+| `pattern`, `size`, `spacing` | Holes | The same as for curves. |
+| `thickness` | Holes, required | The thickness of the sheet. The mesh is closed. |
+| `size_min` | Holes | The smallest hole. Use it together with `fade`. |
+| `fade` | Both | Where the pattern is weak: `left`, `right`, `top`, `bottom`, `outside` (strong at `center`), or `waves` (changes in soft patches). The default is `none`. |
+| `center` | Both | Two numbers from 0 to 1 on the flat shape. The default is `[0.5, 0.5]`. |
+| `seed` | Both | A whole number. Another number gives another `contours`, `maze` or `waves` shape. |
+
+- The relief is smooth across the joints of a polysurface. A sharp bend in the user's own surface stays visible as a line. Say this to the user.
+- If the status is `not_usable` because the mesh folds over itself, offer a smaller `height` or `thickness`.
+- If the pattern is too fine, the script stops. It gives the smallest `spacing` for a relief.
 
 ## The user's own curves
 
@@ -78,9 +105,11 @@ A closed curve that crosses the border is left out. An open curve is cut at the 
 ## Limits
 
 - Open shapes only. For a closed shape, the user extracts the faces. For a pipe, the user cuts one thin strip out along its length.
-- The result is curves. The script does not cut holes, make panels or add thickness.
+- A relief and a sheet with holes are meshes, not surfaces. The script does not make panels, frames or joints.
+- At most about 260,000 triangles before the holes get their thickness.
 - The flat shape is for design, not for cutting material. Do not send it to a fabricator.
 - At most 5000 cells in one run.
+- A surface that was cut very far from the origin (30 km) can have noise in its edges. The script then says that the shape cannot lie flat. Move the surface near the origin and cut it again.
 - Tested in Rhino 8. Not tested in Rhino 9.
 - With no `run_python` tool, use the RhinoCode fallback in am-rhino-setup. Call `run(doc, INPUTS)` from the script inside `job(doc)` of its template `rhinocode_job.py`, so that the result goes to the JSON file. Printed text does not come back on that path. This path is not tested.
 
