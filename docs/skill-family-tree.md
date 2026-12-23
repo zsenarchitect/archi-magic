@@ -64,6 +64,7 @@ flowchart TB
     am_workset_audit["am-workset-audit"]
   end
   subgraph L3["L3 Gate and writers"]
+    am_city_context["am-city-context"]
     am_coord_round["am-coord-round"]
     am_corner_guard["am-corner-guard"]
     am_detail_sheet["am-detail-sheet"]
@@ -90,6 +91,7 @@ flowchart TB
   am_are -->|findings| am_issue_board
   am_are --> am_study_plan
   am_autocad_scripting --> am_model_health
+  am_city_context --> am_model_viewer
   am_enscape_prep -->|findings| am_safe_change
   am_family_tools --> am_safe_change
   am_fill_standards -->|findings| am_safe_change
@@ -133,6 +135,7 @@ flowchart TB
 | `am-bep-docs` | L4 | office | write | - | - | - |
 | `am-blender-model` | L1 | files | write | - | geometry | - |
 | `am-chatgpt-voice` | L0 | none | meta | - | - | - |
+| `am-city-context` | L3 | rhino | write | - | geometry | am-model-viewer |
 | `am-coord-round` | L3 | none | gate | findings | findings | - |
 | `am-corner-guard` | L3 | revit | write | - | - | - |
 | `am-d5-lite` | L1 | none | write | - | image-set | - |
