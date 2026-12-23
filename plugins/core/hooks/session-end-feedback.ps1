@@ -8,6 +8,7 @@
   a small explicit list of failure signals only:
     - Revit connection errors: revit_busy, pipe_error, no instances found.
     - Tool failures: is_error true or invalid_params, excluding known unrelated tools.
+      pyRevit tools and the tools of a Rhino MCP server are related.
     - The user saying something is broken or wrong.
   A retry is covered by the failure signal: a retry always follows a failure.
 
@@ -111,6 +112,7 @@ try {
                         '^(mcp__pyrevit__)?run_query$' { $toolActivities[$block.id] = 'revit_query' }
                         '^(mcp__pyrevit__)?run_modify$' { $toolActivities[$block.id] = 'revit_modify' }
                         '^(mcp__pyrevit__)?(get_context|list_revit_instances)$' { $toolActivities[$block.id] = 'revit_context' }
+                        '^mcp__((?!__).)*rhino((?!__).)*__' { $toolActivities[$block.id] = 'rhino' }
                         default {
                             if ([string]$block.name -notmatch '^mcp__pyrevit__') {
                                 $toolActivities[$block.id] = 'unrelated'
@@ -139,7 +141,8 @@ try {
                     )
                     $toolName = if ($block.tool_use_id) { [string]$toolNames[$block.tool_use_id] } else { '' }
                     $pidText = ''
-                    if ($content -match '(?i)pid\W{0,6}(\d{2,7})') { $pidText = $Matches[1] }
+                    # A process id in a Rhino result is not a Revit process id.
+                    if ($activity -ne 'rhino' -and $content -match '(?i)pid\W{0,6}(\d{2,7})') { $pidText = $Matches[1] }
                     foreach ($signal in $matched) {
                         if (-not $found.Contains($signal)) { $found.Add($signal) }
                         if ($toolName) { $failureTools[$signal] = $toolName }

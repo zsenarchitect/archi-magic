@@ -73,6 +73,10 @@ try {
     Assert-True 'due: no offer during Keep/Discard' ($j -and $j.hookSpecificOutput.additionalContext -match 'Do not interrupt a model change') $r.Out
     Assert-True 'due: no wait for a pause, no ask-first line' ($j -and $j.hookSpecificOutput.additionalContext -notmatch 'next natural pause|ask before you run it') $r.Out
     Assert-True 'due: offers to post when the scout returns' ($j -and $j.hookSpecificOutput.additionalContext -match 'offer to post') $r.Out
+    foreach ($text in @($j.systemMessage, $j.hookSpecificOutput.additionalContext)) {
+        Assert-True 'due: names the scope, Rhino and Grasshopper' ($text -match 'in any tool \(Revit, Rhino and Grasshopper, drawing sets') $text
+        Assert-True 'due: names methods' ($text -match 'methods worth packaging') $text
+    }
     Assert-True 'due: user line says nothing is posted' ($j -and $j.systemMessage -match 'Nothing is posted') $r.Out
     Assert-True 'due: user line says Claude will offer, no false runs-now claim' ($j -and $j.systemMessage -match 'Claude will offer' -and $j.systemMessage -notmatch 'now runs|runs in the background') $r.Out
     Assert-True 'due: state moved to now' ((Get-Last $s) -like '2026-11-02T12:00:00*') (Get-Last $s)

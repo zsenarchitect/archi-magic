@@ -77,6 +77,7 @@ function Read-SavedNote([string]$Path) {
         'revit_query' { 'The session tried a read-only Revit query.' }
         'revit_modify' { 'The session tried a Revit modification.' }
         'revit_context' { 'The session checked Revit availability or context.' }
+        'rhino' { 'The session tried a Rhino operation.' }
         default { 'The saved note does not identify the operation.' }
     }
     $origin = 'unknown'

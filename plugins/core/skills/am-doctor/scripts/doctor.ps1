@@ -31,6 +31,14 @@
   problem. -ReleaseJson <file|offline> and -Py7Version <x.y.z> are its test parameters.
   The Claude Code files follow CLAUDE_CONFIG_DIR when it is set, else %USERPROFILE%\.claude.
 
+  When the agent host does not answer, the doctor also checks if Revit runs as administrator
+  (AGENT_ELEVATED_REVIT, read only: the process token, else EnableLUA=0 with an admin account).
+  -ElevationFixture is its test parameter.
+
+  -BridgeDead: after HTTP 504 or no answer from the Revit bridge. Runs no other check. Prints one line,
+  "bridge dead, dialog open: <dialog id>" or "bridge dead, no dialog found", from the newest Revit
+  journal tail (-JournalRoot). Read only: it never clicks a dialog. Exit 0.
+
   Groups for -Only: py7, repoint, install, agent, revit, mcp, docs, deps,
     addins (Revit add-in security dialog: which add-in makes Revit ask "Always Load / Load Once /
             Do Not Load" at start; read only; helper scripts\lib\revit-addin-trust.ps1),
@@ -57,7 +65,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('', 'PY7_MISSING', 'PY7_UPDATE', 'REPOINT_NEEDED', 'YEAR_NOT_ATTACHED', 'INSTALL_CRASH', 'AGENT_DISABLED', 'AGENT_NOT_RESPONDING',
+    [ValidateSet('', 'PY7_MISSING', 'PY7_UPDATE', 'REPOINT_NEEDED', 'YEAR_NOT_ATTACHED', 'INSTALL_CRASH', 'AGENT_DISABLED', 'AGENT_NOT_RESPONDING', 'AGENT_ELEVATED_REVIT',
         'AGENT_BLOCKED_DIALOG', 'AGENT_BUSY_SESSION', 'NO_MODEL_OPEN', 'MCP_MISSING', 'MCP_WRONG_PATH', 'POLICY_AUTO', 'DOCS_OFFLINE', 'DEPS_MISSING', 'HEADLESS_OLD_PYREVIT',
         'ADDIN_NAME_CLASH', 'ADDIN_DUPLICATE', 'ADDIN_OTHER_ID', 'ADDIN_SHARED_ID', 'ADDIN_SECURITY_DIALOG',
         'CONFIG_BOM', 'CONFIG_BAD_JSON', 'SKILL_SHADOW', 'AUTOUPDATE_OFF', 'GIT_MISSING', 'GH_MISSING', 'GH_SIGNED_OUT', 'PYTHON_MISSING', 'PYTHON_PYREVIT_ONLY', 'PYTEST_MISSING')]
@@ -100,7 +108,12 @@ param(
     [string]$Py7Version = '',
     # Test parameters for the addins group: the folder that holds the Revit journal folders, and a fixture file.
     [string]$JournalRoot = $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Autodesk\Revit' } else { '' }),
-    [string]$AddinTrustFixture = ''
+    [string]$AddinTrustFixture = '',
+    # Test parameter for the elevated-Revit check: a JSON file with pids (fake Revit processes), token
+    # (elevated | not-elevated | denied), enableLua (0 | 1) and admin (true | false).
+    [string]$ElevationFixture = '',
+    # After HTTP 504 or no answer from the Revit bridge: print one line from the newest journal, then stop.
+    [switch]$BridgeDead
 )
 # -Only accepts 'a,b' as one string too (powershell -File passes it that way).
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
@@ -108,6 +121,17 @@ $badOnly = @($Only | Where-Object { $_ -notin 'py7', 'repoint', 'install', 'agen
 if ($badOnly.Count) { Write-Host "[am-doctor] Unknown -Only value(s): $($badOnly -join ', '). Use: py7, repoint, install, agent, revit, mcp, docs, deps, addins, config, tools."; exit 2 }
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
+
+if ($BridgeDead) {
+    try {
+        . (Join-Path $PSScriptRoot '..\..\..\scripts\lib\revit-bridge-diagnostic.ps1')
+        Write-Output (Get-AmRevitBridgeLine -JournalRoot $JournalRoot)
+        exit 0
+    } catch {
+        Write-Output "bridge dead, no dialog found (journal check failed: $($_.Exception.GetType().Name))"
+        exit 2
+    }
+}
 
 $IssuesUrl = 'https://github.com/zsenarchitect/archi-magic/issues'
 $PluginRoot = Join-Path $PSScriptRoot '..\..\..'
@@ -198,16 +222,37 @@ function Invoke-Native([string]$exe, [string[]]$argv, [int]$timeoutSec = 60) {
 }
 
 function Find-ClaudeCli {
-    # Same search as pyrevit7-setup.ps1. The Claude desktop app's own exe (AnthropicClaude\claude.exe) is NOT the CLI.
+    # The same body is in four scripts: the setup kit runs alone, so it cannot load a shared file.
+    # scripts\tests\test-claude-cli.ps1 fails when a copy differs. Change all four together.
+    # The Claude desktop app's own exe (AnthropicClaude\claude.exe) is NOT the CLI. Never use it.
     if ($ClaudeCli) { if (Test-Path -LiteralPath $ClaudeCli) { return $ClaudeCli } else { return $null } }
-    $cmd =Get-Command claude -ErrorAction SilentlyContinue |
-        Where-Object { $_.Source -notmatch 'AnthropicClaude' } | Select-Object -First 1
-    if ($cmd) { return $cmd.Source }
-    foreach ($c in @("$env:USERPROFILE\.local\bin\claude.exe", "$env:APPDATA\npm\claude.cmd")) {
-        if (Test-Path $c) { return $c }
+    # PATH: programs only. Windows PowerShell 5.1 lists npm's claude.ps1 first, and Process.Start
+    # cannot run a .ps1 (issue #658).
+    $onPath = @(Get-Command claude -CommandType Application -All -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.Source } | Where-Object { $_ -notmatch 'AnthropicClaude' })
+    foreach ($ext in 'exe', 'cmd', 'bat') {
+        foreach ($p in $onPath) { if ($p -match "\.$ext$") { return $p } }
     }
-    $bundled = Get-ChildItem (Join-Path $env:APPDATA 'Claude\claude-code') -Recurse -Filter claude.exe -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $fixed = @()
+    if ($env:USERPROFILE) { $fixed += Join-Path $env:USERPROFILE '.local\bin\claude.exe' }
+    if ($env:APPDATA) { $fixed += Join-Path $env:APPDATA 'npm\claude.cmd' }
+    # Inside Claude Code, this variable can name the program of the running session.
+    $own = [string]$env:CLAUDE_CODE_EXECPATH
+    if ($own -match '[\\/]claude\.(exe|cmd)$' -and $own -notmatch 'AnthropicClaude') { $fixed += $own }
+    foreach ($c in $fixed) { if (Test-Path -LiteralPath $c) { return $c } }
+    # The CLI that comes with the desktop app: newest version folder, then newest file.
+    $roots = @()
+    if ($env:APPDATA) { $roots += Join-Path $env:APPDATA 'Claude\claude-code' }
+    if ($env:LOCALAPPDATA) {
+        foreach ($d in @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Claude-Data') -Directory -ErrorAction SilentlyContinue)) {
+            $roots += Join-Path $d.FullName 'claude-code'
+        }
+    }
+    $bundled = @(foreach ($r in $roots) { Get-ChildItem -LiteralPath $r -Recurse -File -Filter claude.exe -ErrorAction SilentlyContinue }) |
+        Sort-Object @{ Expression = {
+                $m = [regex]::Match($_.FullName, '[\\/]claude-code[\\/](\d+(\.\d+){1,3})[\\/]')
+                if ($m.Success) { [version]$m.Groups[1].Value } else { [version]'0.0' } } }, LastWriteTime -Descending |
+        Select-Object -First 1
     if ($bundled) { return $bundled.FullName }
     return $null
 }
@@ -292,6 +337,57 @@ function Get-AddinField([string]$path, [string]$tag) {
     $v = [regex]::Match($xml, "<$tag>\s*(.*?)\s*</$tag>").Groups[1].Value
     if ($tag -eq 'AddInId') { $v = $v.Trim('{', '}', ' ').ToUpperInvariant() }
     return $v
+}
+
+# ------------------------------------------------------------------ elevated Revit (issue #659)
+# pyRevit does not start the agent host in a Revit that runs as administrator. Read only.
+# Returns 'elevated', 'not-elevated' or 'denied' (the token could not be read).
+function Get-ProcessElevation([int]$processId) {
+    try {
+        if (-not ('AmDoctorToken' -as [type])) {
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AmDoctorToken {
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
+    // 1 = elevated, 0 = not elevated, -1 = could not read. 0x1000 = query limited information, 8 = TOKEN_QUERY, 20 = TokenElevation.
+    public static int Elevation(int pid) {
+        IntPtr p = OpenProcess(0x1000, false, pid);
+        if (p == IntPtr.Zero) { return -1; }
+        IntPtr t = IntPtr.Zero;
+        try {
+            int value, returned;
+            if (!OpenProcessToken(p, 8, out t)) { return -1; }
+            if (!GetTokenInformation(t, 20, out value, 4, out returned)) { return -1; }
+            return value != 0 ? 1 : 0;
+        } finally {
+            if (t != IntPtr.Zero) { CloseHandle(t); }
+            CloseHandle(p);
+        }
+    }
+}
+'@
+        }
+        switch ([AmDoctorToken]::Elevation($processId)) { 1 { return 'elevated' } 0 { return 'not-elevated' } default { return 'denied' } }
+    } catch { return 'denied' }
+}
+
+# Returns @{ State = 'elevated' | 'not-elevated' | 'unknown'; Why }. Never claims elevation without evidence.
+function Get-RevitElevation([int]$processId, $fixture) {
+    if ($fixture) { $token = [string]$fixture.token; $lua = $fixture.enableLua; $admin = [bool]$fixture.admin }
+    else {
+        $token = Get-ProcessElevation $processId
+        $lua = $null; $admin = $false
+        try { $lua = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction Stop).EnableLUA } catch { }
+        try { $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { }
+    }
+    if ($token -eq 'elevated') { return @{ State = 'elevated'; Why = 'its process token is elevated' } }
+    if ($token -eq 'not-elevated') { return @{ State = 'not-elevated'; Why = '' } }
+    if ($null -ne $lua -and [int]$lua -eq 0 -and $admin) { return @{ State = 'elevated'; Why = 'User Account Control is off (EnableLUA=0) and this account is an administrator, so its programs run elevated' } }
+    return @{ State = 'unknown'; Why = 'access to the process token was denied. That can happen when Revit runs as administrator, but it is not proof' }
 }
 
 # ------------------------------------------------------------------ Claude Code JSON files (issue #253)
@@ -396,6 +492,7 @@ $FixMap = @{
     MCP_WRONG_PATH       = @{ Kind = 'setup'; Args = @('-EnableAgent'); Text = 'am-pyrevit7-setup -EnableAgent, then start a new Claude Code session.' }
     POLICY_AUTO          = @{ Kind = 'py7'; Args = @('configs', 'agent', 'policy', 'ask'); Text = 'pyrevit configs agent policy ask' }
     AGENT_NOT_RESPONDING = @{ Kind = 'manual'; Text = 'If a REPOINT_NEEDED or ADDIN_* line shows, Revit probably loaded the old pyRevit or none: fix that first, then restart Revit. Else, User: in Revit, click pyRevit tab > Reload (it can need two reloads), or restart Revit. Then run the doctor again.' }
+    AGENT_ELEVATED_REVIT = @{ Kind = 'manual'; Text = 'Reload and restart do not help while Revit runs as administrator. User: close Revit, then start it without "Run as administrator" (also clear that box in the shortcut properties). If User Account Control (UAC) is off, the user can turn it on again at the Windows default level and restart the PC. That needs admin rights: with none, ask IT. The doctor never changes UAC or the registry.' }
     AGENT_BLOCKED_DIALOG = @{ Kind = 'manual'; Text = 'User: close the dialog in Revit, then run the doctor again.' }
     AGENT_BUSY_SESSION   = @{ Kind = 'manual'; Text = 'User: wait for the other session to finish, then run the doctor again. Run Revit-touching sessions in sequence.' }
     NO_MODEL_OPEN        = @{ Kind = 'manual'; Text = 'User: open a model in Revit (an Autodesk sample such as Snowdon Towers is fine).' }
@@ -727,6 +824,11 @@ if (Test-Want 'install') {
 
 $revit = @()
 try { $revit = @(Get-Process Revit -ErrorAction SilentlyContinue) } catch { }
+$elevationStub = $null
+if ($ElevationFixture) {
+    $elevationStub = [IO.File]::ReadAllText($ElevationFixture) | ConvertFrom-Json
+    $revit = @($elevationStub.pids | ForEach-Object { [pscustomobject]@{ Id = [int]$_; MainWindowTitle = 'Autodesk Revit - Project1' } })
+}
 
 if (Test-Want 'agent') {
     if (-not $py7Ok) {
@@ -782,7 +884,17 @@ if (Test-Want 'agent') {
                         "pid $($p.Id) instance file " + $(if (Test-Path -LiteralPath $j) { 'present' } else { 'missing' })
                     }
                     $first = (($st.Out -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 1)
-                    Add-Finding 'AGENT_NOT_RESPONDING' 'error' "Revit running but agent status says: $first; $($inst -join '; ') (%APPDATA%\pyRevit\agent\instances)" $FixMap.AGENT_NOT_RESPONDING.Text
+                    $notRespondingFix = $FixMap.AGENT_NOT_RESPONDING.Text
+                    foreach ($p in $revit) {
+                        $el = Get-RevitElevation $p.Id $elevationStub
+                        if ($el.State -eq 'elevated') {
+                            Add-Finding 'AGENT_ELEVATED_REVIT' 'error' "pid $($p.Id): Revit runs as administrator ($($el.Why)). pyRevit does not start the agent host in such a Revit" $FixMap.AGENT_ELEVATED_REVIT.Text
+                            $notRespondingFix = 'See AGENT_ELEVATED_REVIT first: Reload and restart do not help while Revit runs as administrator.'
+                        } elseif ($el.State -eq 'unknown') {
+                            Add-Finding 'AGENT_ELEVATED_REVIT' 'unchecked' "pid $($p.Id): could not tell if Revit runs as administrator ($($el.Why))" 'User: check how Revit was started. In Task Manager > Details, add the column "Elevated". If it says Yes for Revit.exe, start Revit without "Run as administrator".'
+                        }
+                    }
+                    Add-Finding 'AGENT_NOT_RESPONDING' 'error' "Revit running but agent status says: $first; $($inst -join '; ') (%APPDATA%\pyRevit\agent\instances)" $notRespondingFix
                 }
             }
         } else { Add-Finding 'AGENT_CONFIG' 'unchecked' "unknown output: $($cfg.Out)" 'Run: pyrevit configs agent' }
@@ -910,7 +1022,9 @@ if (Test-Want 'tools') {
         if (-not (Test-Path -LiteralPath $bridgeLib)) { throw 'journal helper not found' }
         . $bridgeLib
         $diag = Get-AmRevitBridgeDiagnostic -JournalRoot $JournalRoot
-        if ($diag.Status -eq 'RecentDialog' -and $diag.Id -eq 'TaskDialog_Project_Not_Saved_Recently') {
+        if ($diag.Status -eq 'RecentDialog' -and $diag.Answered) {
+            Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' "recent journal dialog: $($diag.Id) (the journal records an answer)" 'Check Revit before retrying the bridge.'
+        } elseif ($diag.Status -eq 'RecentDialog' -and $diag.Id -eq 'TaskDialog_Project_Not_Saved_Recently') {
             Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' 'journal: save reminder recorded: TaskDialog_Project_Not_Saved_Recently (recent journal entry; confirm in Revit)' 'Ask the architect to check the dialog. Save keeps unsaved changes; Cancel leaves them open without saving. Do not click it.'
         } elseif ($diag.Status -eq 'RecentDialog') {
             Add-Finding 'REVIT_JOURNAL_DIALOG' 'info' "recent journal dialog: $($diag.Id) (may already be closed)" 'Check Revit before retrying the bridge.'
