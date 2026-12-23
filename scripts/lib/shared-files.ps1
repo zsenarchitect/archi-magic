@@ -84,6 +84,7 @@ $AmSharedFiles = @(
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-coord-round/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/core/skills/am-photo-plan/scripts/handoff.py' },
     @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/revit/skills/am-workset-audit/scripts/handoff.py' },
+    @{ Source = 'scripts/lib/handoff.py'; Copy = 'plugins/rhino/skills/am-city-context/scripts/handoff.py' },
     # Phase 3: watched runner
     # Watched child process runner (ConvertTo-ArgString, Invoke-CliWatched). Every app helper uses its own
     # copy. scripts/revit-auto-test.ps1 lives in the repo and dot-sources the source directly.
