@@ -248,6 +248,8 @@ def analyze(read, entrance_ids=(), rejected_ids=(), confirmed_levels=(), tol_m=0
         notes.append("Not confirmed. The architect checks these levels in a 3D view or a "
                      "section before the result drives a decision: %s." % ", ".join(to_confirm))
     skipped = read.get("skipped") or {}
+    if skipped.get("rooms_phase_unknown"):
+        notes.append("%d room(s) are missing: their phase could not be read." % skipped["rooms_phase_unknown"])
     if skipped.get("doors_read_failed"):
         notes.append("%d door(s) could not be read." % skipped["doors_read_failed"])
     failed = sum(1 for d in read["doors"] if d.get("room_read_failed"))
