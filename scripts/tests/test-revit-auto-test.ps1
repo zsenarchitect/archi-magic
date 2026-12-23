@@ -45,12 +45,14 @@ $me = Select-LiveRevitSessions @([pscustomobject]@{ pid = $PID }) $null 6>$null
 Check (@($me).Count -eq 0) 'stale filter: default lookup drops this non-Revit process'
 
 Write-Host 'Case: busy answers of the CLI (issue #590)'
-$live = "Error: Revit did not become idle within 30s. Open Revit windows: 'External Tools - External Tool Failure' (#32770), 'Autodesk Revit 2026.5 - [Home]' (Afx), 'HwndWrapper[Revit;;1]' (HwndWrapper), 'Task Monitor' (x)"
+$live = "Error: Revit did not become idle within 30s. Open Revit windows: 'External Tools - External Tool Failure' (#32770), 'Autodesk Revit 2026.5 - [Home]' (Afx), 'HwndWrapper[Revit;;1]' (HwndWrapper), 'Task Monitor' (x). A dialog (for example Revit's save reminder) blocks every request. Don't retry; use '--debug' (more output)."
 Check (Test-RevitBusyText $live) 'busy: the pyRevit 7.1 text with no revit_busy is busy'
 Check (Test-RevitBusyText '{"error":"revit_busy"}') 'busy: revit_busy is busy'
 Check (-not (Test-RevitBusyText '{"title":"Project1","policy":"ask"}')) 'busy: a normal context answer is not busy'
 $names = @(Get-BusyWindowNames $live)
 Check ($names.Count -eq 1 -and $names[0] -eq 'External Tools - External Tool Failure') 'busy: only the blocking dialog is named'
+$two = @(Get-BusyWindowNames "Open Revit windows: 'Can't open the file' (#32770), 'Sheet Issues' (#32770)")
+Check ($two.Count -eq 2 -and $two[0] -eq "Can't open the file") 'busy: two dialogs, one title with an apostrophe'
 Check (@(Get-BusyWindowNames 'revit_busy: "Sheet Issues" is open')[0] -eq 'Sheet Issues') 'busy: a title in double quotes is named'
 function Get-Process { param($Name, $ErrorAction) $script:FakeRevit }
 $script:FakeRevit = @([pscustomobject]@{ Id = 10 })
