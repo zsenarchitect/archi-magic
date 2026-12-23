@@ -116,7 +116,7 @@ def validate_inputs(inputs):
                 problems.append("size_min needs fade: say where the holes are smallest")
             elif small == size and fade != "none":
                 problems.append("fade needs size_min for holes: a smallest size that is below the size")
-            if _number(size) and _number(spacing) and 0 < size <= spacing < 1.1 * size:
+            if _number(size) and _number(spacing) and 0 < size <= spacing < 1.0999999 * size:
                 problems.append("spacing must be at least 1.1 times the size, so that material stays between the holes")
         if not _number(size) or size <= 0:
             problems.append("size must be a number above 0")

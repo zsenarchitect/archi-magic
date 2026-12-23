@@ -42,7 +42,7 @@ def edge_use(tris):
 
 class Inputs(unittest.TestCase):
     def test_good_inputs(self):
-        for good in (RELIEF, HOLES, dict(HOLES, size_min=0.4, fade="left"), dict(RELIEF, height=-0.2)):
+        for good in (RELIEF, HOLES, dict(HOLES, size=100, spacing=110), dict(HOLES, size_min=0.4, fade="left"), dict(RELIEF, height=-0.2)):
             self.assertEqual(sp.validate_inputs(good), [], good)
 
     def test_each_bad_value_is_refused(self):
