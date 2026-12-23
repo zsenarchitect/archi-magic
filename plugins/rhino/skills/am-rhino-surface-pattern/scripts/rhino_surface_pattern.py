@@ -56,6 +56,7 @@ METHODS = {"size": "Squish", "balanced": "ARAP", "angle": "LSCM"}
 RELIEF_PATTERNS = ("ribs", "fins", "diamonds", "ripples", "contours", "maze")
 FADES = ("none", "left", "right", "top", "bottom", "outside", "waves")
 MAX_CELLS = 5000
+MAX_MISS = 0.006  # a relief may miss the exact bump by this part of its height
 MAX_FINE = 260000  # triangles of a relief or of a sheet with holes, before it gets its back side
 MAX_FACES = 40000
 LAYER_ROOT = "Surface pattern"
@@ -379,7 +380,8 @@ def relief_function(pattern, spacing, angle, aspect, seed, center, riser):
         if pattern == "diamonds":
             return 0.5 + 0.5 * math.cos(math.pi * (u + v / aspect)) * math.cos(math.pi * (u - v / aspect))
         if pattern == "maze":
-            return smooth_step(-0.7, 0.7, wave_field(waves, dx, dy)[0])
+            f = 0.9 * wave_field(waves, dx, dy)[0]
+            return 0.5 + 0.5 * f / math.sqrt(1.0 + f * f)
         f, gx, gy = wave_field(waves, dx, dy)
         slope = math.hypot(gx - 0.5 * sa / spacing, gy + 0.5 * ca / spacing)
         period = 1.0 / max(slope, 0.2 / spacing)  # distance to the next line, here
@@ -407,7 +409,7 @@ def fade_function(fade, box, center, seed):
 def refine(points, tris, limit, max_tris, near=None):
     """Splits every edge that is longer than limit. Neighbors always stay connected.
     points: tuples that start with x, y, z; all other values are carried along.
-    near(middle point, length), if given, says whether an edge needs a split. It saves triangles.
+    near(start, end, middle, length), if given, says whether an edge needs a split. It saves triangles.
     Returns (points, tris), or None if the result has more than max_tris."""
     points, tris = list(points), list(tris)
     top = limit * limit
@@ -420,7 +422,7 @@ def refine(points, tris, limit, max_tris, near=None):
                 p, q = points[a], points[b]
                 d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2
                 m = tuple([(s + t) / 2.0 for s, t in zip(p, q)]) if d > top else None
-                if m and (near is None or near(m, math.sqrt(d))):
+                if m and (near is None or near(p, q, m, math.sqrt(d))):
                     points.append(m)
                     middle[key] = len(points) - 1
                 else:
@@ -448,6 +450,47 @@ def refine(points, tris, limit, max_tris, near=None):
             return points, out
         tris = out
     return points, tris
+
+
+def turn_edges(plan, tris):
+    """Replaces needle triangles: turns the shared edge of two triangles when the other diagonal gives better
+    angles. A needle makes a visible speck in a relief. All other edges stay: they follow the joints of the
+    surface, and a turned edge there makes teeth. plan: the flat (x, y) of each point.
+    The points and the outline do not change."""
+    tris = [tuple(t) for t in tris]
+    owner = {}
+    for i, (a, b, c) in enumerate(tris):
+        owner[(a, b)] = owner[(b, c)] = owner[(c, a)] = i
+    if len(owner) != 3 * len(tris):
+        return tris
+
+    def corner(p, q, r):  # the angle at p, as (sine, cosine) times the same length
+        ux, uy, vx, vy = q[0] - p[0], q[1] - p[1], r[0] - p[0], r[1] - p[1]
+        return ux * vy - uy * vx, ux * vx + uy * vy
+    todo, left = [e for e in owner if e[0] < e[1]], 20 * len(tris)
+    while todo and left:
+        left -= 1
+        a, b = todo.pop()
+        i, j = owner.get((a, b)), owner.get((b, a))
+        if i is None or j is None:
+            continue
+        c = [k for k in tris[i] if k != a and k != b][0]
+        d = [k for k in tris[j] if k != a and k != b][0]
+        s1, c1 = corner(plan[c], plan[a], plan[b])
+        s2, c2 = corner(plan[d], plan[b], plan[a])
+        size = math.sqrt((s1 * s1 + c1 * c1) * (s2 * s2 + c2 * c2))
+        if c1 > -0.94 * math.hypot(s1, c1) and c2 > -0.94 * math.hypot(s2, c2):
+            continue  # no needle: both angles are below about 160 degrees
+        if s1 * c2 + c1 * s2 >= -1e-9 * size or (c, d) in owner or (d, c) in owner:
+            continue  # the two angles make less than 180 degrees: a good pair
+        if corner(plan[a], plan[d], plan[c])[0] <= 0 or corner(plan[b], plan[c], plan[d])[0] <= 0:
+            continue
+        del owner[(a, b)], owner[(b, a)]
+        tris[i], tris[j] = (a, d, c), (b, c, d)
+        owner[(a, d)] = owner[(d, c)] = owner[(c, a)] = i
+        owner[(b, c)] = owner[(c, d)] = owner[(d, b)] = j
+        todo += [(a, d), (d, b), (b, c), (c, a)]
+    return tris
 
 
 def cross_of(p, q, r):
@@ -752,7 +795,7 @@ def run(doc, inputs):
     angle, offset = inputs.get("angle", 0), inputs.get("offset", 0)
     if result != "curves":
         # Triangles that are small enough to show the pattern. An even triangle has the area 0.433 * side^2.
-        feature = spacing / (16.0 if pattern == "contours" else 12.0) if result == "relief" else inputs.get("size_min", size) / 5.0
+        feature = spacing / 12.0 if result == "relief" else inputs.get("size_min", size) / 5.0
         need = 2.3 * area / feature ** 2
         if result == "relief" and need > MAX_FINE:
             raise Stop("The pattern is too fine for a surface of this area. Use a spacing of at least %.3g, or a "
@@ -1073,8 +1116,31 @@ def make_mesh(job):
     rows = [c + (p.X, p.Y) + n for c, p, n in zip(job["c3"], [flat.Vertices.Point3dAt(i) for i in
                                                               range(len(job["c3"]))], normals)]
     limit = 1.4 * feature
-    dropped, ratios, near_hole = 0, [], None
-    if result == "holes":
+    dropped, ratios = 0, []
+    if result == "relief":
+        # Small triangles only where they are needed: on the steep sides and on the round tops.
+        coarse_limit, limit = limit, limit / 3.5
+        shape = relief_function(pattern, spacing, angle, aspect, seed, center, 0.25 * spacing)
+        known = {}
+        near = inputs.get("border_fade", 0)
+        curves = [rg.PolylineCurve([rg.Point3d(x, y, 0.0) for x, y in b]) for b in borders] if near > 0 else []
+
+        def border_weight(x, y):
+            p, d = rg.Point3d(x, y, 0.0), near
+            for c in curves:
+                ok, t = c.ClosestPoint(p, d)
+                d = min(d, c.PointAt(t).DistanceTo(p)) if ok else d
+            return smooth_step(0.0, near, d) if curves else 1.0
+
+        def bump(x, y):
+            if (x, y) not in known:
+                known[(x, y)] = shape(x, y) * weight(x, y) * border_weight(x, y)
+            return known[(x, y)]
+
+        def split(p, q, m, length):
+            return length > coarse_limit or abs(
+                bump(m[3], m[4]) - (bump(p[3], p[4]) + bump(q[3], q[4])) / 2.0) > MAX_MISS
+    else:
         small = inputs.get("size_min", size)
         cells = []
         for c in lattice(pattern, spacing, aspect, box, angle):
@@ -1094,13 +1160,14 @@ def make_mesh(job):
         reach = size / 2.0 * max(1.0, aspect, 2.0 / math.sqrt(3)) * 1.01
         field = cells_field(pattern, cells, aspect, angle, reach)
 
-        def near_hole(p, length):
-            return abs(field(p[3], p[4])) < length
-    fine = refine(rows, job["tris"], limit, MAX_FINE, near_hole)
+        def split(p, q, m, length):
+            return abs(field(m[3], m[4])) < length
+    fine = refine(rows, job["tris"], limit, MAX_FINE, split)
     if fine is None:
         raise Stop("The pattern is too fine for this surface. Use a larger size and spacing, or a part of the surface.")
     rows, tris = fine
     plan = [(r[3], r[4]) for r in rows]
+    tris = turn_edges(plan, tris)
     points = []
     for r in rows:  # pull to the real surface: the coarse mesh is only near it
         q = rg.Point3d(r[0], r[1], r[2])
@@ -1113,18 +1180,7 @@ def make_mesh(job):
     normals = [unit_vector(r[5:]) for r in rows]
 
     if result == "relief":
-        shape = relief_function(pattern, spacing, angle, aspect, seed, center, 3.0 * limit)
-        high = [inputs["height"] * shape(x, y) * weight(x, y) for x, y in plan]
-        near = inputs.get("border_fade", 0)
-        if near > 0:
-            curves = [rg.PolylineCurve([rg.Point3d(x, y, 0.0) for x, y in b]) for b in borders]
-            for i, (x, y) in enumerate(plan):
-                p = rg.Point3d(x, y, 0.0)
-                d = near
-                for c in curves:
-                    ok, t = c.ClosestPoint(p, d)
-                    d = min(d, c.PointAt(t).DistanceTo(p)) if ok else d
-                high[i] *= smooth_step(0.0, near, d)
+        high = [inputs["height"] * bump(x, y) for x, y in plan]
         moved = [tuple([p[k] + n[k] * (h + offset) for k in (0, 1, 2)]) for p, n, h in zip(points, normals, high)]
         folded = folded_part(points, moved, tris)
         count = len(tris)

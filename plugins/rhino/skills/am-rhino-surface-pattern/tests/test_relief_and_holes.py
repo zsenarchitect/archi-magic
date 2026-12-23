@@ -102,6 +102,22 @@ class Relief(unittest.TestCase):
         self.assertTrue(all(abs(p[0] - p[3]) < 1e-12 for p in fine))
         self.assertIsNone(sp.refine(pts, tris, 0.01, 1000))
 
+    def test_turn_edges_removes_needles(self):
+        def worst(ts):
+            out = 1.0
+            for tri in ts:
+                e = sorted(math.dist(pts[tri[k]][:2], pts[tri[k - 1]][:2]) for k in range(3))
+                out = min(out, 2 * sheet_area(pts, [tri]) / e[2] ** 2)
+            return out
+        pts = [(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (2.0, 0.05, 0.0), (2.0, -1.5, 0.0), (2.0, 1.5, 0.0)]
+        tris = [(0, 1, 2), (1, 0, 3), (0, 2, 4), (2, 1, 4)]
+        better = sp.turn_edges([p[:2] for p in pts], tris)
+        self.assertLess(worst(tris), 0.02)
+        self.assertGreater(worst(better), 0.3)
+        self.assertAlmostEqual(sheet_area(pts, better), sheet_area(pts, tris))
+        self.assertEqual(set(sp.border_edges(better)), set(sp.border_edges(tris)))
+        self.assertEqual(max(edge_use(better).values()), 1)
+
     def test_normals_turn_slowly_at_a_kink(self):
         pts, tris = sheet(20, 20.0)
         bent = [(p[0], p[1], max(0.0, p[0] - 10.0)) for p in pts]
@@ -129,7 +145,7 @@ class Holes(unittest.TestCase):
             cells = [(2.0, 2.0, 1.2), (4.1, 3.9, 0.9)]
             field = sp.cells_field(name, cells, 1.0, 25, 0.75)
             pts, tris = sp.refine(*sheet(), limit=0.15, max_tris=100000,
-                                  near=lambda p, length: abs(field(p[3], p[4])) < length)
+                                  near=lambda p, q, m, length: abs(field(m[3], m[4])) < length)
             self.assertLess(len(tris), 0.6 * len(sp.refine(*sheet(), limit=0.15, max_tris=100000)[1]))
             cut, left = sp.cut_holes(pts, tris, [field(p[3], p[4]) for p in pts], 0.002)
             hole = sum(sp.outline_area_3d([p + (0.0,) for p in sp.cell_outline(name, (x, y), w, 1.0, 25, 0.02)])
