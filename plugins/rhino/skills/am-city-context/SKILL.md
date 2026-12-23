@@ -1,6 +1,6 @@
 ---
 name: am-city-context
-description: Build editable city context in Rhino from one coordinate and a radius, from OpenStreetMap data. Buildings become solids on context layers, with roads, water, green areas and trees. Each building height keeps its source: measured tag or lidar first, then ML prior, photo floor count, floor levels, then a type default. Estimated heights get a pale color and a range, never a false exact value. Use when the user asks "model the context around this site", "city context from this coordinate", "surrounding buildings in Rhino", "context massing for the sun study". NOT for Google Earth or Street View captures (forbidden, see the red line), NOT for terrain alone (use am-site-terrain), NOT for Revit (use am-safe-change).
+description: Build editable city context in Rhino from one coordinate and a radius, from OpenStreetMap data. Buildings become solids on context layers, with roads, water, green areas and trees. Each building height keeps its source, measured tag or lidar first, then ML prior, photo floor count, floor levels, then a type default. Estimated heights get a pale color and a range, never a false exact value. Use when the user asks "model the context around this site", "city context from this coordinate", "surrounding buildings in Rhino", "context massing for the sun study". NOT for Google Earth or Street View captures (forbidden, see the red line), NOT for terrain alone (use am-site-terrain), NOT for Revit (use am-safe-change).
 metadata:
   layer: "L3"
   app: "rhino"
