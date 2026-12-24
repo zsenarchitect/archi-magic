@@ -97,6 +97,7 @@ Exit codes: 0 all ok, 1 an item failed, 2 bad input or no mode, 4 timeout.
 - Windows PowerShell 5.1: `tests/test-acad-batch.ps1` (34 checks: .scr text, path quoting, JSON summary, watchdog with a sleeping stub child, no save in the inventory script, plan mode runs nothing).
 - AutoCAD 2027 (accoreconsole 26.0.118), live, 2026-12-13: `-Inventory` on a scratch text file named `.dwg` in `%TEMP%`. Core Console stopped at start with `FATAL ERROR: ASC initialization failed` (the Autodesk sign-in or licence component). The script reported `failed`, the log problem, `source_unchanged: true`, and left no process. `acad.exe` was never started.
 - AutoCAD 2027, live, 2026-12-24: `qualify-dwg-audit.ps1` passed all 29 checks. This covers `-ToDxf` on two small DWG files, and the audit on the DXF copies. The sources did not change.
+- AutoCAD 2027, live, 2026-12-24: `qualify-dwg-edit.ps1` passed all 42 checks in Core Console: eight kinds of edit, with Keep, Discard, Undo, Cancel and four refusals.
 
 ## Not verified
 

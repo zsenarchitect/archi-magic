@@ -6,7 +6,8 @@ An Xref is a drawing that another drawing refers to.
 The AutoCAD plug-in shows each change and tests it with a rollback. Then the user selects Keep or Discard in AutoCAD.
 The plug-in never saves the drawing. The user saves it, or types `U` to undo everything.
 
-**Status: not yet qualified on a real AutoCAD.** Use a disposable copy of a drawing until `qualify-dwg-edit.ps1` gives PASS for the AutoCAD version of the user.
+**Status:** AutoCAD 2027 passed 42 of 42 checks in Core Console (2026-12-24). The AutoCAD window and AutoCAD 2026 are not checked yet.
+Work on a copy of the drawing. For a different AutoCAD version, run `qualify-dwg-edit.ps1` first.
 
 ## Rules
 
