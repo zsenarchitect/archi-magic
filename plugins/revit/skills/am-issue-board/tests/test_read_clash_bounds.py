@@ -502,7 +502,15 @@ def test_verify_view_run_requires_matching_runtime_and_readback(view_writer, out
     receipt = json.loads(applied["receipt_json"])
     unchanged = {"added_count": 0, "modified_count": 0, "deleted_count": 0,
                  "added": [], "modified": [], "deleted": []}
-    created = dict(unchanged, added_count=1, added=[{"id": 100, "class": "View3D"}])
+    # The rows of a live Revit 2026.3 run (#593): the view, its side elements, one changed internal element.
+    side_rows = [("Cameras", "Element"), ("Section Boxes", "Element"), (None, "Element"),
+                 ("Sun Path", "SunAndShadowSettings"), ("Sun Path", "Element"), ("Viewports", "Viewport"),
+                 (None, "Element"), (None, "Element"), ("Work Plane Grid", "Element"), (None, "SketchPlane")]
+    added = [{"id": 100, "class": "View3D", "category": "Views"}] + [
+        {"id": 201 + index, "class": kind, "category": category}
+        for index, (category, kind) in enumerate(side_rows)]
+    internal = {"id": 300, "class": "Element", "category": None}
+    created = dict(unchanged, added_count=11, added=added, modified_count=1, modified=[internal])
     record = {"mode": mode, "status": status, "decision": decision, "approval": approval,
               "run_id": "create-run", "changes": created, "result": applied,
               "exit_code": 0, "result_truncated": False}
@@ -526,9 +534,18 @@ def test_verify_view_run_requires_matching_runtime_and_readback(view_writer, out
         evidence = dict(evidence, rollback_json=json.dumps(rollback))
     with pytest.raises(ValueError, match="readback changed|both mapped targets"):
         verify_view_run(plan, outcome, record, dict(readback, result=evidence))
-    with pytest.raises(ValueError, match="only the exact added"):
-        verify_view_run(plan, outcome, dict(record, changes=dict(created, added=[{"id": 101, "class": "View3D"}])),
-                        readback)
+    wall = {"id": 400, "class": "Wall", "category": "Walls"}
+    second_view = {"id": 101, "class": "View3D", "category": "Views"}
+    extra = [dict(internal, id=500 + index) for index in range(3)]
+    for wrong in (dict(created, added=[second_view] + added[1:]),
+                  dict(created, added=added + [wall], added_count=12),
+                  dict(created, added=added + [second_view], added_count=12),
+                  dict(created, added=added + extra, added_count=14),
+                  dict(created, added_count=12),
+                  dict(created, modified=[wall]),
+                  dict(created, modified=extra, modified_count=3)):
+        with pytest.raises(ValueError, match="only the exact added"):
+            verify_view_run(plan, outcome, dict(record, changes=wrong), readback)
     with pytest.raises(ValueError, match="independent readback"):
         verify_view_run(plan, outcome, record, dict(readback, run_id=record["run_id"]))
     with pytest.raises(ValueError, match="does not establish"):

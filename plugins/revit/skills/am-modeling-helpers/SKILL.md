@@ -75,7 +75,7 @@ Before the first outside door, window, or service room on an outside wall, read 
 
 ## Storeys at grade, before entrances and routes
 
-A sloped site can put two or more storeys at grade. Before you plan an entrance, an accessible route, egress, or a public-space rule, read [references/storeys-at-grade.md](references/storeys-at-grade.md). Run `scripts/read_storeys_at_grade.py` with `run_query`, then `scripts/storeys_report.py`. Find the storeys from the outside doors, not from level names or the site model. The architect confirms in a 3D view or a section before the result drives a decision. Classify a space by its door links, not by its room name. Not verified in live Revit (issue #663).
+A sloped site can put two or more storeys at grade. Before you plan an entrance, an accessible route, egress, or a public-space rule, read [references/storeys-at-grade.md](references/storeys-at-grade.md). Run `scripts/read_storeys_at_grade.py` with `run_query`, then `scripts/storeys_report.py`. Find the storeys from the outside doors, not from level names or the site model. The architect confirms in a 3D view or a section before the result drives a decision. Classify a space by its door links, not by its room name. Verified in Revit 2026.3 (pyRevit 7.1.0, IronPython and CPython) on a small test model with two storeys at grade (issue #663).
 
 ## Ceilings and floors that follow walls
 

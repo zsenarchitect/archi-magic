@@ -114,19 +114,10 @@ def apply_change(document, args):
                 fact["sheet_id"] = str(int(element.SheetId.Value))
             return fact
 
-        def category_ids():
-            ids = {}
-            for row in side.CATEGORIES:
-                for name in row["built_in"]:
-                    if hasattr(DB.BuiltInCategory, name):
-                        ids[row["name"]] = str(int(getattr(DB.BuiltInCategory, name)))
-                        break
-            return ids
-
         return {"added_includes": held["additions"], "modified": set(), "deleted": set(),
                 "added_extra_check": lambda extras: (side.problems(
                     extras, describe, view_ids, allow_categories=("Views",),
-                    category_ids=category_ids()) if extras else [])}
+                    category_ids=side.built_in_ids(DB.BuiltInCategory)) if extras else [])}
 
     outcome = guard.run_group(document, DB, TRANSACTION, recheck, apply, verify, effects,
                               exact=("modified", "deleted"))

@@ -19,6 +19,7 @@ import bcf_cli
 import board_cli
 from clash_section import FRAME, element_snapshot, point, section_box, section_view_preview, snapshot_sha256, text
 import issue_board as ib
+import view_side_elements as side
 
 LIMIT = 2 * 1024 * 1024
 MARKER = "Navisworks clash UUID: "
@@ -645,8 +646,8 @@ def runtime_changes(record, mode, status, decision, approval=None):
     return changes
 
 
-def matches_changes(changes, *, added=None, modified=None):
-    for field, expected in (("added", added), ("modified", modified)):
+def matches_changes(changes, *, modified=None):
+    for field, expected in (("added", None), ("modified", modified)):
         rows = changes[field]
         count = changes[field + "_count"]
         if type(count) is not int or not isinstance(rows, list) or count != len(rows):
@@ -657,6 +658,20 @@ def matches_changes(changes, *, added=None, modified=None):
         elif count != 1 or (str(rows[0]["id"]), rows[0]["class"]) != expected:
             return False
     return True
+
+
+def added_only_view(changes, view_id):
+    """The run added one 3D view, and nothing else but the bounded side elements of a new view (#593)."""
+    for field in ("added", "modified"):
+        rows, count = changes[field], changes[field + "_count"]
+        if type(count) is not int or not isinstance(rows, list) or count != len(rows):
+            return False
+    views = [row for row in changes["added"] if str(row["id"]) == view_id]
+    extras = [row for row in changes["added"] if str(row["id"]) != view_id]
+    return (len(views) == 1 and views[0]["class"] == "View3D"
+            and side.within_limit(extras, changes["modified"], 1)
+            and all(side.is_side_row(row) for row in extras)
+            and all(side.is_side_row(row, modified=True) for row in changes["modified"]))
 
 
 def runtime_payload(record, field):
@@ -676,7 +691,7 @@ def verify_view_run(plan, outcome, run, readback):
     receipt = runtime_payload(run, "receipt_json")
     view_id = receipt["view_id"]
     if (not re.fullmatch(r"[1-9][0-9]{0,18}", view_id) or int(view_id) >= 2**63
-            or not matches_changes(changes, added=(view_id, "View3D"))):
+            or not added_only_view(changes, view_id)):
         raise ValueError("The guarded run must report only the exact added 3D view.")
     expected = {"clash_guid": plan["view"]["clash_guid"], "view_name": plan["view"]["name"],
                 "view_type_id": plan["view"]["view_type_id"], "basis_sha256": plan["basis_sha256"],

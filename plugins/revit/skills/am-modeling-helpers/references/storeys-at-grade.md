@@ -7,7 +7,7 @@ Level names and level numbers do not show this. The site model often
 stops too low to show it. The outside doors show it, and the
 architect confirms it.
 
-Not verified in live Revit. The tests use stand-ins for the Revit API.
+Verified in Revit 2026.3 (pyRevit 7.1.0, IronPython and CPython) on a small test model with two storeys at grade and flat ground. Not verified: a real project, linked site models, curtain-wall doors. The unit tests use stand-ins for the Revit API.
 
 ## Step 1: read
 
