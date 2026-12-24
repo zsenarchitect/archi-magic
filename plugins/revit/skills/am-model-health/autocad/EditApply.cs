@@ -95,8 +95,9 @@ public static class EditApply
         }
 
         // The user can take a long time to answer. Check everything again before the real edit.
-        if (watch.Changed || !IsUnchanged(document, request, steps, targets, afterTrial: true, out difference))
-            throw new InvalidOperationException("The drawing changed after the trial. Nothing was kept. " + difference);
+        if (watch.First.Length > 0 || !IsUnchanged(document, request, steps, targets, afterTrial: true, out difference))
+            throw new InvalidOperationException("The drawing changed after the trial. Nothing was kept. "
+                + watch.First + difference);
         var kept = Run(document, steps, targets, attempt => Matches(attempt, targets) && attempt.Events.SetEquals(trial.Events));
         if (!kept.Committed)
         {
@@ -183,7 +184,7 @@ public static class EditApply
     {
         private readonly Database database;
 
-        internal bool Changed { get; private set; }
+        internal string First { get; private set; } = "";
 
         internal ChangeWatch(Database database)
         {
@@ -195,9 +196,15 @@ public static class EditApply
             database.ObjectErased += OnErased;
         }
 
-        private void OnChange(object sender, ObjectEventArgs args) => Changed = true;
+        private void OnChange(object sender, ObjectEventArgs args) => Note("change", args.DBObject.ObjectId);
 
-        private void OnErased(object sender, ObjectErasedEventArgs args) => Changed = true;
+        private void OnErased(object sender, ObjectErasedEventArgs args) => Note("erase", args.DBObject.ObjectId);
+
+        private void Note(string operation, ObjectId id)
+        {
+            if (First.Length == 0)
+                First = "First event: " + EventText(operation, id) + ". ";
+        }
 
         public void Dispose()
         {
@@ -228,8 +235,9 @@ public static class EditApply
     private static bool Matches(Attempt attempt, DrawingTrial.Target[] targets) =>
         attempt.Clean && attempt.Failure.Length == 0
         && attempt.Observed.SequenceEqual(targets.Select(target => target.After))
-        && targets.All(target => new[] { target.Id, target.OwnedBegin, target.OwnedEnd }.All(id => id.IsNull
-            || attempt.Events.Contains(EventText(target.ErasesTarget ? "erased" : "modified", id))));
+        // AutoCAD sends no erase event for the two boundary objects of a block. PurgeTrial.EraseTarget
+        // checks directly that they are erased, before it reports the block as erased.
+        && targets.All(target => attempt.Events.Contains(EventText(target.ErasesTarget ? "erased" : "modified", target.Id)));
 
     private static string EventText(string operation, ObjectId id) =>
         operation + ":" + (id.IsNull ? "unavailable" : id.Handle.ToString());

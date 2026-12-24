@@ -242,9 +242,8 @@ internal static class DrawingTrial
         }
 
         var reviewed = baseline.Target;
-        var expectedEvents = observedTargets.Contains(reviewed.Id)
-            && (reviewed.OwnedBegin.IsNull || observedTargets.Contains(reviewed.OwnedBegin))
-            && (reviewed.OwnedEnd.IsNull || observedTargets.Contains(reviewed.OwnedEnd));
+        // The edit checks the owned block boundaries directly: AutoCAD sends no event for them.
+        var expectedEvents = observedTargets.Contains(reviewed.Id);
         var qualified = restored && trialName == reviewed.After && expectedEvents
             && !overflow && !unexpected && !saveObserved && failure.Length == 0;
         var status = !restored || !rollbackCompleted || unexpected || overflow || saveObserved ? "unresolved"
