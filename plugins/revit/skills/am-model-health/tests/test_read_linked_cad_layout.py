@@ -946,6 +946,25 @@ def test_unknown_and_unsupported_geometry_is_visible_in_reader_evidence(linked_d
     assert len(json.loads(result["snapshot_json"])["segments"]) == 3
 
 
+def test_wall_lines_that_revit_joined_into_a_polyline_are_split(linked_dwg):
+    # Seen live on Revit 2026.3 (#166): DWG lines that meet end to end arrive as one PolyLine.
+    document, request, primitives, *_ = linked_dwg
+    corners = [(0, 0), (4000, 0), (4000, 3000), (4000, 3000), (0, 3000), (0, 0)]
+    primitives[0] = type(primitives[-1])(10, corners)
+    result = read(document, request)
+    segments = json.loads(result["snapshot_json"])["segments"]
+    joined = [row for row in segments if row["id"].startswith("dwg-1.1.1-")]
+    assert [row["id"] for row in joined] == ["dwg-1.1.1-1", "dwg-1.1.1-2", "dwg-1.1.1-4", "dwg-1.1.1-5"]
+    assert all(one["end"] == two["start"] for one, two in zip(joined, joined[1:]))
+    assert joined[-1]["end"] == joined[0]["start"]
+    assert {row["layer"] for row in result["unresolved"]} == {"ROOM"}
+    primitives[0] = type(primitives[-1])(10, [(0, 0), (0, 0)])
+    assert "WALL" in {row["layer"] for row in read(document, request)["unresolved"]}
+    primitives[0] = type(primitives[-1])(10, [(index, 0) for index in range(500)])
+    assert read(document, request) == {"status": "stopped",
+                                       "message": "The reviewed DWG scope exceeds 400 segments."}
+
+
 def test_refuses_unloaded_link_and_stale_room_point(linked_dwg):
     document, request, *_, reference = linked_dwg
     request["room_points_mm"] = {"stale-room": [0, 0, 3000]}

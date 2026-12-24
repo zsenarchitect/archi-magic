@@ -172,14 +172,26 @@ def read_geometry(document, root, layers, seeds):
                 continue
             if layer in layers["segment_layers"]:
                 seen_layers.add(layer)
-                if not isinstance(item, DB.Line) or not item.IsBound:
-                    warn(identifier, layer, "The wall or door layer needs a bound native straight line.")
+                if isinstance(item, DB.PolyLine):
+                    # Revit joins DWG lines of one layer that meet end to end into one PolyLine (#166).
+                    corners = item.GetCoordinates()
+                    if len(segments) + corners.Count - 1 > 400:
+                        raise ValueError("The reviewed DWG scope exceeds 400 segments.")
+                    positions = [point_mm(transform, corner) for corner in corners]
+                    pieces = [(f"{identifier}-{part}", start, end) for part, (start, end)
+                              in enumerate(zip(positions, positions[1:]), 1) if start != end]
+                elif isinstance(item, DB.Line) and item.IsBound:
+                    pieces = [(identifier, point_mm(transform, item.GetEndPoint(0)),
+                               point_mm(transform, item.GetEndPoint(1)))]
+                else:
+                    pieces = []
+                if not pieces:
+                    warn(identifier, layer, "The wall or door layer needs bound native straight lines.")
                     continue
-                if len(segments) >= 400:
+                if len(segments) + len(pieces) > 400:
                     raise ValueError("The reviewed DWG scope exceeds 400 segments.")
-                segments.append({"id": identifier, "layer": layer,
-                                 "start": point_mm(transform, item.GetEndPoint(0)),
-                                 "end": point_mm(transform, item.GetEndPoint(1))})
+                segments.extend({"id": token, "layer": layer, "start": start, "end": end}
+                                for token, start, end in pieces)
             elif layer in layers["room_layers"]:
                 seen_layers.add(layer)
                 if not isinstance(item, DB.PolyLine):

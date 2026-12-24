@@ -33,11 +33,26 @@ def test_live_seen_side_elements_pass():
         fact("Autodesk.Revit.DB.Viewport", "-2000510", sheet_id="-1"), VIEWS)
     # Issues #149 and #164: camera and section box, by category id from
     # BuiltInCategory (no live check recorded the ids).
-    ids = {"Cameras": "-2000001", "Section Boxes": "-2000002"}
+    ids = {"Cameras": ["-2000001"], "Section Boxes": ["-2000002"]}
     assert side.is_side_element(fact(category_id="-2000001", owner="100"),
                                 VIEWS, category_ids=ids)
     assert side.is_side_element(fact(category_id="-2000002"), VIEWS,
                                 category_ids=ids)
+
+
+def test_an_elevation_viewer_counts_as_a_view():
+    # Issue #593, live on Revit 2026.3: each elevation adds one OST_Viewers element with no owner view.
+    class BuiltIn(object):
+        OST_Views = -2000279
+        OST_Viewers = -2000278
+
+    ids = side.built_in_ids(BuiltIn)
+    assert ids == {"Views": ["-2000279", "-2000278"]}
+    viewer = fact(category_id="-2000278")
+    assert side.is_side_element(viewer, VIEWS, allow_categories=("Views",), category_ids=ids)
+    assert not side.is_side_element(viewer, VIEWS, category_ids=ids)
+    assert not side.is_side_element(fact(category_id="-2000278", owner="555"), VIEWS,
+                                    allow_categories=("Views",), category_ids=ids)
 
 
 def test_a_stray_model_element_still_fails():

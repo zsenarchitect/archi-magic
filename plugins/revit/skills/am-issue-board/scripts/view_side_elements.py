@@ -51,7 +51,8 @@ CATEGORIES = (
      "classes": (ELEMENT,), "owner": "either"},
     {"name": "Elevations", "built_in": ("OST_Elev",), "id": None,
      "classes": (ELEMENT, ELEVATION_MARKER), "owner": "any"},
-    {"name": "Views", "built_in": ("OST_Views",), "id": None,
+    # Each elevation also adds one OST_Viewers element. Its shown name is "Views" too (live, issue #593).
+    {"name": "Views", "built_in": ("OST_Views", "OST_Viewers"), "id": None,
      "classes": (), "owner": "none"},
     {"name": "Sheets", "built_in": ("OST_Sheets",), "id": None,
      "classes": (), "owner": "none"},
@@ -67,6 +68,20 @@ NAME_LIMITS_PER_VIEW = {
     "Sun Path": 2,         # two were seen live for one elevation
     "Work Plane Grid": 1,
 }
+
+
+def built_in_ids(enum):
+    """{category name: [id text, ...]} for category_ids, from DB.BuiltInCategory.
+
+    Every name of a row counts: one row can hold more than one category.
+    """
+    ids = {}
+    for row in CATEGORIES:
+        for name in row["built_in"]:
+            value = getattr(enum, name, None)
+            if value is not None:
+                ids.setdefault(row["name"], []).append(str(int(value)))
+    return ids
 
 
 def _row_for_id(category_id):
@@ -107,8 +122,8 @@ def is_side_element(fact, view_ids, modified=False, allow_categories=(),
     element and the owner Family element of a family preview pass.
     allow_categories: category names the caller also accepts as side
     elements (for example "Views" when Revit adds a second view element).
-    category_ids: {category name: id text} read from BuiltInCategory, for
-    the kinds whose id no live check recorded.
+    category_ids: the result of built_in_ids(DB.BuiltInCategory), for the
+    kinds whose id no live check recorded.
     """
     kind = fact.get("class")
     category_id = fact.get("category_id")
@@ -122,8 +137,8 @@ def is_side_element(fact, view_ids, modified=False, allow_categories=(),
     if row is None and fact.get("category_name"):
         row = _row_for_name(fact["category_name"])
     if row is None and category_id is not None and category_ids:
-        for name, value in category_ids.items():
-            if value == category_id:
+        for name, values in category_ids.items():
+            if category_id in values:
                 row = _row_for_name(name)
                 break
     if category_id is None and not fact.get("category_name"):
@@ -155,6 +170,22 @@ def is_side_category(name, allow_categories=()):
                 return row["name"] in allow_categories
             return True
     return False
+
+
+def is_side_row(row, modified=False):
+    """True for one changes row of a saved pyRevit run record.
+
+    A row has the short class name, the category name and no owner view, so
+    this check is weaker than is_side_element. Use it only for an offline
+    check of a run whose script already made the full check in Revit.
+    """
+    kind = row.get("class")
+    name = row.get("category")
+    if not name:
+        return kind == "Element" or (kind == "SketchPlane" and not modified)
+    known = _row_for_name(name)
+    return not modified and known is not None \
+        and kind in [item.split(".")[-1] for item in known["classes"]]
 
 
 def within_limit(added, modified, view_count, modified_limit=None):

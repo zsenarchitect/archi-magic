@@ -12,7 +12,7 @@ To extract a linked DWG, use Revit 2026 and the CPython engine. Call `get_contex
 {"link_id":"101","level_id":"102","segment_layers":["A-WALL","A-DOOR"],"room_layers":["A-ROOM"],"room_points_mm":{}}
 ```
 
-Review `unresolved` and `room_candidates`. Supply a reviewed interior point in millimetres for each room ID, then rerun the read. Save the decoded `snapshot_json` as the geometry input below. Preserve the full read record with the proposal. The reader uses native lines and closed polylines. Verify their layer, coordinates and curve fidelity against the source DWG in the disposable Revit fixture.
+Review `unresolved` and `room_candidates`. Supply a reviewed interior point in millimetres for each room ID, then rerun the read. Save the decoded `snapshot_json` as the geometry input below. Preserve the full read record with the proposal. The reader uses native lines and closed polylines. Revit joins lines of one layer that meet end to end into one polyline. The reader splits a wall or door polyline into its straight segments. Verify their layer, coordinates and curve fidelity against the source DWG in the disposable Revit fixture.
 
 Include the mapping from step 2 as the `mapping` object in the reviewed read. The reader checks the exact layer set and reads widths from Basic Wall types and level-and-host-based door types. It stops if a supplied width differs by more than the mapping tolerance. Use the returned `verified_mapping_json` as the planner mapping so the proposal uses measured widths. Keep `type_evidence` with the proposal to identify the Revit types that were read.
 

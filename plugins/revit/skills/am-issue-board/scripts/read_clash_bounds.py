@@ -287,19 +287,6 @@ def rollback(transaction, group):
         return False
 
 
-def support_category_ids():
-    """{category name: id text} for the shared allow-list, from BuiltInCategory."""
-    ids = {}
-    categories = getattr(DB, "BuiltInCategory", None)
-    for row in side.CATEGORIES:
-        for name in row["built_in"]:
-            value = getattr(categories, name, None)
-            if value is not None:
-                ids[row["name"]] = str(int(value))
-                break
-    return ids
-
-
 def view_support_only(host, view_id, change):
     """True when a new 3D view added only itself and its own support elements.
 
@@ -316,7 +303,7 @@ def view_support_only(host, view_id, change):
     if not side.within_limit(added, modified, 1,
                              modified_limit=side.ADDED_PER_VIEW):
         return False
-    category_ids = support_category_ids()
+    category_ids = side.built_in_ids(getattr(DB, "BuiltInCategory", None))
     for index in added + modified:
         element = host.GetElement(element_id(index))
         if element is None:
