@@ -235,7 +235,8 @@ Not verified:
 - Other floor types. Office, school, lab and transit presets run
   on experience defaults, not measurements.
 - Plans with more than one floor. One floor is the design case.
-- Performance above about 150 walkers.
+- Frame rate and GPU cost above about 150 walkers. CPU cost is measured;
+  see [simulation.md](simulation.md).
 - A run in a real browser tab. The headless tests cover the grid,
   doors, rulebooks, dispatch, heat data and the card. They do not
   prove the page feel, the shader cost, or the heat at a low angle.

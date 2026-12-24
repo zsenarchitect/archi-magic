@@ -2369,6 +2369,13 @@ function wtStairFlights(surface, cfg) {
 // Build the walk-through model from a model file. Pure data in, pure data
 // out. A file with no plan surfaces gives available: false and empty lists,
 // and the page stays as it was. Rooms with no door are named, not hidden.
+// The generated walls, ceiling and signs show at eye level only: follow
+// mode, a guided tour eye-level shot and the eye-level still.
+export function planShellVisible(view) {
+  const v = view || {};
+  return !!(v.following || v.tourEyeLevel || v.stillEyeLevel) && !v.hideWalls;
+}
+
 export function buildWalkthrough(data, overrides) {
   const cfg = walkthroughConfig(data, overrides);
   const elements = wtIsObject(data) && Array.isArray(data.elements) ? data.elements : [];
@@ -5546,9 +5553,7 @@ export function createFootTrafficSim(opts) {
       return;
     }
     const goalHeading = Math.atan2(to[1], to[0]);
-    const near = (neighbours || []).filter(n =>
-      Math.hypot(n.pos[0] - agent.pos[0], n.pos[1] - agent.pos[1])
-        <= FOOT_TRAFFIC.avoidFanFt);
+    const near = neighbours || [];
     const headings = near.length
       ? [chooseAvoidanceHeading({ pos: agent.pos, goalHeading,
           speed: agent.speed, neighbours: near,
@@ -5607,8 +5612,20 @@ export function createFootTrafficSim(opts) {
       }
     }
     const visible = onFloor().filter(a => !a.hidden);
-    const neighboursOf = agent => visible.filter(other => other !== agent)
-      .map(other => ({ pos: other.pos, velocity: other.velocity }));
+    // Only a walking agent steers, and only neighbours inside the fan
+    // count. Build that short list, not a copy of the whole floor.
+    const neighboursOf = agent => {
+      const near = [];
+      if (agent.state !== 'walking') return near;
+      const x = agent.pos[0], y = agent.pos[1], fan = FOOT_TRAFFIC.avoidFanFt;
+      for (const other of visible) {
+        if (other === agent) continue;
+        const dx = other.pos[0] - x, dy = other.pos[1] - y;
+        if (Math.abs(dx) > fan || Math.abs(dy) > fan || Math.hypot(dx, dy) > fan) continue;
+        near.push({ pos: other.pos, velocity: other.velocity });
+      }
+      return near;
+    };
     for (const agent of sim.agents.slice()) moveAgent(agent, dtReal, neighboursOf(agent));
     // Heat: time spent per cell, visible people only. The lobby cells
     // are measured where people actually stand.
@@ -5710,14 +5727,19 @@ export function createFootTrafficSim(opts) {
     resetInternal(true);
     return sim.get();
   };
-  sim.step = dtReal => {
-    if (!enabled || !Number.isFinite(dtReal) || dtReal <= 0) return sim.get();
+  // advance() runs the clock and builds no results. The page calls it on
+  // every fixed step; step() also returns get(), which sums the whole card.
+  sim.advance = dtReal => {
+    if (!enabled || !Number.isFinite(dtReal) || dtReal <= 0) return;
     accumulator += dtReal;
     const sub = FOOT_TRAFFIC.substep;
     while (accumulator >= sub - 1e-9) {
       substep(sub);
       accumulator -= sub;
     }
+  };
+  sim.step = dtReal => {
+    sim.advance(dtReal);
     return sim.get();
   };
   sim.people = () => onFloor().map(a => ({ id: a.id, role: a.role,
@@ -6882,6 +6904,53 @@ export function catmullRomPoint(points, u) {
 // from the bounds and the foot-traffic anchors when the page has them:
 // opts { bounds, floorZ, lobby, station, roomDoor, corridor, config }.
 // Points are [x, y] or [x, y, z] in feet. The total is about 75 s.
+// Camera walks on the floor for the generic eye-level shots. route(a, b)
+// gives the walking polyline from a to b, or null.
+function tourWalks(route, a) {
+  const measure = pts => pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+  const to = (from, target) => {
+    const pts = route(from, target);
+    return pts && pts.length > 1 ? { pts, length: measure(pts) } : null;
+  };
+  // The longest walk that ends at the target.
+  const longest = target => [a.lobby, ...a.stops].map(from => to(from, target))
+    .filter(Boolean).sort((x, y) => y.length - x.length)[0] || null;
+  const at = (pts, s) => {
+    for (let i = 1; i < pts.length; i++) {
+      const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (s <= d && d > 0) {
+        return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * s / d,
+          pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * s / d];
+      }
+      s -= d;
+    }
+    return pts[pts.length - 1].slice(0, 2);
+  };
+  // Camera from `far` ft to `near` ft before the end, sampled close so
+  // the spline does not cut a corner. The look point stays 10 ft ahead.
+  const piece = (walk, far, near, lastLook) => {
+    if (!walk || walk.length < 4) return null;
+    const s0 = Math.max(0, walk.length - far);
+    const s1 = Math.max(s0 + 1, walk.length - near);
+    const n = Math.max(1, Math.ceil((s1 - s0) / 3));
+    const s = Array.from({ length: n + 1 }, (_, i) => s0 + (s1 - s0) * i / n);
+    const look = s.map(x => at(walk.pts, Math.min(walk.length, x + 10)));
+    if (lastLook) look[look.length - 1] = lastLook;
+    return { path: s.map(x => at(walk.pts, x)), look };
+  };
+  const direct = to(a.lobby, a.station);
+  const toStation = longest(a.station);
+  const along = longest(a.lobby);
+  const out = {
+    arrival: piece(direct && direct.length >= 34 ? direct : toStation, 34, 14),
+    station: piece(toStation, 18, 8),
+    room: piece(to(a.station, a.roomCell) || longest(a.roomCell), 16, 5, a.roomDoor),
+    corridor: along && piece(along, along.length, Math.max(8, along.length - 50)),
+    follow: piece(toStation, 30, 8),
+  };
+  return out;
+}
+
 export function buildTour(data, opts) {
   const o = tourIsObject(opts) ? opts : {};
   const cfg = tourConfig(data, o.config);
@@ -6922,6 +6991,20 @@ export function buildTour(data, opts) {
   }
   const corrPts = corridor.length >= 2 ? corridor
     : [[b.min[0] + spanX * 0.1, cy], [cx, cy], [b.max[0] - spanX * 0.1, cy]];
+  // A straight line between two anchors crosses walls. With a route
+  // function (opts.route and opts.stops), each eye-level shot walks the
+  // floor and looks a few steps ahead.
+  const walks = typeof o.route === 'function'
+    ? tourWalks(o.route, { lobby, station, roomDoor,
+      roomCell: anchor(o.roomCell, roomDoor),
+      stops: (Array.isArray(o.stops) ? o.stops : []).map(p => anchor(p, null)).filter(Boolean) }) : {};
+  const walked = shot => {
+    const walk = walks[shot.id];
+    if (!walk) return shot;
+    const out = Object.assign({}, shot, { path: eyePath(walk.path), lookPath: eyePath(walk.look) });
+    delete out.lookAt;
+    return out;
+  };
   const raw = [
     { id: 'overview', kind: 'overview', caption: 'Overview', seconds: 10,
       path: arc, lookAt: [cx, cy, floorZ] },
@@ -6948,7 +7031,7 @@ export function buildTour(data, opts) {
       path: [[cx, cy - diag * 0.2, floorZ + diag], [cx, cy, floorZ + diag]],
       lookAt: [cx, cy, floorZ] },
   ];
-  const shots = raw.map((shot, i) => tourShot(shot, i, cfg)).filter(Boolean);
+  const shots = raw.map((shot, i) => tourShot(walked(shot), i, cfg)).filter(Boolean);
   return { enabled: cfg.enabled, config: cfg, shots,
     totalSeconds: shots.reduce((s, x) => s + x.seconds, 0),
     droppedShots: cfg.droppedShots, source: 'generic' };
@@ -7228,11 +7311,24 @@ export function buildPdf(pages) {
     const lines = [pdfText(page.title || 'Model')]
       .concat((page.lines || []).map(line => pdfText(
         Array.isArray(line) ? line.join(': ') : line)));
-    let text = 'BT /F1 20 Tf 36 84 Td (' + lines[0] + ') Tj ET\n';
-    lines.slice(1, 9).forEach((line, j) => {
-      text += 'BT /F1 11 Tf 36 ' + (62 - j * 14) + ' Td (' + line + ') Tj ET\n';
+    let text = 'BT /F1 20 Tf 36 92 Td (' + lines[0] + ') Tj ET\n';
+    // All lines fit under the image: four columns, smaller type when the
+    // list is long or a line is wide.
+    const rest = lines.slice(1);
+    const rows = Math.max(1, Math.ceil(rest.length / 4));
+    const leading = Math.min(13, 78 / rows);
+    const widest = Math.max(1, ...rest.map(line => line.length));
+    const size = Number(Math.min(11, leading - 1, 232 / (widest * 0.55)).toFixed(2));
+    rest.forEach((line, j) => {
+      text += 'BT /F1 ' + size + ' Tf ' + (36 + Math.floor(j / rows) * 232) + ' '
+        + Number((80 - (j % rows) * leading).toFixed(2)) + ' Td (' + line + ') Tj ET\n';
     });
-    const content = 'q 960 0 0 432 0 108 cm /Im' + i + ' Do Q\n' + text;
+    // Fit the image into the 960 x 432 box above the text. Keep its shape.
+    const scale = Math.min(960 / w, 432 / h);
+    const pt = v => Number(v.toFixed(2));
+    const content = 'q ' + pt(w * scale) + ' 0 0 ' + pt(h * scale) + ' '
+      + pt((960 - w * scale) / 2) + ' ' + pt(108 + (432 - h * scale) / 2)
+      + ' cm /Im' + i + ' Do Q\n' + text;
     bodies.push([imageId, ['<< /Type /XObject /Subtype /Image /Width ' + w
       + ' /Height ' + h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8'
       + ' /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n',
@@ -7469,7 +7565,7 @@ export function runPlanComparison(data, configA, configB, opts) {
     let left = seconds;
     while (left > 0) {
       const dt = Math.min(5, left);
-      sim.step(dt);
+      sim.advance(dt);
       left -= dt;
     }
     return { enabled: true, label: sim.config.label,

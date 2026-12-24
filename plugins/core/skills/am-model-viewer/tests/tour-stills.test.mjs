@@ -15,7 +15,7 @@ const TEMPLATE = readFileSync(
 const {
   TOUR, STILLS, tourConfig, buildTour, createTourPlayer, tourEase,
   catmullRomPoint, recordMimeType, recordSize, stillView,
-  statsCardLines, legendLines, slidePages, buildPdf, downloadName,
+  statsCardLines, legendLines, slidePages, buildPdf, downloadName, planShellVisible, createFootTrafficSim, routeOnGrid,
   cameraPosition,
 } = core;
 
@@ -221,4 +221,52 @@ test('template wires tour, record, stills and slides with hooks', () => {
   assert.ok(TEMPLATE.includes('buildPdf(pages)'), 'slides pack a PDF');
   assert.ok(TEMPLATE.includes("toBlob(blob => { if (blob) downloadBlob"),
     'stills download PNG');
+});
+
+test('pdf: every line stays on the page', () => {
+  const lines = Array.from({ length: 30 }, (_, i) => 'line ' + i + ': a value of a normal width');
+  const pdf = buildPdf([{ jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), title: 'T', lines }]);
+  const drawn = [...new TextDecoder('latin1').decode(pdf)
+    .matchAll(/BT \/F1 ([\d.]+) Tf ([\d.]+) (-?[\d.]+) Td \(([^)]*)\) Tj/g)];
+  assert.deepEqual(drawn.slice(1).map(m => m[4]), lines);
+  for (const [, size, x, y, text] of drawn.slice(1)) {
+    assert.ok(Number(y) >= 2 && Number(y) + Number(size) <= 108, 'line under the image: ' + text);
+    assert.ok(Number(x) + text.length * size * 0.55 <= 960, 'line inside the page: ' + text);
+  }
+});
+
+test('walls: drawn in follow, tour eye level and the eye still only', () => {
+  assert.equal(planShellVisible({}), false);
+  for (const key of ['following', 'tourEyeLevel', 'stillEyeLevel']) {
+    assert.equal(planShellVisible({ [key]: true }), true, key);
+    assert.equal(planShellVisible({ [key]: true, hideWalls: true }), false, key);
+  }
+  assert.ok(TEMPLATE.includes('wtGroup.visible = planShellVisible('));
+  assert.ok(TEMPLATE.includes("stillEyeLevel = view === 'eye';"));
+});
+
+test('generic tour on a plan: eye-level shots walk the floor, not through walls', () => {
+  let id = 0;
+  const quad = (name, x0, y0, x1, y1) => ({ id: ++id, category: 'Generic', name,
+    mesh: { vertices: [x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0], indices: [0, 1, 2, 0, 2, 3] } });
+  const floor = [[0, 36, 68, 44], [68, 32, 92, 48], [92, 36, 160, 44]];
+  const elements = [quad('corridor', ...floor[0]), quad('lobby', ...floor[1]), quad('corridor', ...floor[2])];
+  for (let i = 0; i < 8; i++) elements.push(quad('room', i * 20, 16, i * 20 + 20, 36));
+  const model = createFootTrafficSim({ data: { elements, simulation: { footTraffic: {} } } }).model;
+  // The station sits in the lobby: a straight line from there crosses rooms.
+  const tour = buildTour(null, { bounds: { min: [0, 16, 0], max: [160, 48, 0] }, floorZ: 0,
+    lobby: model.lobby.center, station: model.stations[0].point,
+    roomDoor: model.rooms[0].door, roomCell: model.rooms[0].cell,
+    stops: model.rooms.map(r => r.cell),
+    route: (a, b) => routeOnGrid(model.grid, a, b)?.points || null });
+  const inside = p => floor.some(([x0, y0, x1, y1]) => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1);
+  const player = createTourPlayer(tour);
+  const eye = new Set();
+  for (let t = 0; t <= tour.totalSeconds; t += 0.5) {
+    const now = player.seek(t);
+    if (!now.eyeLevel) continue;
+    eye.add(now.shotId);
+    assert.ok(inside(now.camera.pos), now.shotId + ' at ' + t + ' s: ' + now.camera.pos);
+  }
+  assert.deepEqual([...eye], ['arrival', 'station', 'room', 'corridor', 'follow']);
 });

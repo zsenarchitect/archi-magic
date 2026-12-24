@@ -663,6 +663,7 @@ let footSim = null, footFrozen = false, footPeopleOn = true, footHeatOn = true;
 let footHeatFocus = false, footStationTags = [], footHeatUniforms = null;
 let footHeatTexture = null, footLastSync = 0;
 let tourEyeLevel = false; // guided tour eye-level shot (issue #324)
+let stillEyeLevel = false; // the eye-level still is rendering
 const SELECTED = toColor(pal.selected, '#f4f4f1');
 const OUTLINE = toColor(pal.outline, '#0a0a0a');
 const EDGE = toColor(pal.edge, '#0a0a0a');
@@ -2093,7 +2094,9 @@ function wtBuildScene() {
   }
   wtMaterials = {
     wall: new THREE.MeshLambertMaterial({ color: toColor(pal.steps[6], '#e7e7e3'), side: THREE.DoubleSide }),
-    ceiling: new THREE.MeshLambertMaterial({ color: toColor(pal.selected, '#f4f4f1'), side: THREE.DoubleSide }),
+    // The ceiling faces down, away from the lights: it needs its own glow or it draws black.
+    ceiling: new THREE.MeshLambertMaterial({ color: toColor(pal.selected, '#f4f4f1'), side: THREE.DoubleSide,
+      emissive: toColor(pal.steps[5], '#c9c9c4') }),
     steel: new THREE.MeshLambertMaterial({ color: toColor(pal.steps[3], '#6b6b68'), side: THREE.DoubleSide }),
     sign: new THREE.MeshLambertMaterial({ color: toColor(pal.selected, '#f4f4f1'), side: THREE.DoubleSide }),
     step: new THREE.MeshLambertMaterial({ color: toColor(pal.steps[5], '#c9c9c4'), side: THREE.DoubleSide }),
@@ -2140,7 +2143,7 @@ function wtBuildScene() {
     }
   });
   wtGroup.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
-  wtGroup.visible = false; // shown only while following
+  wtGroup.visible = false; // shown at eye level only (planShellVisible)
   scene.add(wtGroup);
   for (const sign of wtModel.signs) {
     const d = document.createElement('div');
@@ -2511,7 +2514,8 @@ function wtPickAt(px, py) {
 // eye-level camera (walk or follow) are not drawn.
 function wtBeforeRender() {
   if (wtDebugAim) { wtApplyCamera(wtDebugAim.pos, wtDebugAim.target); activeCam = applyView(THREE, state, cams, state.aspect); }
-  if (wtGroup) wtGroup.visible = !!wtFollow && !(wtDebugAim && wtDebugAim.hideWalls);
+  if (wtGroup) wtGroup.visible = planShellVisible({ following: !!wtFollow, tourEyeLevel,
+    stillEyeLevel, hideWalls: !!(wtDebugAim && wtDebugAim.hideWalls) });
   const t = simulation.enabled ? simulation.clock.time : performance.now() / 1000;
   const seed = simulation.config ? simulation.config.seed : 1;
   for (const mesh of wtElevatorPanels) {
@@ -2953,7 +2957,7 @@ function footInit() {
   document.getElementById('foottools').hidden = false;
   footWireSim();
   planBuildPanel();
-  simStepFns.push(ctx => { if (!footFrozen) footSim.step(ctx.dt); });
+  simStepFns.push(ctx => { if (!footFrozen) footSim.advance(ctx.dt); });
   simResetFns.push(() => { footSim.reset(); syncFoot(true); });
   const peopleBtn = document.getElementById('peoplebtn');
   const heatBtn = document.getElementById('heatbtn');
@@ -3021,6 +3025,12 @@ function tourAnchors() {
     corridor: corridor && model ? [model.lobby.center, corridor,
       model.stations && model.stations[0] ? model.stations[0].point : corridor]
       : null,
+    roomCell: model && model.rooms && model.rooms[0] ? model.rooms[0].cell : null,
+    stops: model && model.rooms ? model.rooms.map(r => r.cell) : [],
+    route: model && model.grid ? (a, b) => {
+      const found = routeOnGrid(model.grid, a, b);
+      return found ? found.points : null;
+    } : null,
   };
 }
 function tourBuild() { return buildTour(DATA, tourAnchors()); }
@@ -3210,16 +3220,20 @@ function stillCompose(view) {
   const anchors = tourAnchors();
   const saved = { ...state, target: state.target.slice() };
   const savedPr = renderer.getPixelRatio();
+  // The eye still stands where the arrival shot starts, on the floor.
+  const arrival = buildTour(null, anchors).shots.find(s => s.id === 'arrival');
   const still = stillView(view, bounds, { floorZ: anchors.floorZ,
-    at: anchors.lobby, lookAt: anchors.station });
+    at: arrival.path[0], lookAt: arrival.look[0] });
   Object.assign(state, still);
   state.target = still.target.slice();
   renderer.setPixelRatio(1);
   renderer.setSize(STILLS.width, STILLS.height, false);
   state.aspect = STILLS.width / STILLS.height;
   activeCam = applyView(THREE, state, cams, state.aspect);
+  stillEyeLevel = view === 'eye';
   wtBeforeRender();
   renderer.render(scene, activeCam);
+  stillEyeLevel = false;
   const card = footSim && footSim.enabled ? footSim.card() : null;
   const roles = footSim && footSim.enabled
     ? Object.keys(footSim.get().byRole || {}) : [];
