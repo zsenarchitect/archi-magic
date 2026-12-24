@@ -23,6 +23,7 @@ param(
     [string]$PluginDll = '',
     [int]$AcadYear = 0,
     [string]$AccoreConsolePath = '',
+    [string]$PythonPath = '',
     [string]$OutputFolder = '',
     [int]$EditTimeoutSec = 300,
     [switch]$LoadOnly
@@ -31,7 +32,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # The dot-source below declares parameters with the same names, so keep the values first.
-$editOpt = @{ Dll = $PluginDll; Year = $AcadYear; Exe = $AccoreConsolePath; Out = $OutputFolder; Timeout = $EditTimeoutSec; LoadOnly = [bool]$LoadOnly }
+$editOpt = @{ Dll = $PluginDll; Year = $AcadYear; Exe = $AccoreConsolePath; Python = $PythonPath; Out = $OutputFolder; Timeout = $EditTimeoutSec; LoadOnly = [bool]$LoadOnly }
 . (Join-Path $PSScriptRoot 'qualify-dwg-audit.ps1') -LoadOnly
 
 function Get-EditFixtureScr {
@@ -130,7 +131,7 @@ function Invoke-EditQualification {
     $exe = $editOpt.Exe
     if (-not $exe) { $exe = Find-AccoreConsole -Year $editOpt.Year }
     if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { Write-Host 'FAIL: AutoCAD Core Console (accoreconsole.exe) was not found.'; return 2 }
-    $py = Find-QualPython
+    $py = Find-QualPython -Path $editOpt.Python
     if (-not $py) { Write-Host 'FAIL: Python with ezdxf 1.4.5 was not found. Run: py -3 -m pip install --user ezdxf==1.4.5'; return 2 }
     $run = $editOpt.Out
     if (-not $run) { $run = Join-Path ([IO.Path]::GetTempPath()) ('am-dwg-edit-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }

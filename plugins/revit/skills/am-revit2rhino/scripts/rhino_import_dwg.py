@@ -78,6 +78,7 @@ def _import_into(doc, dwg):
     import Rhino
     before = set(o.Id for o in _all_objects(doc))
     # Without options, an import into the open document waits for input at the command line.
+    # The import does not convert units (seen on Rhino 8.30), so main() refuses a different unit.
     ok = doc.Import(dwg, Rhino.FileIO.FileDwgReadOptions().ToDictionary())
     new = [o for o in _all_objects(doc) if o.Id not in before]
     return ok, new

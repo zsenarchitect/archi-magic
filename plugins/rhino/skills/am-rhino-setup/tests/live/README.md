@@ -44,7 +44,7 @@ It exits 0 with one line that starts with `skipped:` when you did not opt in, wh
 
 - A clean exit. In the live runs on Rhino 8.30.26103.11001 (2026-12-22), all skill-script checks passed after the start layers were removed. Rhino closed its windows, but its process stayed. This also happened with an empty document and only `_-Exit`, so the document is not the cause. A third-party plug-in is possible, not confirmed. The harness prints WARN and ends its own process.
 - The MCP route (router, `spawn_slot`, `run_python`) is not covered. It needs Node.js and the pinned plugin.
-- The Rhino side of `am-revit2rhino` and `am-rhino2revit` passed on Rhino 8.30 (2026-12-23), except `dwg_import`. An import without options waited for input. The fix is not verified live.
+- The Rhino side of `am-revit2rhino` and `am-rhino2revit` passed on Rhino 8.30 (2026-12-24): 35 checks, 0 failures.
 - CI wiring needs the repo owner.
 
 Offline tests for the skip paths, the `AM_RESULT` parser and the expected-value checks: `python -m pytest plugins/rhino/skills/am-rhino-setup/tests`.

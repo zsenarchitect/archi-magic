@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Live harness cases for the Rhino side of am-revit2rhino and am-rhino2revit (issue #381).
 
-15 of 16 cases passed on Rhino 8.30 (2026-12-23). dwg_import failed:
-an import without options waited for input. The fix is not verified live.
+All 16 cases passed on Rhino 8.30 (2026-12-24).
 
 No Rhino import here. run_live.py calls prepare() to write the synthetic input files and the
 script copies, and evaluate() to check the results. The revit plugin holds the four skill

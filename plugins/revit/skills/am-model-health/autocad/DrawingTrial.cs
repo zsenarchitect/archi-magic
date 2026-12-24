@@ -71,16 +71,19 @@ internal static class DrawingTrial
         }
     }
 
-    private static Baseline ReadBaseline(Document document, Func<Target> inspect)
+    private static Baseline ReadBaseline(Document document, Func<Target> inspect, bool afterTrial = false)
     {
-        var identity = ReadDrawing(document);
+        var identity = ReadDrawing(document, afterTrial);
         return new Baseline(identity.Fingerprint, identity.Version, identity.FileName, identity.Digest, inspect());
     }
 
-    internal static (string Fingerprint, string Version, string FileName, string Digest) ReadDrawing(Document document)
+    internal static (string Fingerprint, string Version, string FileName, string Digest) ReadDrawing(Document document,
+        bool afterTrial = false)
     {
+        // AutoCAD leaves DBMOD set after it rolls a change back. So a check after our own trial cannot
+        // use DBMOD. It compares the drawing identity, the saved file and every old value.
         if (AcadApplication.DocumentManager.MdiActiveDocument != document
-            || Convert.ToInt32(AcadApplication.GetSystemVariable("DBMOD")) != 0)
+            || (!afterTrial && Convert.ToInt32(AcadApplication.GetSystemVariable("DBMOD")) != 0))
             throw new InvalidOperationException("Open the clean saved disposable drawing as the active document.");
 
         var database = document.Database;
@@ -140,6 +143,16 @@ internal static class DrawingTrial
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    // Edits through an open/close transaction inside the caller's transaction. AutoCAD sends the change
+    // events when this inner transaction ends. The outer transaction can still roll everything back.
+    internal static string RunEdit(Database database, Target target, Func<Transaction, Target, string> edit)
+    {
+        using var inner = database.TransactionManager.StartOpenCloseTransaction();
+        var observed = edit(inner, target);
+        inner.Commit();
+        return observed;
+    }
+
     private static void RunTrial(Document document, Baseline baseline, Func<Target> inspect,
         Func<Transaction, Target, string> edit)
     {
@@ -194,7 +207,7 @@ internal static class DrawingTrial
             using var transaction = database.TransactionManager.StartTransaction();
             try
             {
-                trialName = edit(transaction, baseline.Target);
+                trialName = RunEdit(database, baseline.Target, edit);
             }
             finally
             {
@@ -221,7 +234,7 @@ internal static class DrawingTrial
         var restored = false;
         try
         {
-            restored = ReadBaseline(document, inspect) == baseline;
+            restored = ReadBaseline(document, inspect, afterTrial: true) == baseline;
         }
         catch (System.Exception error) when (error is AcadException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {

@@ -125,7 +125,8 @@ def check(run, acad_version):
         if case.startswith("refuse"):
             add(case, "no trial ran", not {"measured", "unqualified", "unresolved", "kept"} & set(got), got)
         expected = NEW_STATE if case == "keep" else dict(OLD_STATE)
-        if case in ("undo", "refuse-dirty"):
+        # AutoCAD leaves DBMOD set after a rollback or an Undo.
+        if case in ("discard", "undo", "refuse-dirty"):
             expected.pop("dbmod")
         wrong = {key: state.get(key) for key, value in expected.items() if state.get(key) != value}
         add(case, "open drawing has the %s state" % ("new" if case == "keep" else "old"), not wrong, wrong)

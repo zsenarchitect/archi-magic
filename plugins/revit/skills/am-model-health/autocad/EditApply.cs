@@ -74,9 +74,12 @@ public static class EditApply
             return;
         }
 
-        CheckUnchanged(document, request, steps, targets);
+        if (!IsUnchanged(document, request, steps, targets, afterTrial: false, out var difference))
+            throw new InvalidOperationException("The drawing changed after the preview. " + difference);
         var trial = Run(document, steps, targets, _ => false);
-        var restored = IsUnchanged(document, request, steps, targets, out var difference);
+        // From here, an event is the sign of a change by something else: DBMOD stays set after the rollback.
+        using var watch = new ChangeWatch(document.Database);
+        var restored = IsUnchanged(document, request, steps, targets, afterTrial: true, out difference);
         var measured = restored && Matches(trial, targets);
         DrawingTrial.Write(editor, new { status = !restored || !trial.Clean ? "unresolved" : measured ? "measured" : "unqualified",
             baseline_restored = restored, difference, observed = trial.Observed, clean = trial.Clean,
@@ -92,11 +95,12 @@ public static class EditApply
         }
 
         // The user can take a long time to answer. Check everything again before the real edit.
-        CheckUnchanged(document, request, steps, targets);
+        if (watch.Changed || !IsUnchanged(document, request, steps, targets, afterTrial: true, out difference))
+            throw new InvalidOperationException("The drawing changed after the trial. Nothing was kept. " + difference);
         var kept = Run(document, steps, targets, attempt => Matches(attempt, targets) && attempt.Events.SetEquals(trial.Events));
         if (!kept.Committed)
         {
-            restored = IsUnchanged(document, request, steps, targets, out difference);
+            restored = IsUnchanged(document, request, steps, targets, afterTrial: true, out difference);
             DrawingTrial.Write(editor, new { status = restored ? "stopped" : "unresolved", changed = !restored,
                 reason = "The real edit did not match the trial. It was rolled back.", difference,
                 failure = kept.Failure });
@@ -174,19 +178,44 @@ public static class EditApply
 
     private static DrawingTrial.Target[] Inspect(List<Step> steps) => steps.Select(step => step.Inspect()).ToArray();
 
-    private static void CheckUnchanged(Document document, EditRequest request, List<Step> steps, DrawingTrial.Target[] targets)
+    // Notes any change of the drawing database between the trial and the answer of the user.
+    private sealed class ChangeWatch : IDisposable
     {
-        if (!IsUnchanged(document, request, steps, targets, out var difference))
-            throw new InvalidOperationException("The drawing changed after the preview. " + difference);
+        private readonly Database database;
+
+        internal bool Changed { get; private set; }
+
+        internal ChangeWatch(Database database)
+        {
+            this.database = database;
+            database.ObjectModified += OnChange;
+            database.ObjectAppended += OnChange;
+            database.ObjectReappended += OnChange;
+            database.ObjectUnappended += OnChange;
+            database.ObjectErased += OnErased;
+        }
+
+        private void OnChange(object sender, ObjectEventArgs args) => Changed = true;
+
+        private void OnErased(object sender, ObjectErasedEventArgs args) => Changed = true;
+
+        public void Dispose()
+        {
+            database.ObjectModified -= OnChange;
+            database.ObjectAppended -= OnChange;
+            database.ObjectReappended -= OnChange;
+            database.ObjectUnappended -= OnChange;
+            database.ObjectErased -= OnErased;
+        }
     }
 
     private static bool IsUnchanged(Document document, EditRequest request, List<Step> steps,
-        DrawingTrial.Target[] targets, out string difference)
+        DrawingTrial.Target[] targets, bool afterTrial, out string difference)
     {
         try
         {
-            // Compares the drawing identity, the saved file, DBMOD and every old value.
-            EditRequestInspection.CheckBaselines(document, request);
+            // Compares the drawing identity, the saved file, every old value and, before the trial, DBMOD.
+            EditRequestInspection.CheckBaselines(document, request, afterTrial);
             difference = Inspect(steps).SequenceEqual(targets) ? "" : "A reviewed target has a different state.";
         }
         catch (System.Exception error) when (error is AcadException or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -256,7 +285,7 @@ public static class EditApply
             try
             {
                 for (var index = 0; index < steps.Count; index++)
-                    observed.Add(steps[index].Edit(transaction, targets[index]));
+                    observed.Add(DrawingTrial.RunEdit(database, targets[index], steps[index].Edit));
                 if (commitWhen(Result()))
                 {
                     transaction.Commit();

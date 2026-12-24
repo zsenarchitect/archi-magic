@@ -49,9 +49,9 @@ public static class EditRequestInspection
         }
     }
 
-    internal static void CheckBaselines(Document document, EditRequest request)
+    internal static void CheckBaselines(Document document, EditRequest request, bool afterTrial = false)
     {
-        var active = DrawingTrial.ReadDrawing(document);
+        var active = DrawingTrial.ReadDrawing(document, afterTrial);
         if (Guid.Parse(active.Fingerprint) != request.DrawingFingerprint || Guid.Parse(active.Version) != request.DrawingVersion
             || active.Digest != request.FileSha256)
             throw new InvalidOperationException("The request does not match the clean active drawing and saved bytes.");

@@ -36,6 +36,9 @@ The user loads the DLL in AutoCAD with `NETLOAD`. AutoCAD can ask if it must loa
 8. Read the receipt beside the request (`<request>.<time>.receipt.jsonl`). The last line must have the status `kept` or `discarded`.
 9. The user checks the drawing and saves it.
 
+After a trial, AutoCAD marks the drawing as changed, also after Discard. When AutoCAD asks to save it, the user can select No.
+To apply one more request, save the drawing or open it again first.
+
 ## Limits
 
 - One request has at most 100 rows. A layer map uses one row for each object.
