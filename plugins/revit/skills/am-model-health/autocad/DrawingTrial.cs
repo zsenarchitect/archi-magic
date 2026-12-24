@@ -245,6 +245,18 @@ internal static class DrawingTrial
             expected_events_observed = expectedEvents, unexpected, overflow, events, failure });
     }
 
-    private static void Write(Editor editor, object message) =>
-        editor.WriteMessage("\n" + JsonSerializer.Serialize(message));
+    // When set, each message also goes to this file, so that a reader does not need the command window.
+    internal static TextWriter? Receipt { get; set; }
+
+    // Core Console has no file dialog.
+    internal static bool NoDialogs =>
+        Path.GetFileName(Environment.ProcessPath ?? "").Equals("accoreconsole.exe", StringComparison.OrdinalIgnoreCase);
+
+    internal static void Write(Editor editor, object message)
+    {
+        var line = JsonSerializer.Serialize(message);
+        editor.WriteMessage("\n" + line);
+        Receipt?.WriteLine(line);
+        Receipt?.Flush();
+    }
 }

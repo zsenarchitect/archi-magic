@@ -59,3 +59,7 @@ foreach (var test in invalid)
     throw new Exception("Accepted invalid request: " + test.Name);
 }
 Console.WriteLine($"Passed one valid mixed request and {invalid.Length} invalid request cases.");
+
+// Optional: check request files that build_edit_request.py made.
+foreach (var path in args)
+    Console.WriteLine($"Accepted {EditRequest.Parse(System.IO.File.ReadAllBytes(path)).Edits.Length} rows: {System.IO.Path.GetFileName(path)}");

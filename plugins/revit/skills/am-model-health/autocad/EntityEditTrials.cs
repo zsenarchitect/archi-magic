@@ -21,16 +21,7 @@ public static class EntityEditTrials
         if (layer.Status != PromptStatus.OK)
             return;
 
-        DrawingTrial.Run(document, () => InspectMap(document, selection.ObjectId, layer.StringResult),
-            (transaction, target) =>
-            {
-                var entity = (Entity)transaction.GetObject(target.Id, OpenMode.ForWrite);
-                entity.LayerId = target.RelatedId;
-                var actual = (LayerTableRecord)transaction.GetObject(entity.LayerId, OpenMode.ForRead);
-                var observed = DescribeLayer(actual);
-                entity.DowngradeOpen();
-                return observed;
-            });
+        DrawingTrial.Run(document, () => InspectMap(document, selection.ObjectId, layer.StringResult), EditMap);
     });
 
     [CommandMethod("AMCADTRYATTRFILL", CommandFlags.Modal)]
@@ -48,18 +39,29 @@ public static class EntityEditTrials
         if (text.Status != PromptStatus.OK)
             return;
 
-        DrawingTrial.Run(document, () => InspectAttribute(document, selection.ObjectId, tag.StringResult, text.StringResult),
-            (transaction, target) =>
-            {
-                var attribute = (AttributeReference)transaction.GetObject(target.Id, OpenMode.ForWrite);
-                attribute.TextString = target.After;
-                var observed = attribute.TextString;
-                attribute.DowngradeOpen();
-                return observed;
-            });
+        DrawingTrial.Run(document, () => InspectAttribute(document, selection.ObjectId, tag.StringResult, text.StringResult), EditAttribute);
     });
 
-    private static DrawingTrial.Target InspectMap(Document document, ObjectId entityId, string layerName)
+    internal static string EditMap(Transaction transaction, DrawingTrial.Target target)
+    {
+        var entity = (Entity)transaction.GetObject(target.Id, OpenMode.ForWrite);
+        entity.LayerId = target.RelatedId;
+        var actual = (LayerTableRecord)transaction.GetObject(entity.LayerId, OpenMode.ForRead);
+        var observed = DescribeLayer(actual);
+        entity.DowngradeOpen();
+        return observed;
+    }
+
+    internal static string EditAttribute(Transaction transaction, DrawingTrial.Target target)
+    {
+        var attribute = (AttributeReference)transaction.GetObject(target.Id, OpenMode.ForWrite);
+        attribute.TextString = target.After;
+        var observed = attribute.TextString;
+        attribute.DowngradeOpen();
+        return observed;
+    }
+
+    internal static DrawingTrial.Target InspectMap(Document document, ObjectId entityId, string layerName)
     {
         if (string.IsNullOrWhiteSpace(layerName) || layerName.Length > 255 || DrawingTrial.ReservedLayer(layerName))
             throw new InvalidOperationException("Select an existing nonreserved destination layer.");
@@ -84,7 +86,7 @@ public static class EntityEditTrials
             destination.ObjectId);
     }
 
-    private static DrawingTrial.Target InspectAttribute(Document document, ObjectId insertId, string tag, string text)
+    internal static DrawingTrial.Target InspectAttribute(Document document, ObjectId insertId, string tag, string text)
     {
         if (string.IsNullOrWhiteSpace(tag) || tag.Length > 255 || !EditRequest.LiteralAttribute(text))
             throw new InvalidOperationException("Use an existing tag and nonempty printable ASCII text without AutoCAD formatting codes.");
@@ -142,6 +144,6 @@ public static class EntityEditTrials
         return layer;
     }
 
-    private static string DescribeLayer(LayerTableRecord layer) => layer.Name + " [" + layer.Handle + "]";
+    internal static string DescribeLayer(LayerTableRecord layer) => layer.Name + " [" + layer.Handle + "]";
 
 }

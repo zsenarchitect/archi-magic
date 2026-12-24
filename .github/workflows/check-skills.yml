@@ -49,6 +49,17 @@ jobs:
           dotnet-version: '10.0.x'
       - name: AutoCAD request parser contract tests (offline, no Autodesk deps)
         run: dotnet run --project plugins/revit/skills/am-model-health/tests/autocad/ArchiMagic.AutoCAD.ContractTests.csproj
+      - name: AutoCAD plug-in compiles for AutoCAD 2026 and 2027
+        run: |
+          for v in 25.1.1 26.0.0; do
+            dotnet build plugins/revit/skills/am-model-health/autocad/ArchiMagic.AutoCAD.csproj -c Release \
+              -p:AutoCadNetVersion=$v -warnaserror -o "$RUNNER_TEMP/autocad-plugin/$v"
+          done
+      - name: Keep the AutoCAD plug-in DLLs
+        uses: actions/upload-artifact@v4
+        with:
+          name: autocad-plugin
+          path: ${{ runner.temp }}/autocad-plugin/*/ArchiMagic.AutoCAD.dll
       - name: Plugin content changes come with a version bump
         shell: pwsh
         env:

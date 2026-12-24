@@ -8,7 +8,7 @@ namespace ArchiMagic.AutoCAD;
 
 public static class PurgeTrial
 {
-    private const string Erased = "Erased";
+    internal const string Erased = "Erased";
 
     [CommandMethod("AMCADTRYPURGE", CommandFlags.Modal)]
     public static void TryPurge() => DrawingTrial.Execute(document =>
@@ -36,7 +36,7 @@ public static class PurgeTrial
             DrawingTrial.Run(document, () => InspectSymbol(document, kind.StringResult, name.StringResult), EraseTarget);
     });
 
-    private static DrawingTrial.Target InspectSymbol(Document document, string kind, string name)
+    internal static DrawingTrial.Target InspectSymbol(Document document, string kind, string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 255 || name.Contains('|'))
             throw new InvalidOperationException("Use an independent named symbol.");
@@ -96,7 +96,7 @@ public static class PurgeTrial
             kind + " purge" + ownership, ErasesTarget: true, OwnedBegin: begin, OwnedEnd: end);
     }
 
-    private static DrawingTrial.Target InspectEmptyText(Document document, ObjectId id)
+    internal static DrawingTrial.Target InspectEmptyText(Document document, ObjectId id)
     {
         using var transaction = document.Database.TransactionManager.StartOpenCloseTransaction();
         if (transaction.GetObject(id, OpenMode.ForRead) is not Entity entity
@@ -124,7 +124,7 @@ public static class PurgeTrial
             ErasesTarget: true);
     }
 
-    private static string EraseTarget(Transaction transaction, DrawingTrial.Target target)
+    internal static string EraseTarget(Transaction transaction, DrawingTrial.Target target)
     {
         var value = transaction.GetObject(target.Id, OpenMode.ForWrite);
         value.Erase();

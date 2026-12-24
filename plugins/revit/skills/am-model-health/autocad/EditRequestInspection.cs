@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Runtime;
@@ -12,23 +13,44 @@ public static class EditRequestInspection
     [CommandMethod("AMCADCHECKREQUEST", CommandFlags.Modal)]
     public static void CheckRequest() => DrawingTrial.Execute(document =>
     {
+        var request = SelectRequest(document, out _);
+        if (request is null)
+            return;
+
+        CheckBaselines(document, request);
+        document.Editor.WriteMessage("\n" + JsonSerializer.Serialize(new
+        {
+            status = "request_checked",
+            request_sha256 = request.RequestSha256,
+            row_count = request.Edits.Length,
+            transaction_started_for_write = false,
+        }));
+    });
+
+    internal static EditRequest? SelectRequest(Document document, out string path)
+    {
+        path = "";
         var selected = document.Editor.GetFileNameForOpen(new PromptOpenFileOptions("\nSelect a local edit request JSON file: ")
         {
             Filter = "JSON files (*.json)|*.json",
+            PreferCommandLine = DrawingTrial.NoDialogs,
         });
         if (selected.Status != PromptStatus.OK)
-            return;
+            return null;
 
-        EditRequest request;
+        path = selected.StringResult;
         try
         {
-            request = EditRequest.Parse(ReadRequest(selected.StringResult));
+            return EditRequest.Parse(ReadRequest(selected.StringResult));
         }
         catch (JsonException)
         {
             throw new InvalidOperationException("The edit request is not valid bounded JSON.");
         }
+    }
 
+    internal static void CheckBaselines(Document document, EditRequest request)
+    {
         var active = DrawingTrial.ReadDrawing(document);
         if (Guid.Parse(active.Fingerprint) != request.DrawingFingerprint || Guid.Parse(active.Version) != request.DrawingVersion
             || active.Digest != request.FileSha256)
@@ -38,15 +60,7 @@ public static class EditRequestInspection
         using var transaction = database.TransactionManager.StartOpenCloseTransaction();
         foreach (var row in request.Edits)
             CheckBaseline(database, transaction, row);
-
-        document.Editor.WriteMessage("\n" + JsonSerializer.Serialize(new
-        {
-            status = "request_checked",
-            request_sha256 = request.RequestSha256,
-            row_count = request.Edits.Length,
-            transaction_started_for_write = false,
-        }));
-    });
+    }
 
     private static byte[] ReadRequest(string path)
     {
@@ -101,6 +115,6 @@ public static class EditRequestInspection
             throw new InvalidOperationException("The reviewed original value or owner changed for handle " + row.Handle.ToString("X") + ".");
     }
 
-    private static ObjectId Resolve(Database database, ulong handle) =>
+    internal static ObjectId Resolve(Database database, ulong handle) =>
         database.GetObjectId(false, new Handle(unchecked((long)handle)), 0);
 }
