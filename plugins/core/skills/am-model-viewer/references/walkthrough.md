@@ -70,7 +70,8 @@ Both rooms stay named as its sources. Partial overlaps and crossings split
 at the joint first. Corridor surfaces make no walls. Partition lines
 become walls too.
 
-Walls, ceiling and signs show only while the page follows a person.
+Walls, ceiling and signs show only at eye level: follow mode, a tour
+eye-level shot and the eye-level still.
 The model views keep the flat plan, unchanged.
 
 Each room gets one door. The door sits on the longest corridor-facing

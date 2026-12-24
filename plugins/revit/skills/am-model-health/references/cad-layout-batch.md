@@ -40,7 +40,35 @@ A dimension value is stored as text in the mapped parameter. It does not drive g
 
 The rollback probe and the Keep run write the planned values in the creation transaction. Each value reads back in the same run. A missing element, a read-only parameter, or an unequal readback rolls the run back. The offline verifier checks the `metadata_readback` receipt against the reviewed plan. It also checks each provenance tag payload. Probe records from before this change do not verify. Run a fresh preview and a fresh rollback probe.
 
-The DWG text extraction step is not part of this path yet. Supply reviewed records from a source that a person checked. Do not claim that Revit read the text from the linked DWG.
+Revit does not read the text from the linked DWG in this path. Do not claim that it does. Get the text from a DXF copy of the drawing with the steps below, or supply records that a person checked.
+
+## Text from the drawing
+
+`scripts/cad_text_records.py` reads room names, door tags, dimensions, and notes from a DXF file. DXF is the text exchange format of AutoCAD. The command needs local Python with ezdxf 1.4.5. It does not use Revit.
+
+1. Make a DXF copy of the exact DWG that Revit links. In AutoCAD, save a copy as DXF. As an alternative, use the `-ToDxf` mode of `am-autocad-scripting`.
+2. Save the linked DWG read to a JSON file. Use the read with the reviewed mapping and room points, with status `ok`. See [cad-layout-preview.md](cad-layout-preview.md).
+3. Ask the user which drawing layers hold which text. Write a roles file. Each key is a layer name. Add `#` and an attribute tag to select one block attribute (a text field of a block).
+
+```json
+{"layers":{"A-ROOM-NAME":{"source_kind":"room_name","target_kind":"room"},
+"A-DOOR-TAG#MARK":{"source_kind":"tag","target_kind":"door"},
+"A-NOTE":{"source_kind":"note","target_kind":"room"},
+"A-DIMS":{"source_kind":"dimension","target_kind":"wall"}},
+"max_distance_mm":1000}
+```
+
+4. Run `python scripts/cad_text_records.py extract plan.dxf --read read.json --roles roles.json --out review.json`. Exit 0 means that all rows matched. Exit 1 means that some rows need review. Exit 2 means that the command stopped.
+5. Show the user the `transform`, the `notes`, the `rules`, and each row. Each row gives the text, the layer, the position in internal-axis millimetres, and the target.
+6. Set `decision` to `accept` or `skip` for each row, as the user answers. Do this for `matched` rows also. To accept a `review_required` row, set the correct `target_key` from `targets`. Type the `text` if it is empty.
+7. Run `python scripts/cad_text_records.py build review.json --read read.json --out metadata.json`. The command stops if a row has no decision, a target is not known, two values conflict, or the Revit read changed.
+8. Add the content of `metadata.json` to the preview request as `metadata`. Then run a fresh preview and a fresh rollback probe.
+
+The command does not assume the units, origin, or rotation of the link. It calculates the transform from the wall, door, and room lines of the Revit read. Each line must match within 2 mm. The command stops when the lines do not fit, or when a symmetric layout fits more than one transform.
+
+A room row matches when the text point is inside one room. A door or wall row matches when one target is nearer than `max_distance_mm`. A text outside every room, on a room edge, or with a second text for the same target stays `review_required`. A dimension row always stays `review_required`. The text point is the insertion point of the text, so check long labels near a wall.
+
+Limits: the command reads model space only. It does not read paper space, external references, multileaders, tables, or constant block attributes. The `notes` list counts what it skipped. These steps are tested with synthetic DXF files and a synthetic Revit read only. They are not verified with a live Revit read or a DXF from AutoCAD.
 
 ## Provenance tags
 

@@ -24,6 +24,8 @@ Seven shots play in about 75 s:
 6. Following a person: the camera rides behind a nurse.
 7. The plan and its numbers: plan view with heat focus.
 
+With foot traffic, each eye-level shot walks the floor and looks ahead.
+
 Camera rules come from the pilot.
 Eye height is 5.2 ft.
 The lens is 46 degrees.
@@ -33,6 +35,7 @@ Each shot fades for 0.35 s at both edges.
 One caption shows per shot.
 Side panels step aside during the tour.
 People within 3 ft of an eye-level camera are not drawn.
+Eye-level shots and the eye still show the generated walls, ceiling and signs.
 Heading turns cap at 35 degrees per second.
 Press Esc to stop.
 Esc restores the view, clock and heat state from before the tour.
@@ -98,7 +101,7 @@ Click **slides** for one PDF.
 The fixed views are plan, axon and eye level.
 Plan is a parallel top view.
 Axon is a parallel isometric view.
-Eye level stands at the lobby and looks at the station.
+Eye level stands where the arrival shot starts.
 Each render is 1920 by 1080 px.
 The stats card and legend draw under each still.
 A page stands alone in a deck.
@@ -111,6 +114,37 @@ The PDF writer is `buildPdf` in the core.
 It embeds JPEG bytes and writes a plain PDF 1.4 file.
 A page with no JPEG stops the export with an error.
 A silent empty slide is worse than a loud error.
+
+## One command: page, video and stills
+
+```
+node "<this skill dir>\scripts\share-pack.mjs" <model.json> <out folder> --deny "<client name>"
+```
+
+The input is a model JSON file from the Revit or Rhino exporter.
+The export is a separate step.
+The command writes these files:
+
+- `public.json`: a public copy of the model.
+- `page.html`: the page to publish.
+- `tour.mp4`: the tour, about 75 s. A browser with no MP4 support writes `tour.webm`.
+- `stills.pdf`: plan, axon and eye-level stills.
+
+The public copy keeps geometry, colours, known category words and numbers.
+It drops names, families, levels, layers, parameters, notes and captions.
+It drops station names and team names.
+A check reads the public copy and the PDF text before the command reports success.
+`--deny <word>` adds a word that no output text can hold.
+Give it for each client, office or project name.
+`--title <text>` sets the title. The default is `Model`.
+The check reads no pixels. Look at the video and the stills.
+
+The command needs Playwright and a local browser.
+Chrome or Edge can record MP4.
+`--browser <path>` selects a browser program.
+With no browser, the command prints one line and writes nothing.
+The command publishes nothing. The user publishes `page.html`.
+See [public-embed.md](../recipes/public-embed.md).
 
 ## Test hooks
 
@@ -141,5 +175,7 @@ Not verified:
   WebM is the fallback, and the toast names the format.
 - The tour feel in a real browser tab.
   Shot timing and captions need a human look.
+- The one command on Windows, with a real GPU, or on a real Revit or Rhino export.
+  It was run on a synthetic floor with software graphics.
 - Stills on a model with no foot traffic.
   The views render; the card and legend stay empty.

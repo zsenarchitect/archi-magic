@@ -143,6 +143,15 @@ def test_runner_runs_a_fake_skill_script():
     assert result is None and "no AM_RESULT" in error
 
 
+def test_run_skill_source_keeps_the_result_when_a_command_takes_stdout():
+    runner = load_module("skill_runner", live.RUNNER)
+    line = "print('AM_RESULT {\"status\": \"ok\"}')\n"
+    for before in ("import io, sys\nsys.stdout = io.StringIO()\n",
+                   "import sys\nsys.stdout.write('Importing...')\n"):
+        result, error, _ = runner.run_skill_source(before + line, None, {})
+        assert error is None and result == {"status": "ok"}
+
+
 def test_make_runner_points_at_one_skill():
     with tempfile.TemporaryDirectory() as d:
         dest = live.make_runner("am-rhino-area-report", os.path.join(d, "skill.py"),
@@ -330,3 +339,112 @@ def test_exit_row_warns_only_when_all_scripts_are_done():
     assert live.exit_row(False, True)[1] == "WARN"
     assert live.exit_row(False, False)[1] == "FAIL"
     assert live.exit_row(True, False)[1] == "FAIL"
+
+
+# -- am-revit2rhino and am-rhino2revit cases (transfer_cases.py) --
+
+cases = live.transfer_cases
+
+
+def test_transfer_scripts_exist_and_every_case_has_a_check():
+    assert cases.missing_files(live.REPO_ROOT) == []
+    names = [c[0] for c in cases.cases("w")]
+    assert sorted(names) == sorted(cases.CHECKS) and len(names) == len(set(names))
+    for rel_path in cases.SCRIPTS:
+        assert any(c[1] == rel_path for c in cases.cases("w")), rel_path
+
+
+def test_prepare_writes_inputs_and_one_script_for_each_case():
+    with tempfile.TemporaryDirectory() as work:
+        scripts = cases.prepare(live.REPO_ROOT, work, live.make_runner, live.set_lines)
+        assert len(scripts) == len(cases.cases(work))
+        for path in scripts:
+            with open(path, encoding="utf-8") as f:
+                compile(f.read(), path, "exec")
+        runner = load_script(os.path.join(work, "mesh_build.py"))
+        assert runner.INPUTS["batch_path"] == os.path.join(work, "data-batch.json")
+        assert os.path.isfile(runner.INPUTS["batch_path"])
+        assert load_script(os.path.join(work, "doc_check.py")).STEP == "doc_check"
+        assert os.path.isfile(os.path.join(work, "data-locked.3dm.rhl"))
+
+
+def test_missing_revit_plugin_gives_one_skip_line():
+    with tempfile.TemporaryDirectory() as root:
+        assert cases.prepare(root, root, live.make_runner, live.set_lines) == []
+        rows = cases.evaluate(root, root)
+    assert len(rows) == 1 and rows[0][1] == "SKIP"
+    assert rows[0][2].startswith("skipped:") and "\n" not in rows[0][2]
+
+
+def test_batch_matches_the_planner_of_the_skill():
+    planner = load_script(os.path.join(live.REPO_ROOT, os.path.dirname(cases.BUILD),
+                                       "revit_mesh_batches.py"))
+    batch = cases.make_batch("Meters")
+    for item, source in zip(batch["items"], cases.MESH_ITEMS):
+        real = planner.convert_element(
+            {"id": source["id"], "name": source["name"], "category": source["category"],
+             "mesh": {"vertices": source["vertices"], "indices": source["faces"]}},
+            1.0, "From Revit")
+        assert item == real
+
+
+def test_id_map_suits_the_tag_script():
+    helper = load_script(cases.HELPER)
+    mapping = helper.make_id_map([{"rhino_id": "b"}, {"rhino_id": "a"}])
+    assert mapping == {"a": 700001, "b": 700002, helper.MISSING_ID: 700003}
+    tagger = load_script(os.path.join(live.REPO_ROOT, cases.TAG))
+    assert len(tagger.pairs(mapping)) == 3
+
+
+def good_transfer_results(work):
+    """Write the result files that a correct run gives."""
+    import json
+
+    def put(name, value):
+        with open(os.path.join(work, name), "w", encoding="utf-8") as f:
+            json.dump(value, f)
+
+    meshes = [dict(rhino_id=str(i["id"]), layer=i["layer"], source_revit_id=str(i["id"]),
+                   vertices=i["vertices"], faces=i["faces"]) for i in cases.MESH_ITEMS]
+    put("data-read-meshes.json", {"objects": meshes})
+    put("data-read-surface.json", {"objects": [{"vertices": [0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 3, 0],
+                                                "faces": [0, 1, 2, 0, 2, 3]}]})
+    dwg = {"status": "ok", "added": 2, "unit": "Meters", "diagonal": 13.0,
+           "bbox": {"min": [30, 0, 0], "max": [33, 4, 12]}}
+    built = {"status": "ok", "unit": "Meters", "added": 2, "skipped": 0, "failed": 0}
+    results = {
+        "mesh_build": built,
+        "mesh_build_again": dict(built, added=0, skipped=2),
+        "mesh_build_wrong_unit": {"status": "units_differ", "batch_unit": "Millimeters"},
+        "mesh_build_to_file": dict(built, written="t.3dm"),
+        "mesh_build_locked_file": {"status": "locked"},
+        "read_nothing_selected": {"status": "nothing_selected"},
+        "read_meshes": {"status": "ok", "objects": 2, "triangles": 3, "unit": "Meters"},
+        "read_surface": {"status": "ok", "objects": 1, "skipped": {"Curve": 1}},
+        "id_map": {"mapped": 3},
+        "tag_ids": {"status": "ok", "tagged": 2, "missing": ["x"]},
+        "doc_check": {"tagged": 2, "wrong_tags": [], "objects": 5, "target_objects": 2,
+                      "target_unit": "Meters"},
+        "dwg_fixture": {"dwg": "s.dwg"},
+        "dwg_import_wrong_unit": {"status": "units_differ", "dwg_unit": "Millimeters"},
+        "dwg_import": dwg,
+        "dwg_import_to_file": dict(dwg, readback_objects=2, written="d.3dm"),
+        "dwg_import_locked_file": {"status": "locked"},
+    }
+    for name, result in results.items():
+        put(name + ".json", {"ok": True, "result": result})
+    return put, results
+
+
+def test_transfer_checks_pass_on_expected_results_and_fail_on_wrong_ones():
+    with tempfile.TemporaryDirectory() as work:
+        assert [r[1] for r in cases.evaluate(live.REPO_ROOT, work)] == ["FAIL"] * len(cases.CHECKS)
+        put, results = good_transfer_results(work)
+        rows = cases.evaluate(live.REPO_ROOT, work)
+        assert [r[1] for r in rows] == ["PASS"] * len(cases.CHECKS), rows
+        put("dwg_import.json", {"ok": True, "result": dict(results["dwg_import"], diagonal=13000.0)})
+        put("mesh_build_again.json", {"ok": True, "result": results["mesh_build"]})
+        put("tag_ids.json", {"ok": False, "error": "Traceback: boom"})
+        put("data-read-surface.json", {"objects": []})
+        failed = {r[0] for r in cases.evaluate(live.REPO_ROOT, work) if r[1] == "FAIL"}
+        assert failed == {"dwg_import", "mesh_build_again", "tag_ids", "read_surface"}

@@ -381,6 +381,9 @@ def dxf_worker(snapshot, *, graph=False):
         name = text_value(layout.name)
         path = text_value(entity.dxf.xref_path)
         flagged = entity.is_xref or entity.is_xref_overlay
+        if not flagged and path == name:
+            # AutoCAD writes the block name in group 1 of a normal block (seen live, AutoCAD 2027).
+            path = ""
         if flagged or path:
             row = {"name": name, "path": path, "flags_consistent": bool(path) == flagged}
             if graph:

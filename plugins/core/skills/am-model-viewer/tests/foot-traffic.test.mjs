@@ -404,3 +404,15 @@ test('template: heat in the floor shader, card, timeline, station tags, hooks', 
     && CORE_SRC.includes('Tipping 2010') && CORE_SRC.includes('California Title 22')
     && CORE_SRC.includes('MIL-HDBK-1191'), 'defaults carry their sources');
 });
+
+test('advance: the same state as step, with no results object', () => {
+  const stepped = createFootTrafficSim({ data: planData() });
+  const advanced = createFootTrafficSim({ data: planData() });
+  for (let i = 0; i < 1800; i++) {
+    stepped.step(0.5);
+    assert.equal(advanced.advance(0.5), undefined);
+  }
+  assert.deepEqual(advanced.people(), stepped.people());
+  assert.deepEqual(advanced.card(), stepped.card());
+  assert.deepEqual(advanced.heatData(), stepped.heatData());
+});

@@ -46,13 +46,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\am-run-watched.ps1')
 
 function Find-AccoreConsole {
-    # Newest AutoCAD year first. -Base is a test hook.
-    param([string]$Base = '')
+    # Newest AutoCAD year first, or only -Year when it is not 0. -Base is a test hook.
+    param([string]$Base = '', [int]$Year = 0)
     if (-not $Base) { $Base = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Autodesk' }
     if (-not (Test-Path -LiteralPath $Base)) { return $null }
     $found = @()
     foreach ($d in @(Get-ChildItem -LiteralPath $Base -Directory -ErrorAction SilentlyContinue)) {
-        if ($d.Name -match '^AutoCAD\s+(\d{4})') {
+        if ($d.Name -match '^AutoCAD\s+(\d{4})' -and ($Year -eq 0 -or [int]$Matches[1] -eq $Year)) {
             $exe = Join-Path $d.FullName 'accoreconsole.exe'
             if (Test-Path -LiteralPath $exe) { $found += [pscustomobject]@{ Year = [int]$Matches[1]; Path = $exe } }
         }
@@ -407,8 +407,9 @@ function Invoke-CadAudit {
     $py = Get-Command py.exe -ErrorAction SilentlyContinue
     if (-not $py) { return [ordered]@{ status = 'skipped'; reason = 'py.exe not found' } }
     $outJson = $Dxf + '.audit.json'
-    & $py.Source -3 -I $audit $Dxf --output $outJson | Out-Null
-    return [ordered]@{ status = $(if ($LASTEXITCODE -le 1) { 'done' } else { 'failed' }); exit_code = $LASTEXITCODE; report = $outJson }
+    # Not -I: it hides the script folder (cad_file_inventory.py) and user packages (ezdxf).
+    & $py.Source -3 -E -B $audit $Dxf --output $outJson | Out-Null
+    return [ordered]@{ status = $(if ($LASTEXITCODE -in 0, 1, 3) { 'done' } else { 'failed' }); exit_code = $LASTEXITCODE; report = $outJson }
 }
 
 if ($LoadOnly) { return }

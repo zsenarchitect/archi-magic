@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Live Rhino harness: last script before _-Exit (issue #381).
 
-The fixture changes the document, so _-Exit would ask to save it and wait for a click.
+The fixture and the transfer cases change the document, so _-Exit would ask to save it and wait for a click.
 This script marks the harness document as unchanged. It runs only in the Rhino that
 run_live.py started, on its new document that has no file. It never saves.
 run_live.py replaces the OUT_BASE line. The file <OUT_BASE>.json tells it that all
