@@ -24,7 +24,7 @@ Related skills: `am-autocad-draw` draws a new DXF with no AutoCAD. `am-model-hea
 | The audit needs exact data (for example the xref paths that LibreDWG drops) | `acad-batch.ps1 -ToDxf -CadAudit`: AutoCAD writes a DXF copy, then `dwg_cad_audit.py` reads it |
 | Audit and purge, DWG to DXF, plot to PDF with real AutoCAD | `acad-batch.ps1` |
 | A quick look with AutoCAD itself (layers, blocks, xref found or missing) | `acad-batch.ps1 -Inventory` (minimal; it does not replace the audit) |
-| Edit the drawing the user has open, with Keep and Discard | Not this skill. RFC 001 Phase 2 plug-in |
+| Rename or map layers, change Xref paths, fill attributes or purge in the open drawing, with Keep and Discard | The AutoCAD plug-in. Read [references/dwg-edit.md](references/dwg-edit.md) |
 
 ## Rules
 
@@ -71,7 +71,7 @@ What it does:
 
 Exit codes: 0 PASS, 1 FAIL, 2 the check cannot run. `-AcadYear 0` (default) takes the newest AutoCAD.
 
-Limits: the audit reads a DXF copy, not the DWG itself. A PASS on 2027 does not qualify 2026. No AutoCAD add-in runs, so the .NET version has no effect on this check. The files of a real AutoCAD 2027 run (2026-12-23) pass after a fix in the audit. A full run with the fix is not verified.
+Limits: the audit reads a DXF copy, not the DWG itself. A PASS on 2027 does not qualify 2026. No AutoCAD add-in runs, so the .NET version has no effect on this check. Verified on AutoCAD 2027 (2026-12-24): 29 of 29 checks pass.
 
 ## Modes
 
@@ -94,12 +94,14 @@ Exit codes: 0 all ok, 1 an item failed, 2 bad input or no mode, 4 timeout.
 
 ## Verified
 
-- Windows PowerShell 5.1: `tests/test-acad-batch.ps1` (33 checks: .scr text, path quoting, JSON summary, watchdog with a sleeping stub child, no save in the inventory script, plan mode runs nothing).
+- Windows PowerShell 5.1: `tests/test-acad-batch.ps1` (34 checks: .scr text, path quoting, JSON summary, watchdog with a sleeping stub child, no save in the inventory script, plan mode runs nothing).
 - AutoCAD 2027 (accoreconsole 26.0.118), live, 2026-12-13: `-Inventory` on a scratch text file named `.dwg` in `%TEMP%`. Core Console stopped at start with `FATAL ERROR: ASC initialization failed` (the Autodesk sign-in or licence component). The script reported `failed`, the log problem, `source_unchanged: true`, and left no process. `acad.exe` was never started.
+- AutoCAD 2027, live, 2026-12-24: `qualify-dwg-audit.ps1` passed all 29 checks. This covers `-ToDxf` on two small DWG files, and the audit on the DXF copies. The sources did not change.
+- AutoCAD 2027, live, 2026-12-24: `qualify-dwg-edit.ps1` passed all 42 checks in Core Console: eight kinds of edit, with Keep, Discard, Undo, Cancel and four refusals.
 
 ## Not verified
 
-- A real run of `-Inventory`, `-AuditPurge`, `-ToDxf` and `-PlotPdf` on a DWG. The scratch DWG could not be made, because Core Console did not start on this PC (see Verified). The LISP inventory, the `DXFOUT` and `-PLOT` prompt order, and `-CadAudit` on a real DXF are untested. `-PlotPdf` is the least certain: its prompts differ by AutoCAD version.
+- A real run of `-Inventory`, `-AuditPurge` and `-PlotPdf` on a DWG, and `-ToDxf` on a project DWG. The LISP inventory and the `-PLOT` prompt order are untested. `-PlotPdf` is the least certain: its prompts differ by AutoCAD version.
 - To verify: sign in to AutoCAD once as the user, then run the modes on a scratch DWG made with `-Inventory` of the default template copy.
 
 ## House rules (all am-* skills)

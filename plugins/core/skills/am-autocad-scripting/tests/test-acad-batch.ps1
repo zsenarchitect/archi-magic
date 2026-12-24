@@ -76,6 +76,9 @@ try {
     $r2 = Invoke-AcadChild -ExePath $ps -Arguments @('-NoProfile', '-Command', 'Write-Output hello-child') -LogPath $log2 -TimeoutSec 60
     Assert-That 'normal child exits 0, no timeout' ($r2.TimedOut -eq $false -and $r2.ExitCode -eq 0)
     Assert-That 'log holds the child output' ((Get-Content $log2 -Raw) -match 'hello-child')
+    $log3 = Join-Path $tmp 'where.log'
+    $null = Invoke-AcadChild -ExePath $ps -Arguments @('-NoProfile', '-Command', '(Get-Location).Path') -LogPath $log3 -TimeoutSec 60
+    Assert-That 'child starts in the log folder, not in the folder of the caller' ((Get-Content $log3 -Raw) -match [regex]::Escape((Split-Path -Leaf $tmp)))
     $u = Join-Path $tmp 'u16.log'
     [IO.File]::WriteAllText($u, "ok`r`nFATAL ERROR:  ASC initialization failed`r`n", [Text.Encoding]::Unicode)
     Assert-That 'UTF-16 log: fatal error line is found' (@(Read-LogProblems $u).Count -eq 1)

@@ -40,32 +40,75 @@ public static class XrefRepathTrial
         if (path.Status != PromptStatus.OK)
             return;
 
-        using var directories = HoldDirectories(document.Database.Filename, root.StringResult, path.StringResult);
-        using var targetFile = OpenTarget(document.Database.Filename, root.StringResult, path.StringResult);
-        var digest = Convert.ToHexString(SHA256.HashData(targetFile));
-        var reviewedState = ReadSelected(document, selection.ObjectId).State;
-        DrawingTrial.Run(document, () =>
+        using var repath = new Repath(document, selection.ObjectId, root.StringResult, path.StringResult);
+        DrawingTrial.Run(document, repath.Inspect, repath.Edit);
+    });
+
+    // Holds the proposed target file and its directories from the review to the end of the edit.
+    internal sealed class Repath : IDisposable
+    {
+        private readonly Document document;
+        private readonly ObjectId insertId;
+        private readonly string root;
+        private readonly string path;
+        private readonly string digest;
+        private readonly XrefState reviewedState;
+        private readonly DirectoryHandles directories;
+        private readonly FileStream targetFile;
+
+        internal Repath(Document document, ObjectId insertId, string root, string path)
         {
-            VerifyTarget(document.Database.Filename, root.StringResult, path.StringResult, targetFile);
-            var current = ReadSelected(document, selection.ObjectId);
-            if (current.State != reviewedState || current.Path == path.StringResult)
+            this.document = document;
+            this.insertId = insertId;
+            this.root = root;
+            this.path = path;
+            directories = HoldDirectories(document.Database.Filename, root, path);
+            FileStream? opened = null;
+            try
+            {
+                opened = OpenTarget(document.Database.Filename, root, path);
+                digest = Convert.ToHexString(SHA256.HashData(opened));
+                reviewedState = ReadSelected(document, insertId).State;
+                targetFile = opened;
+            }
+            catch
+            {
+                opened?.Dispose();
+                directories.Dispose();
+                throw;
+            }
+        }
+
+        internal DrawingTrial.Target Inspect()
+        {
+            VerifyTarget(document.Database.Filename, root, path, targetFile);
+            var current = ReadSelected(document, insertId);
+            if (current.State != reviewedState || current.Path == path)
                 throw new InvalidOperationException("The Xref state changed or already stores the proposed path.");
 
             return new DrawingTrial.Target(current.RecordId, current.RecordId.Handle.ToString(), current.Path,
-                path.StringResult, "Direct Xref " + selection.ObjectId.Handle + ", " + current.State.Status
+                path, "Direct Xref " + insertId.Handle + ", " + current.State.Status
                 + (current.State.Overlay ? ", overlay" : ", attachment") + ", target SHA-256 " + digest);
-        }, (transaction, target) =>
+        }
+
+        internal string Edit(Transaction transaction, DrawingTrial.Target target)
         {
             var record = (BlockTableRecord)transaction.GetObject(target.Id, OpenMode.ForWrite);
             record.PathName = target.After;
             var observed = record.PathName;
             record.DowngradeOpen();
-            VerifyTarget(document.Database.Filename, root.StringResult, path.StringResult, targetFile);
+            VerifyTarget(document.Database.Filename, root, path, targetFile);
             if (ReadState(document.Database, record) != reviewedState)
-                throw new InvalidOperationException("The Xref resolved or loaded state changed during the path trial.");
+                throw new InvalidOperationException("The Xref resolved or loaded state changed during the path edit.");
             return observed;
-        });
-    });
+        }
+
+        public void Dispose()
+        {
+            targetFile.Dispose();
+            directories.Dispose();
+        }
+    }
 
     private static (ObjectId RecordId, string Path, XrefState State) ReadSelected(Document document, ObjectId insertId)
     {

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Runtime;
@@ -12,33 +13,11 @@ public static class EditRequestInspection
     [CommandMethod("AMCADCHECKREQUEST", CommandFlags.Modal)]
     public static void CheckRequest() => DrawingTrial.Execute(document =>
     {
-        var selected = document.Editor.GetFileNameForOpen(new PromptOpenFileOptions("\nSelect a local edit request JSON file: ")
-        {
-            Filter = "JSON files (*.json)|*.json",
-        });
-        if (selected.Status != PromptStatus.OK)
+        var request = SelectRequest(document, out _);
+        if (request is null)
             return;
 
-        EditRequest request;
-        try
-        {
-            request = EditRequest.Parse(ReadRequest(selected.StringResult));
-        }
-        catch (JsonException)
-        {
-            throw new InvalidOperationException("The edit request is not valid bounded JSON.");
-        }
-
-        var active = DrawingTrial.ReadDrawing(document);
-        if (Guid.Parse(active.Fingerprint) != request.DrawingFingerprint || Guid.Parse(active.Version) != request.DrawingVersion
-            || active.Digest != request.FileSha256)
-            throw new InvalidOperationException("The request does not match the clean active drawing and saved bytes.");
-
-        var database = document.Database;
-        using var transaction = database.TransactionManager.StartOpenCloseTransaction();
-        foreach (var row in request.Edits)
-            CheckBaseline(database, transaction, row);
-
+        CheckBaselines(document, request);
         document.Editor.WriteMessage("\n" + JsonSerializer.Serialize(new
         {
             status = "request_checked",
@@ -47,6 +26,41 @@ public static class EditRequestInspection
             transaction_started_for_write = false,
         }));
     });
+
+    internal static EditRequest? SelectRequest(Document document, out string path)
+    {
+        path = "";
+        var selected = document.Editor.GetFileNameForOpen(new PromptOpenFileOptions("\nSelect a local edit request JSON file: ")
+        {
+            Filter = "JSON files (*.json)|*.json",
+            PreferCommandLine = DrawingTrial.NoDialogs,
+        });
+        if (selected.Status != PromptStatus.OK)
+            return null;
+
+        path = selected.StringResult;
+        try
+        {
+            return EditRequest.Parse(ReadRequest(selected.StringResult));
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException("The edit request is not valid bounded JSON.");
+        }
+    }
+
+    internal static void CheckBaselines(Document document, EditRequest request, bool afterTrial = false)
+    {
+        var active = DrawingTrial.ReadDrawing(document, afterTrial);
+        if (Guid.Parse(active.Fingerprint) != request.DrawingFingerprint || Guid.Parse(active.Version) != request.DrawingVersion
+            || active.Digest != request.FileSha256)
+            throw new InvalidOperationException("The request does not match the clean active drawing and saved bytes.");
+
+        var database = document.Database;
+        using var transaction = database.TransactionManager.StartOpenCloseTransaction();
+        foreach (var row in request.Edits)
+            CheckBaseline(database, transaction, row);
+    }
 
     private static byte[] ReadRequest(string path)
     {
@@ -101,6 +115,6 @@ public static class EditRequestInspection
             throw new InvalidOperationException("The reviewed original value or owner changed for handle " + row.Handle.ToString("X") + ".");
     }
 
-    private static ObjectId Resolve(Database database, ulong handle) =>
+    internal static ObjectId Resolve(Database database, ulong handle) =>
         database.GetObjectId(false, new Handle(unchecked((long)handle)), 0);
 }
