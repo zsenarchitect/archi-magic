@@ -241,7 +241,9 @@ function Test-OutputFolder {
 function Invoke-AcadChild {
     # Runs one child process with a watchdog. On timeout, ends that child tree only.
     param([string]$ExePath, [string[]]$Arguments, [string]$LogPath, [int]$TimeoutSec = 300)
-    $r = Invoke-CliWatched -Exe $ExePath -ArgumentString (@($Arguments) -join ' ') -TimeoutSec $TimeoutSec -StdoutFile $LogPath
+    # AutoCAD writes an ErrorReports folder in its start folder. Keep it beside the log.
+    $r = Invoke-CliWatched -Exe $ExePath -ArgumentString (@($Arguments) -join ' ') -TimeoutSec $TimeoutSec -StdoutFile $LogPath `
+        -WorkingDirectory ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($LogPath)))
     $code = $null
     if (-not $r.TimedOut) { $code = $r.ExitCode }
     return [pscustomobject]@{ ExitCode = $code; TimedOut = $r.TimedOut; Seconds = $r.ElapsedSec; LogPath = $LogPath; Pid = $r.ProcId }

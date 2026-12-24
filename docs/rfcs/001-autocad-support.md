@@ -32,6 +32,7 @@ archi-magic currently interfaces with Revit and Rhino. Many architectural office
 - **Layer Mapping and Renaming**: compute old/new layer mapping with preview table.
 - **Xref Path Repathing**: repath absolute network drive letters to relative or cloud-synchronized paths.
 - **Purge Candidates**: identify and purge unused layers, blocks, dimension styles, and empty text notes.
+- **Implementation (2026-12-24)**: `AMCADAPPLYREQUEST` applies one reviewed request: preview, rollback trial, then Keep or Discard. It never saves. `qualify-dwg-edit.ps1` checks it on a real AutoCAD. See `plugins/core/skills/am-autocad-scripting/references/dwg-edit.md`.
 - **Safety Rule**: No DWG modification is written directly without dry-run comparison and explicit user approval in the CAD viewport.
 
 ### Phase 3: CAD-to-BIM Hand-off (Issue #166)

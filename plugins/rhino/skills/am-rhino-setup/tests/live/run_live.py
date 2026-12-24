@@ -15,7 +15,7 @@ Route: the RhinoCode fallback of am-rhino-setup (the Rhino command _-RunPythonSc
        results against EXPECTED, the fixture values.
        After the read-only scripts, transfer_cases.py runs the Rhino scripts of am-revit2rhino
        and am-rhino2revit. They change only the harness document and files in the work folder.
-       `dwg_import` is not verified live. They are skipped when the revit plugin is missing.
+       They are skipped when the revit plugin is missing.
        When Rhino does not close itself after the last script, the harness ends its own
        process and prints WARN. The skill results are complete at that point.
 Exit:  0 all checks pass (WARN is not a failure) or skipped, 1 a check failed or Rhino gave no result.

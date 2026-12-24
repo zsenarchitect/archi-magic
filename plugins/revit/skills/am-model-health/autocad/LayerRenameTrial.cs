@@ -19,17 +19,19 @@ public static class LayerRenameTrial
         if (to.Status != PromptStatus.OK)
             return;
 
-        DrawingTrial.Run(document, () => Inspect(document, from.StringResult, to.StringResult), (transaction, target) =>
-        {
-            var layer = (LayerTableRecord)transaction.GetObject(target.Id, OpenMode.ForWrite);
-            layer.Name = target.After;
-            var observed = layer.Name;
-            layer.DowngradeOpen();
-            return observed;
-        });
+        DrawingTrial.Run(document, () => Inspect(document, from.StringResult, to.StringResult), Edit);
     });
 
-    private static DrawingTrial.Target Inspect(Document document, string oldName, string newName)
+    internal static string Edit(Transaction transaction, DrawingTrial.Target target)
+    {
+        var layer = (LayerTableRecord)transaction.GetObject(target.Id, OpenMode.ForWrite);
+        layer.Name = target.After;
+        var observed = layer.Name;
+        layer.DowngradeOpen();
+        return observed;
+    }
+
+    internal static DrawingTrial.Target Inspect(Document document, string oldName, string newName)
     {
         if (string.IsNullOrWhiteSpace(oldName) || string.IsNullOrWhiteSpace(newName)
             || oldName.Length > 255 || newName.Length > 255
