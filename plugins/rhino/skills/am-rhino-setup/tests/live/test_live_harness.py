@@ -144,6 +144,7 @@ def test_runner_runs_a_fake_skill_script():
 
 
 def test_run_skill_source_keeps_the_result_when_a_command_takes_stdout():
+    runner = load_module("skill_runner", live.RUNNER)
     line = "print('AM_RESULT {\"status\": \"ok\"}')\n"
     for before in ("import io, sys\nsys.stdout = io.StringIO()\n",
                    "import sys\nsys.stdout.write('Importing...')\n"):

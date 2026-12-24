@@ -23,7 +23,7 @@ You can set `AM_RHINO_LIVE=1` in place of `--run`. Set `RHINO_EXE` to use a Rhin
 
 ## am-revit2rhino and am-rhino2revit
 
-These cases have not run in a real Rhino. `transfer_cases.py` holds the synthetic input and the expected values. They run after the read-only scripts. They change only the harness document and files in the work folder. The DWG cases run last, because a DWG import can stop at a Rhino dialog.
+`transfer_cases.py` holds the synthetic input and the expected values. They run after the read-only scripts. They change only the harness document and files in the work folder. The DWG cases run last, because a DWG import can stop at a Rhino dialog.
 
 | Script | Cases and expected values |
 |---|---|
