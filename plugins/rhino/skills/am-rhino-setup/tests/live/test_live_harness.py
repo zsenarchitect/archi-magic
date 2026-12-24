@@ -143,6 +143,14 @@ def test_runner_runs_a_fake_skill_script():
     assert result is None and "no AM_RESULT" in error
 
 
+def test_run_skill_source_keeps_the_result_when_a_command_takes_stdout():
+    line = "print('AM_RESULT {\"status\": \"ok\"}')\n"
+    for before in ("import io, sys\nsys.stdout = io.StringIO()\n",
+                   "import sys\nsys.stdout.write('Importing...')\n"):
+        result, error, _ = runner.run_skill_source(before + line, None, {})
+        assert error is None and result == {"status": "ok"}
+
+
 def test_make_runner_points_at_one_skill():
     with tempfile.TemporaryDirectory() as d:
         dest = live.make_runner("am-rhino-area-report", os.path.join(d, "skill.py"),

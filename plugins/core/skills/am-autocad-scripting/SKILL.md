@@ -71,7 +71,7 @@ What it does:
 
 Exit codes: 0 PASS, 1 FAIL, 2 the check cannot run. `-AcadYear 0` (default) takes the newest AutoCAD.
 
-Limits: the audit reads a DXF copy, not the DWG itself. A PASS on 2027 does not qualify 2026. No AutoCAD add-in runs, so the .NET version has no effect on this check. A real AutoCAD run is not verified.
+Limits: the audit reads a DXF copy, not the DWG itself. A PASS on 2027 does not qualify 2026. No AutoCAD add-in runs, so the .NET version has no effect on this check. The files of a real AutoCAD 2027 run (2026-12-23) pass after a fix in the audit. A full run with the fix is not verified.
 
 ## Modes
 

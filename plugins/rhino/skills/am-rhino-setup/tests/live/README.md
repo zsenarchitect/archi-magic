@@ -21,7 +21,7 @@ You can set `AM_RHINO_LIVE=1` in place of `--run`. Set `RHINO_EXE` to use a Rhin
 - It prints PASS, FAIL or WARN for each check. Exit code 0 means no failure, or skipped. Exit code 1 means a failure.
 - When all scripts are done, Rhino gets 20 seconds to close itself. Then the harness ends only its own process and prints WARN. The limit for the full run is 300 seconds.
 
-## am-revit2rhino and am-rhino2revit (not verified live)
+## am-revit2rhino and am-rhino2revit
 
 These cases have not run in a real Rhino. `transfer_cases.py` holds the synthetic input and the expected values. They run after the read-only scripts. They change only the harness document and files in the work folder. The DWG cases run last, because a DWG import can stop at a Rhino dialog.
 
@@ -44,7 +44,7 @@ It exits 0 with one line that starts with `skipped:` when you did not opt in, wh
 
 - A clean exit. In the live runs on Rhino 8.30.26103.11001 (2026-12-22), all skill-script checks passed after the start layers were removed. Rhino closed its windows, but its process stayed. This also happened with an empty document and only `_-Exit`, so the document is not the cause. A third-party plug-in is possible, not confirmed. The harness prints WARN and ends its own process.
 - The MCP route (router, `spawn_slot`, `run_python`) is not covered. It needs Node.js and the pinned plugin.
-- The Rhino side of `am-revit2rhino` and `am-rhino2revit` is not verified live.
+- The Rhino side of `am-revit2rhino` and `am-rhino2revit` passed on Rhino 8.30 (2026-12-23), except `dwg_import`. The runner lost its output. The fix is not verified live.
 - CI wiring needs the repo owner.
 
 Offline tests for the skip paths, the `AM_RESULT` parser and the expected-value checks: `python -m pytest plugins/rhino/skills/am-rhino-setup/tests`.
