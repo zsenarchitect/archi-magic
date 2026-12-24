@@ -202,8 +202,17 @@ def test_reader_uses_the_phase_and_reads_linked_site_ground(monkeypatch):
         Phases = [phase]
 
     host = HostDoc()
-    inside = NS(Id=NS(Value=30), Area=60.0, CreatedPhaseId=NS(Value=1), LevelId=NS(Value=1),
-                get_Parameter=lambda bip: NS(AsString=lambda: "Lobby"))
+
+    def make_room(i, phase_id):
+        # In Revit, CreatedPhaseId of a room is always -1. Only the parameter has the phase.
+        def parameter(bip):
+            if bip == "room-phase":
+                return None if phase_id is None else NS(AsElementId=lambda: NS(Value=phase_id))
+            return NS(AsString=lambda: "Lobby")
+        return NS(Id=NS(Value=i), Area=60.0, CreatedPhaseId=NS(Value=-1), LevelId=NS(Value=1),
+                  get_Parameter=parameter)
+
+    inside = make_room(30, 1)
     asked = []
 
     def make_door(i, status, function):
@@ -219,13 +228,14 @@ def test_reader_uses_the_phase_and_reads_linked_site_ground(monkeypatch):
     mesh = NS(NumTriangles=2, get_Triangle=lambda i: NS(get_Vertex=lambda k: triangles[i][k]))
     link = NS(GetLinkDocument=lambda: link_doc, GetTotalTransform=lambda: NS(OfPoint=lambda v: v))
     data = {(host, "Level"): [NS(Id=NS(Value=1), Name="Level 1", ProjectElevation=0.0)],
-            (host, "rooms"): [inside],
+            (host, "rooms"): [inside, make_room(31, 2), make_room(32, None)],
             (host, "doors"): [make_door(1, "New", "Exterior"), make_door(2, "Demolished", "Exterior")],
             (host, "Link"): [link],
             (link_doc, "topo"): [NS(get_Geometry=lambda options: [mesh])]}
     db = NS(Level="Level", RevitLinkInstance="Link", Options=lambda: None,
             BuiltInCategory=NS(OST_Rooms="rooms", OST_Doors="doors", OST_Topography="topo"),
-            BuiltInParameter=NS(ALL_MODEL_MARK="mark", ROOM_NUMBER="number", ROOM_NAME="name"),
+            BuiltInParameter=NS(ALL_MODEL_MARK="mark", ROOM_NUMBER="number", ROOM_NAME="name",
+                                ROOM_PHASE="room-phase"),
             FilteredElementCollector=lambda document: Collector(data, document))
     monkeypatch.setitem(sys.modules, "pyrevit.api", NS(DB=db))
     out = runpy.run_path(str(SCRIPTS / "read_storeys_at_grade.py"), init_globals={"doc": host, "inputs": {}})
@@ -234,6 +244,9 @@ def test_reader_uses_the_phase_and_reads_linked_site_ground(monkeypatch):
     assert [d["id"] for d in read["doors"]] == [1]
     assert read["doors"][0]["from_room"] == 30 and read["doors"][0]["exterior_wall"] is True
     assert read["skipped"]["doors_not_in_phase"] == 1
+    assert [r["id"] for r in read["rooms"]] == [30]
+    assert read["skipped"]["rooms_not_in_phase"] == 1 and read["skipped"]["rooms_phase_unknown"] == 1
+    assert "1 room(s) are missing: their phase could not be read." in sg.analyze(read)["notes"]
     assert read["site"]["elements"] == 1 and read["site"]["z_max_ft"] == 9.0
     assert len(read["site"]["triangles"]) == 1 and read["loaded_links"] == 1
     assert sg.analyze(read)["at_grade"] == ["Level 1"]
