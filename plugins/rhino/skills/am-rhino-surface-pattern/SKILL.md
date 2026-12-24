@@ -51,6 +51,7 @@ If Rhino cannot read that path, pass the `INPUTS` line and the full text of the 
    | Size on the surface, compared with the size that the user asked for | `size_on_surface_percent` (smallest and largest) |
    | Pattern area as a part of the surface (curves only) | `pattern_area_percent` |
    | Smallest and largest height (relief), or hole size (holes) | `height_range` or `hole_sizes` |
+   | Folded triangles (relief and holes). If it is above 0, tell the user to look at the tight curves | `folded_percent` |
    | Stretch | `distortion`: low, medium or high |
 
    If `distortion` is `high`, say it first. Tell the user that cells near tight curves will look uneven, and that a split of the surface at a sharp bend helps.
@@ -75,13 +76,14 @@ INPUTS = {"mode": "preview", "object_ids": ["<id>"], "result": "holes", "pattern
 | `border_fade` | Relief | The relief goes down to zero over this distance from every border. |
 | `pattern`, `size`, `spacing` | Holes | The same as for curves. |
 | `thickness` | Holes, required | The thickness of the sheet. The mesh is closed. |
-| `size_min` | Holes | The smallest hole. Use it together with `fade`. |
+| `size_min` | Holes | The smallest hole. Holes need `size_min` and `fade` together. |
 | `fade` | Both | Where the pattern is weak: `left`, `right`, `top`, `bottom`, `outside` (strong at `center`), or `waves` (changes in soft patches). The default is `none`. |
 | `center` | Both | Two numbers from 0 to 1 on the flat shape. The default is `[0.5, 0.5]`. |
 | `seed` | Both | A whole number. Another number gives another `contours`, `maze` or `waves` shape. |
 
 - The relief is smooth across the joints of a polysurface. A sharp bend in the user's own surface stays visible as a line. Say this to the user.
 - If the status is `not_usable` because the mesh folds over itself, offer a smaller `height` or `thickness`.
+- Keep `spacing` at 1.1 times the `size` or more for holes. The script stops if two holes run into each other.
 - If the pattern is too fine, the script stops. It gives the smallest `spacing` for a relief.
 
 ## The user's own curves
@@ -98,7 +100,7 @@ A closed curve that crosses the border is left out. An open curve is cut at the 
 | Input | Meaning |
 |---|---|
 | `angle` | Turns the pattern, in degrees. |
-| `aspect` | Diamonds only: height divided by width. |
+| `aspect` | Diamonds, and `ripples` of a relief: height divided by width. |
 | `offset` | Moves the curves off the surface along its normal. A negative value goes to the other side. |
 | `method` | `auto` compares three ways to flatten and picks the best. `size` keeps the areas even, `angle` keeps the shapes true, `balanced` is between them. Use this only if the user does not like the result of `auto`. |
 

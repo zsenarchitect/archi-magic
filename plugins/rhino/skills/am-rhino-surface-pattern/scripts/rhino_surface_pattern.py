@@ -95,6 +95,8 @@ def validate_inputs(inputs):
         center = inputs.get("center", [0.5, 0.5])
         if not isinstance(center, (list, tuple)) or len(center) != 2 or not all(_number(c) for c in center):
             problems.append("center must be two numbers, for example [0.5, 0.5]")
+        elif not all(0 <= c <= 1 for c in center):
+            problems.append("center must be two numbers from 0 to 1: [0.5, 0.5] is the middle")
     if result == "relief":
         if not _number(inputs.get("spacing")) or inputs["spacing"] <= 0:
             problems.append("spacing must be a number above 0")
@@ -112,7 +114,9 @@ def validate_inputs(inputs):
                 problems.append("size_min must be a number above 0, and at most the size")
             elif small != size and fade == "none":
                 problems.append("size_min needs fade: say where the holes are smallest")
-            if _number(size) and _number(spacing) and 0 < size <= spacing < 1.1 * size:
+            elif small == size and fade != "none":
+                problems.append("fade needs size_min for holes: a smallest size that is below the size")
+            if _number(size) and _number(spacing) and 0 < size <= spacing < 1.0999999 * size:
                 problems.append("spacing must be at least 1.1 times the size, so that material stays between the holes")
         if not _number(size) or size <= 0:
             problems.append("size must be a number above 0")
@@ -556,6 +560,51 @@ def cell_distance(pattern, dx, dy, size, aspect):
     return (abs(dx) / w + abs(dy) / h - 1.0) * w * h / math.hypot(w, h)
 
 
+def hole_feature(pattern, size, small, spacing, aspect):
+    """The mesh size that shows the smallest hole and the narrowest bridge between two holes."""
+    if pattern == "diamonds":
+        gap = (spacing - size) * aspect / math.hypot(1.0, aspect)
+        return min(small * min(1.0, aspect) / 5.0, gap / 2.0)
+    return min(small / 5.0, (spacing - size) / 2.0)
+
+
+def connected(sets):
+    """Joins sets of point numbers that share a point. Returns one list of point numbers for each group."""
+    up = {}
+
+    def top(i):
+        while up.setdefault(i, i) != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+    for s in sets:
+        for k in s:
+            up[top(k)] = top(s[0])
+    out = {}
+    for i in list(up):
+        out.setdefault(top(i), []).append(i)
+    return list(out.values())
+
+
+def pieces_and_loops(tris):
+    """(number of separate pieces, number of border loops) of a mesh. It proves that every hole is there."""
+    return len(connected(tris)), len(connected(border_edges(tris)))
+
+
+def drop_specks(tris, field, snap, pattern, small, aspect):
+    """The sharp tip of a diamond can leave a speck: a tiny extra hole beside the real one. Fills it.
+    A real hole has mesh points near its middle. A speck has only points near the edge.
+    snap: the same value as for cut_holes, because the snap can cut a speck off."""
+    field = [snap if abs(f) < snap else f for f in field]
+    middle = cell_distance(pattern, 0.0, 0.0, small, aspect)  # of the smallest hole; negative
+    inside = connected([[i for i in t if field[i] < 0] for t in tris if min(field[i] for i in t) < 0])
+    for group in inside:
+        if min(field[i] for i in group) > 0.25 * middle:
+            for i in group:
+                field[i] = -field[i]
+    return field
+
+
 def cells_field(pattern, cells, aspect, angle, reach):
     """cells: [(x, y, size)]. Returns distance(x, y) to the nearest cell edge; reach = the largest cell radius."""
     grid = {}
@@ -795,7 +844,10 @@ def run(doc, inputs):
     angle, offset = inputs.get("angle", 0), inputs.get("offset", 0)
     if result != "curves":
         # Triangles that are small enough to show the pattern. An even triangle has the area 0.433 * side^2.
-        feature = spacing / 12.0 if result == "relief" else inputs.get("size_min", size) / 5.0
+        if result == "holes":
+            feature = hole_feature(pattern, size, inputs.get("size_min", size), spacing, aspect)
+        else:  # flat diamonds and rings have ridges that are closer together in one direction
+            feature = spacing * (min(1.0, aspect) if pattern in ("diamonds", "ripples") else 1.0) / 12.0
         need = 2.3 * area / feature ** 2
         if result == "relief" and need > MAX_FINE:
             raise Stop("The pattern is too fine for a surface of this area. Use a spacing of at least %.3g, or a "
@@ -1183,16 +1235,23 @@ def make_mesh(job):
         high = [inputs["height"] * bump(x, y) for x, y in plan]
         moved = [tuple([p[k] + n[k] * (h + offset) for k in (0, 1, 2)]) for p, n, h in zip(points, normals, high)]
         folded = folded_part(points, moved, tris)
+        if max(abs(h) for h in high) < 0.01 * abs(inputs["height"]):
+            raise Stop("The relief is flat everywhere. Use a smaller border_fade, or another fade or center.")
         count = len(tris)
         base["height_range"] = [round(min(high), 4), round(max(high), 4)]
         word = "height"
     else:
         values = [p + n for p, n in zip(points, normals)]
-        values, tris = cut_holes(values, tris, [field(x, y) for x, y in plan], 0.02 * feature)
+        values, tris = cut_holes(values, tris, drop_specks(
+            tris, [field(x, y) for x, y in plan], 0.02 * feature, pattern, small, aspect), 0.02 * feature)
+        found = pieces_and_loops(tris)
+        if found != (1, len(cells) + len(borders)):
+            raise Stop("Some holes run into each other, or a hole is too small for the mesh. Use a larger spacing, "
+                       "or a larger smallest hole.")
         normals = [unit_vector(v[3:]) for v in values]
         front = [tuple([v[k] + n[k] * offset for k in (0, 1, 2)]) for v, n in zip(values, normals)]
         back = [tuple([v[k] - n[k] * inputs["thickness"] for k in (0, 1, 2)]) for v, n in zip(front, normals)]
-        folded = folded_part(front, back, tris)
+        folded = max(folded_part([v[:3] for v in values], front, tris), folded_part(front, back, tris))
         moved, tris = thicken(front, normals, tris, inputs["thickness"])
         count = len(cells)
         base["hole_sizes"] = [round(min(c[2] for c in cells), 4), round(max(c[2] for c in cells), 4)]
@@ -1206,7 +1265,8 @@ def make_mesh(job):
     if folded > 0.002:
         base.update({"status": "not_usable", "problems": [
             "The %s is too large for the tight curves of this surface: the new mesh folds over itself. "
-            "Use a smaller %s, or the other side (a negative height or an offset)." % (word, word)]})
+            "Use a smaller %s%s." % (word, word, ", or the other side (a negative height)" if result == "relief"
+                                     else " or offset")]})
         return base
 
     if inputs["mode"] == "preview":
