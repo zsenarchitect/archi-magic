@@ -4,7 +4,8 @@
 
 run_live.py copies this file to a work folder and replaces the OUT_BASE line.
 Rhino runs it after the probe and the template job (both need the empty document)
-and before the skill scripts. It writes <OUT_BASE>.json with what it built.
+and before the skill scripts.
+The cases in transfer_cases.py also use these objects. It writes <OUT_BASE>.json with what it built.
 It only changes the new, unsaved document that the harness started. It never
 opens or saves a file, and it never touches a Rhino that the user opened.
 

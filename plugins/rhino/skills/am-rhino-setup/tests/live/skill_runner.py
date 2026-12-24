@@ -8,7 +8,8 @@ output back to the shell, so this runner captures stdout itself, parses the one
 AM_RESULT line, and writes <OUT_BASE>.json:
   {"skill": name, "ok": true, "result": {...}, "stdout_tail": [...]}
 On any failure it writes {"skill": name, "ok": false, "error": ..., "stdout_tail": [...]}.
-It never changes the document: the skill scripts it runs are read-only.
+The runner itself changes nothing. Some scripts that it runs change the harness document
+(transfer_cases.py).
 
 The skill script runs the way the rhino-mcp tool run_python runs it: the full script
 text, with __rhino_doc__ set to the active document and INPUTS set before it.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in live Rhino test harness for am-rhino-setup (issue #381). Read-only. No AI.
+"""Opt-in live Rhino test harness for am-rhino-setup (issue #381). No AI.
 
 Run:   python run_live.py --run        (or set AM_RHINO_LIVE=1)
 Skips: exit 0 with one "skipped: ..." line when the harness is not switched on, when
@@ -7,12 +7,15 @@ Skips: exit 0 with one "skipped: ..." line when the harness is not switched on, 
 Route: the RhinoCode fallback of am-rhino-setup (the Rhino command _-RunPythonScript, with
        the file contract of scripts/rhinocode_job.py). The harness starts its OWN Rhino
        process with an empty new document and a work folder of its own. It never uses a Rhino
-       that the user opened and never opens or saves a file. It ends only its own process.
+       that the user opened and never opens or saves a file of yours. It ends only its own process.
        Order in that one Rhino: the probe and the template job on the empty document, then
        fixture.py builds known geometry, then skill_runner.py runs each read-only skill
        script in SKILL_SCRIPTS and captures its AM_RESULT line to a file, then finish.py
        marks the document as unchanged so that Rhino exits. The rows below check those
        results against EXPECTED, the fixture values.
+       After the read-only scripts, transfer_cases.py runs the Rhino scripts of am-revit2rhino
+       and am-rhino2revit. They change only the harness document and files in the work folder.
+       These cases are not verified live. They are skipped when the revit plugin is missing.
        When Rhino does not close itself after the last script, the harness ends its own
        process and prints WARN. The skill results are complete at that point.
 Exit:  0 all checks pass (WARN is not a failure) or skipped, 1 a check failed or Rhino gave no result.
@@ -35,7 +38,12 @@ PROBE = os.path.join(HERE, "probe_checks.py")
 FIXTURE = os.path.join(HERE, "fixture.py")
 RUNNER = os.path.join(HERE, "skill_runner.py")
 FINISH = os.path.join(HERE, "finish.py")
-TIMEOUT_SECONDS = 180
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import transfer_cases  # noqa: E402
+
+TIMEOUT_SECONDS = 300
 # After finish.py, Rhino gets this time to close itself. In the live runs (Rhino 8.30) the
 # windows closed but the process stayed, also with an empty document and only _-Exit.
 EXIT_GRACE_SECONDS = 20
@@ -131,21 +139,26 @@ def evaluate(probe, template):
     return rows
 
 
-def make_runner(skill_name, skill_path, out_base, dest_path):
-    """Copy skill_runner.py and point it at one skill script. Return dest_path."""
-    with open(RUNNER, encoding="utf-8") as f:
+def set_lines(source_path, dest_path, lines):
+    """Copy a script and replace one "NAME = ..." line for each (name, new line). Return dest_path."""
+    with open(source_path, encoding="utf-8") as f:
         text = f.read()
-    for pattern, line in (
-            (r'(?m)^OUT_BASE = r".*"$', 'OUT_BASE = r"%s"' % out_base),
-            (r'(?m)^SKILL_NAME = ".*"$', 'SKILL_NAME = "%s"' % skill_name),
-            (r'(?m)^SKILL_PATH = r".*"$', 'SKILL_PATH = r"%s"' % skill_path)):
-        text, n = re.subn(pattern, lambda m, line=line: line, text)
+    for name, line in lines:
+        text, n = re.subn(r"(?m)^%s = .*$" % name, lambda m, line=line: line, text)
         if n != 1:
-            raise ValueError("%s needs exactly one line matching %s, found %d"
-                             % (RUNNER, pattern, n))
+            raise ValueError("%s needs exactly one %s line, found %d" % (source_path, name, n))
     with open(dest_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     return dest_path
+
+
+def make_runner(skill_name, skill_path, out_base, dest_path, inputs=None):
+    """Copy skill_runner.py and point it at one skill script. Return dest_path."""
+    return set_lines(RUNNER, dest_path, [
+        ("OUT_BASE", 'OUT_BASE = r"%s"' % out_base),
+        ("SKILL_NAME", 'SKILL_NAME = "%s"' % skill_name),
+        ("SKILL_PATH", 'SKILL_PATH = r"%s"' % skill_path),
+        ("INPUTS", "INPUTS = %r" % (inputs or {}))])
 
 
 def _row(name, ok, detail):
@@ -313,6 +326,7 @@ def main(argv=None, environ=None):
             skill_bases[skill_name] = base
             scripts.append(make_runner(skill_name, os.path.join(REPO_ROOT, rel_path),
                                        base, base + ".py"))
+        scripts += transfer_cases.prepare(REPO_ROOT, work, make_runner, set_lines)
         finish_base = os.path.join(work, "finish")
         scripts.append(make_script(FINISH, finish_base, finish_base + ".py"))
         proc = subprocess.Popen(build_command(exe, scripts))
@@ -325,6 +339,7 @@ def main(argv=None, environ=None):
         payloads = dict((name, read_json(base + ".json"))
                         for name, base in skill_bases.items())
         rows += evaluate_skills(read_json(fixture_base + ".json"), payloads)
+        rows += transfer_cases.evaluate(REPO_ROOT, work)
         if not log_says_done(job_base + ".log"):
             rows.append(("template_log_done", "FAIL", "job.log has no final 'done' line"))
         else:
@@ -339,8 +354,8 @@ def main(argv=None, environ=None):
         print("%-5s %s: %s" % (status, name, detail))
         if status == "FAIL":
             failed += 1
-    print("%d passed, %d failed, %d warning(s)"
-          % (sum(1 for r in rows if r[1] == "PASS"), failed, sum(1 for r in rows if r[1] == "WARN")))
+    print("%d passed, %d failed, %d warning(s), %d skipped"
+          % tuple([sum(1 for r in rows if r[1] == s) for s in ("PASS", "FAIL", "WARN", "SKIP")]))
     return 1 if failed else 0
 
 

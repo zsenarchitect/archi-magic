@@ -43,6 +43,15 @@ DIMENSIONS = {
     },
 }
 AIR_CLASSES = ("SupplyAir", "ReturnAir", "ExhaustAir")
+ELECTRICAL = ("OST_ElectricalEquipment", "Electrical Equipment")
+EQUIPMENT = ("Mechanical Equipment", "Electrical Equipment")
+STRAIGHT_RUNS = ("Ducts", "Pipes", "Conduits", "Cable Trays")
+BUILDING_OBSTACLES = ("OST_Walls", "OST_Columns", "OST_StructuralColumns", "OST_StructuralFraming",
+                      "OST_Floors", "OST_Ceilings")
+PENETRATION_HOSTS = (("OST_Walls", "Walls"), ("OST_Floors", "Floors"))
+BOX_LIMIT = 500
+BOX_VISIT_LIMIT = 4000
+FLOOR_GAP_FT = 0.01
 
 
 class ReadError(ValueError):
@@ -336,9 +345,8 @@ def read_route_obstacles(source, transform, requested, clock):
         if any(low >= high for low, high in zip(minimum, maximum)):
             raise ReadError("A reviewed obstacle has degenerate model bounds.")
         # Element model boxes already align to the source model axes.
-        corners = [xyz(transform.OfPoint(DB.XYZ(*corner))) for corner in product(*zip(minimum, maximum))]
-        axes = list(zip(*corners))
-        rows.append(dict(selected, min_ft=[min(axis) for axis in axes], max_ft=[max(axis) for axis in axes]))
+        low, high = host_box(transform, minimum, maximum)
+        rows.append(dict(selected, min_ft=low, max_ft=high))
     return rows
 
 
@@ -646,6 +654,144 @@ def read_system_name_repair(source, request, clock):
     }
 
 
+def host_box(transform, low, high):
+    corners = [xyz(transform.OfPoint(DB.XYZ(*corner))) for corner in product(*zip(low, high))]
+    axes = list(zip(*corners))
+    return [min(axis) for axis in axes], [max(axis) for axis in axes]
+
+
+def model_box(element):
+    box = element.get_BoundingBox(None)
+    if box is None:
+        return None
+    low, high = xyz(box.Min), xyz(box.Max)
+    if any(first >= second for first, second in zip(low, high)):
+        return None
+    return low, high
+
+
+def geometry_margins(config):
+    if not isinstance(config, dict) or set(config) != {"side_ft", "above_ft"}:
+        raise ReadError("Supply the reviewed side_ft and above_ft clearance distances.")
+    if any(type(value) not in (int, float) or not 0 < value <= 20 for value in config.values()):
+        raise ReadError("Each clearance distance must be more than 0 ft and at most 20 ft.")
+    return dict((key, float(value)) for key, value in config.items())
+
+
+def nearby(source, names, low, high, clock, visits):
+    """Yield the instances of the categories whose model boxes intersect the box."""
+    categories = List[DB.BuiltInCategory]()
+    for name in names:
+        categories.Add(getattr(DB.BuiltInCategory, name))
+    outline = DB.Outline(DB.XYZ(*low), DB.XYZ(*high))
+    with DB.FilteredElementCollector(source) as collector:
+        iterator = collector.WherePasses(DB.ElementMulticategoryFilter(categories)).WherePasses(
+            DB.BoundingBoxIntersectsFilter(outline)).WhereElementIsNotElementType().GetElementIdIterator()
+        while iterator.MoveNext():
+            check_time(clock)
+            visits[0] += 1
+            if visits[0] > BOX_VISIT_LIMIT:
+                raise ReadError("The clearance and host box scan exceeded its limit. Supply fewer element IDs.")
+            yield source.GetElement(iterator.Current)
+
+
+def attached_ids(element):
+    """IDs of the family host and of the directly connected neighbours. They are not clearance obstacles."""
+    found = set()
+    family_host = getattr(element, "Host", None)
+    if family_host is not None:
+        found.add(family_host.Id.Value)
+    manager = element.MEPModel.ConnectorManager  # None for a family without connectors.
+    for connector in () if manager is None else manager.Connectors:
+        if str(connector.ConnectorType) in ("Logical", "Reference") or not connector.IsConnected:
+            continue
+        for reference in connector.AllRefs:
+            if str(reference.ConnectorType) not in ("Logical", "Reference"):
+                found.add(reference.Owner.Id.Value)
+    found.discard(element.Id.Value)
+    return [str(key) for key in sorted(found)]
+
+
+def add_box(boxes, element, transform, label, **extra):
+    key = str(element.Id.Value)
+    if key in boxes:
+        return
+    if len(boxes) == BOX_LIMIT:
+        raise ReadError("The scope has more than 500 obstacle or host boxes. Supply fewer element IDs.")
+    bounds = model_box(element)
+    if bounds is None:
+        raise ReadError("The box inventory is incomplete. A nearby element has no usable model box.")
+    low, high = host_box(transform, *bounds)
+    boxes[key] = dict(extra, id=key, category=label, min_ft=low, max_ft=high)
+
+
+def read_geometry(source, rows, transform, margins, clock):
+    """Add envelope boxes and centerlines to the rows. Return the obstacle and fire-rated host boxes.
+
+    A row value of None means that Revit did not supply the geometry. The audit reports that check as
+    unavailable, so it never reads as a clean result.
+    """
+    obstacle_names = [name for name, _ in CATEGORIES] + [ELECTRICAL[0]] + list(BUILDING_OBSTACLES)
+    labels = dict((int(getattr(DB.BuiltInCategory, name)), label)
+                  for name, label in CATEGORIES + (ELECTRICAL,))
+    obstacles, hosts, visits = {}, {}, [0]
+    for row in rows:
+        check_time(clock)
+        if row["category"] not in EQUIPMENT and row["category"] not in STRAIGHT_RUNS:
+            continue
+        element = source.GetElement(element_id(row["id"]))
+        if row["category"] in EQUIPMENT:
+            row["clearance_envelope"], row["clearance_exclude_ids"] = None, []
+            bounds = read_value(lambda: model_box(element))
+            attached = read_value(lambda: attached_ids(element))
+            if bounds is None or attached is None:
+                continue
+            side, above = margins["side_ft"], margins["above_ft"]
+            low = [bounds[0][0] - side, bounds[0][1] - side, bounds[0][2] + FLOOR_GAP_FT]
+            high = [bounds[1][0] + side, bounds[1][1] + side, bounds[1][2] + above]
+            if low[2] >= high[2]:
+                continue
+            envelope_low, envelope_high = host_box(transform, low, high)
+            row["clearance_envelope"] = {"min_ft": envelope_low, "max_ft": envelope_high}
+            row["clearance_exclude_ids"] = attached
+            for other in nearby(source, obstacle_names, low, high, clock, visits):
+                key = other.Id.Value
+                if str(key) == row["id"] or str(key) in attached:
+                    continue
+                add_box(obstacles, other, transform,
+                        labels.get(other.Category.Id.Value, str(other.Category.Name)[:80]))
+        else:
+            row["segment_ft"] = None
+            curve = read_value(lambda: element.Location.Curve)
+            if not isinstance(curve, DB.Line) or not curve.IsBound:
+                continue
+            ends = [curve.GetEndPoint(index) for index in (0, 1)]
+            points = [xyz(point) for point in ends]
+            row["segment_ft"] = [xyz(transform.OfPoint(point)) for point in ends]
+            low = [min(axis) - FLOOR_GAP_FT for axis in zip(*points)]
+            high = [max(axis) + FLOOR_GAP_FT for axis in zip(*points)]
+            for name, label in PENETRATION_HOSTS:
+                for other in nearby(source, [name], low, high, clock, visits):
+                    # An unreadable rating stops the query. It must not read as unrated.
+                    rating = fire_rating(source, other)
+                    if rating:
+                        add_box(hosts, other, transform, label, fire_rating=rating)
+    return dict(margins, obstacles=[obstacles[key] for key in sorted(obstacles, key=int)],
+                hosts=[hosts[key] for key in sorted(hosts, key=int)])
+
+
+def fire_rating(source, element):
+    for owner in (element, source.GetElement(element.GetTypeId())):
+        if owner is None:
+            continue
+        parameter = owner.get_Parameter(DB.BuiltInParameter.FIRE_RATING)
+        if parameter is not None and parameter.StorageType == DB.StorageType.String:
+            value = parameter.AsString()
+            if value and value.strip():
+                return value.strip()[:80]
+    return None
+
+
 def run_query(host, request):
     clock = Stopwatch.StartNew()
     coverage = {"elements": 0, "connectors_visited": 0, "connectors_retained": 0}
@@ -742,7 +888,10 @@ def run_query(host, request):
             if type(absence) is not int or absence not in (0, 1):
                 raise ReadError("A clearance check needs an explicit Yes/No absence value.")
             clearance = (Guid(config["guid"]), absence)
-        categories = {getattr(DB.BuiltInCategory, name): label for name, label in CATEGORIES}
+        margins, scope = None, CATEGORIES
+        if request.get("geometry") is not None:
+            margins, scope = geometry_margins(request["geometry"]), CATEGORIES + (ELECTRICAL,)
+        categories = {getattr(DB.BuiltInCategory, name): label for name, label in scope}
         ids = collect_ids(source, request.get("element_ids"), categories, clock)
         names = {int(key): label for key, label in categories.items()}
         elements = []
@@ -750,6 +899,9 @@ def run_query(host, request):
             check_time(clock)
             elements.append(read_element(source, identifier, names, transform, clearance, clock, coverage))
             coverage["elements"] += 1
+        geometry = None
+        if margins is not None:
+            geometry = read_geometry(source, elements, transform, margins, clock)
         if resolve_source(host, link_id, link_uid)[2] != identity:
             raise ReadError("The project, link instance or placement changed during the MEP query.")
         payload = {"kind": "mep-native-snapshot", "version": 1, "snapshot": {
@@ -757,6 +909,8 @@ def run_query(host, request):
             "revit_year": str(host.Application.VersionNumber), "elements": elements,
             "clearance": {"guid": str(clearance[0]), "absent_value": clearance[1]} if clearance else None,
         }}
+        if geometry is not None:
+            payload["snapshot"]["geometry"] = geometry
         encoded = json.dumps(payload, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
         result = {"status": "ok", "snapshot_json": encoded}
         if len(encoded) > SNAPSHOT_LIMIT or len(json.dumps(result, ensure_ascii=True)) > ENVELOPE_LIMIT:

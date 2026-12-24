@@ -91,7 +91,7 @@ def verified_mep_edit(envelope, note_id):
     if (set(edit) != {"mode", "action", "expected_sha1", "expected_length",
                       "edits", "final_text", "formats", "operations"}
             or set(board) != {"host_identity", "active", "archive"} or board["archive"] is not None
-            or set(guard) != {"source", "targets", "clearance", "revit_year"}
+            or set(guard) - {"geometry"} != {"source", "targets", "clearance", "revit_year"}
             or not isinstance(guard["targets"], dict) or not 1 <= len(guard["targets"]) <= 100
             or board["host_identity"] != guard["source"]["host_identity"]
             or edit["expected_sha1"] != board["active"]["sha1"]):
@@ -124,11 +124,15 @@ def verified_mep_edit(envelope, note_id):
 
     from read_mep import run_query
 
-    fresh = run_query(doc, {
+    request = {
         "source": source, "element_ids": sorted(targets, key=int),
         "link_instance_id": link_id, "link_instance_uid": source["link_instance_uid"],
         "clearance": guard["clearance"],
-    })
+    }
+    boxes = guard.get("geometry")
+    if boxes is not None:
+        request["geometry"] = {key: boxes[key] for key in ("side_ft", "above_ft")}
+    fresh = run_query(doc, request)
     if fresh["status"] != "ok":
         raise ValueError("The reviewed MEP source could not be read again.")
     snapshot = json.loads(fresh["snapshot_json"])["snapshot"]
@@ -136,6 +140,9 @@ def verified_mep_edit(envelope, note_id):
             or snapshot["clearance"] != guard["clearance"]
             or {row["id"]: row for row in snapshot["elements"]} != targets):
         raise ValueError("The reviewed MEP elements or evidence changed. Rebuild the audit and board plan.")
+    if boxes is not None and any(box not in snapshot["geometry"][key]
+                                 for key in ("obstacles", "hosts") for box in boxes[key]):
+        raise ValueError("A cited obstacle or host box changed. Rebuild the audit and board plan.")
     return dict(edit, kind="issue-board-plan")
 
 

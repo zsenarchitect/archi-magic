@@ -31,6 +31,8 @@ $AmSharedFiles = @(
     # the am-issue-board clash view holds the copy. Edit the source, then run
     # scripts/sync-shared-files.ps1.
     @{ Source = 'plugins/revit/skills/am-safe-change/scripts/view_side_elements.py'; Copy = 'plugins/revit/skills/am-issue-board/scripts/view_side_elements.py' },
+    # Bounded CAD file reader. The DWG audit qualification (issue #188) needs it without the revit plugin.
+    @{ Source = 'plugins/revit/skills/am-model-health/scripts/cad_file_inventory.py'; Copy = 'plugins/core/skills/am-autocad-scripting/scripts/cad_file_inventory.py' },
     # Skill loader tests (issue #297). One file, 14 copies. VERSIONED comes from a
     # scan of the skill's own scripts/, so every copy is the same file. Edit the
     # source, then run scripts/sync-shared-files.ps1.

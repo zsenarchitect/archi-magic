@@ -843,3 +843,176 @@ def test_native_mep_handoff_through_board_writer(runtime, monkeypatch, tmp_path,
         with pytest.raises(ValueError):
             runpy.run_path(str(SCRIPT.with_name("apply_board.py")), init_globals=writer_globals)
         assert not events and note.text.GetPlainText() == SAMPLE
+
+
+BUILDING_CATEGORIES = ("OST_ElectricalEquipment", "OST_Walls", "OST_Columns", "OST_StructuralColumns",
+                       "OST_StructuralFraming", "OST_Floors", "OST_Ceilings")
+
+
+class Line:
+    IsBound = True
+
+    def __init__(self, start, end):
+        self.ends = [point(*start), point(*end)]
+
+    def GetEndPoint(self, index):
+        return self.ends[index]
+
+
+class BoxCollector(Collector):
+    """Filter the fake model by category and by box intersection, as the native quick filters do."""
+
+    def __init__(self, document):
+        self.document, self.filters, self.current = document, [], None
+
+    def WherePasses(self, rule):
+        self.filters.append(rule)
+        return self
+
+    def GetElementIdIterator(self):
+        def passes(element):
+            for rule in self.filters:
+                if isinstance(rule, list):
+                    if element.Category.Id.Value not in rule:
+                        return False
+                else:
+                    box = element.get_BoundingBox(None)
+                    if any(getattr(box.Max, axis) < getattr(rule.low, axis)
+                           or getattr(box.Min, axis) > getattr(rule.high, axis) for axis in "XYZ"):
+                        return False
+            return True
+        self.identifiers = iter(sorted(key for key, element in self.document.boxed.items() if passes(element)))
+        return self
+
+
+def building_element(identifier, category, low, high, rating=None):
+    parameter = NS(StorageType="string", AsString=lambda: rating)
+    return NS(
+        Id=ElementId(identifier), UniqueId=f"element-{identifier}",
+        Category=NS(Id=ElementId(getattr(Enum, category)), Name=category.replace("OST_", "")),
+        get_BoundingBox=lambda _: NS(Min=point(*low), Max=point(*high)),
+        GetTypeId=lambda: ElementId(999),
+        get_Parameter=lambda key: parameter if key == "fire-rating" and rating is not None else None,
+    )
+
+
+@pytest.fixture
+def geometry_runtime(runtime, monkeypatch):
+    for index, name in enumerate(BUILDING_CATEGORIES, 13):
+        monkeypatch.setattr(Enum, name, -index, raising=False)
+    runtime.FilteredElementCollector = BoxCollector
+    runtime.Outline = lambda low, high: NS(low=low, high=high)
+    runtime.BoundingBoxIntersectsFilter = lambda outline: outline
+    runtime.Line = Line
+    runtime.StorageType.String = "string"
+    runtime.BuiltInParameter.FIRE_RATING = "fire-rating"
+    runtime.StorageType.Integer = "integer"
+    runtime.SpecTypeId.Boolean = NS(YesNo="yes-no")
+    return runtime
+
+
+def geometry_model(seeded):
+    """Equipment on a floor with one connected duct. The seeded variant adds a near wall and a rated wall."""
+    system = NS(Id=ElementId(9), Name="SA-01", GetTypeId=lambda: ElementId(10))
+    floor = building_element(60, "OST_Floors", (-20, -20, -1), (30, 20, 0))
+    equipment = building_element(50, "OST_MechanicalEquipment", (0, 0, 0), (4, 4, 5))
+    end = connector(1, connected=True, system=system)
+    reference = NS(ConnectorType="End", Owner=NS(Id=ElementId(42)))
+    end.AllRefs = [reference]
+    equipment.get_Parameter = lambda key: NS(
+        StorageType="integer", HasValue=True, AsInteger=lambda: 1,
+        Definition=NS(GetDataType=lambda: NS(Equals=lambda actual: actual == "yes-no")),
+    )
+    equipment.Host = floor
+    equipment.MEPModel = NS(ConnectorManager=NS(Connectors=[end]))
+
+    duct = Duct([connector(1, connected=True, system=system)], flow=100)
+    duct.Id, duct.UniqueId = ElementId(42), "element-42"
+    duct.Location = NS(Curve=Line((4, 2, 4), (20, 2, 4)))
+    duct.get_BoundingBox = lambda _: NS(Min=point(4, 1, 3), Max=point(20, 3, 5))
+
+    low, high = ((5, 0, 0), (6, 4, 8)) if seeded else ((8, -5, 0), (9, -3, 8))
+    elements = {
+        50: equipment, 42: duct, 60: floor,
+        61: building_element(61, "OST_Walls", low, high),
+        62: building_element(62, "OST_Walls", (12, 0, 0), (13, 4, 10), rating="2 HR" if seeded else ""),
+        63: building_element(63, "OST_Walls", (15, 0, 0), (16, 4, 10)),
+    }
+    document = model("geometry", {**elements, 10: NS(SystemClassification="SupplyAir", CalculationLevel="Flow")})
+    document.boxed = elements
+    return document
+
+
+MARGINS = {"side_ft": 2.5, "above_ft": 1.0}
+ZONE = {"guid": "62cba752-ce75-4604-93a8-f58f02909dc7", "absent_value": 0}
+
+
+@pytest.mark.parametrize("seeded", [True, False])
+def test_native_boxes_reach_the_clearance_and_penetration_checks(geometry_runtime, tmp_path, seeded):
+    from board_cli import native_mep_preview
+    import issue_board as ib
+
+    host = geometry_model(seeded)
+    source = execute(host, describe=True)["source"]
+    result = execute(host, source=source, element_ids=["42", "50"], geometry=MARGINS, clearance=ZONE)
+    assert result["status"] == "ok", result
+    snapshot = json.loads(result["snapshot_json"])
+    geometry = snapshot["snapshot"]["geometry"]
+    duct, equipment = snapshot["snapshot"]["elements"]
+    assert duct["segment_ft"] == [[4.0, 2.0, 4.0], [20.0, 2.0, 4.0]]
+    assert equipment["clearance_envelope"] == {"min_ft": [-2.5, -2.5, 0.01], "max_ft": [6.5, 6.5, 6.0]}
+    assert equipment["clearance_exclude_ids"] == ["42", "60"]
+    assert [row["id"] for row in geometry["obstacles"]] == (["61"] if seeded else [])
+    assert [(row["id"], row["fire_rating"]) for row in geometry["hosts"]] == ([("62", "2 HR")] if seeded else [])
+
+    path, output = tmp_path / "snapshot.json", tmp_path / "report.json"
+    path.write_text(result["snapshot_json"])
+    run = subprocess.run([sys.executable, str(SCRIPT.with_name("mep_qa.py")), str(path), "--output", str(output)],
+                         capture_output=True, text=True)
+    assert run.returncode == int(seeded), run.stderr
+    data = json.loads(output.read_text())
+    report = data["report"]
+    assert report["status"] == "audited"
+    assert report["coverage"]["envelope"]["evaluated"] == report["coverage"]["penetration"]["evaluated"] == 1
+    assert [(row["ruleId"], row["severity"], row["elementId"], row.get("hostId") or row.get("obstacleId"))
+            for row in report["findings"]] == ([("MEP-PEN-01", "error", "42", "62"),
+                                                ("MEP-CLR-01", "error", "50", "61")] if seeded else [])
+    if not seeded:
+        return
+    board = {"host_identity": source["host_identity"],
+             "note": {"id": "40", "unique_id": "board-note", "sha1": ib.text_sha1(SAMPLE), "text": SAMPLE}}
+    guard = native_mep_preview(data, board, ["MEP-0002"])["source_guard"]
+    assert guard["geometry"] == dict(MARGINS, obstacles=geometry["obstacles"], hosts=[])
+    again = execute(host, source=source, element_ids=["50"], geometry=MARGINS, clearance=ZONE)
+    assert json.loads(again["snapshot_json"])["snapshot"]["elements"] == [guard["targets"]["50"]]
+
+
+@pytest.mark.parametrize("scenario", ["no_equipment_box", "curved_run", "no_wall_box", "bad_margin"])
+def test_missing_native_geometry_is_never_a_clean_result(geometry_runtime, tmp_path, scenario):
+    host = geometry_model(True)
+    margins = MARGINS
+    if scenario == "no_equipment_box":
+        host.boxed[50].get_BoundingBox = lambda _: None
+    elif scenario == "curved_run":
+        host.boxed[42].Location = NS(Curve=object())
+    elif scenario == "no_wall_box":
+        flat = NS(Min=point(5, 0, 1), Max=point(6, 4, 1))  # A degenerate model box: no height.
+        host.boxed[61].get_BoundingBox = lambda _: flat
+    else:
+        margins = {"side_ft": 0, "above_ft": 1}
+    source = execute(host, describe=True)["source"]
+    result = execute(host, source=source, element_ids=["42", "50"], geometry=margins, clearance=ZONE)
+    if scenario in ("no_wall_box", "bad_margin"):
+        expected = "box inventory is incomplete" if scenario == "no_wall_box" else "clearance distance"
+        assert result["status"] == "incomplete" and expected in result["message"], result
+        assert "snapshot_json" not in result
+        return
+    path, output = tmp_path / "snapshot.json", tmp_path / "report.json"
+    path.write_text(result["snapshot_json"])
+    run = subprocess.run([sys.executable, str(SCRIPT.with_name("mep_qa.py")), str(path), "--output", str(output)],
+                         capture_output=True, text=True)
+    assert run.returncode == 3, run.stderr
+    identifier, check = ("50", "envelope") if scenario == "no_equipment_box" else ("42", "penetration")
+    assert json.loads(output.read_text())["report"]["diagnostics"] == [
+        {"elementId": identifier, "unavailable": [check]},
+    ]

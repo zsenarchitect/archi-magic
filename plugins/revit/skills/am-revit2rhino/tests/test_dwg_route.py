@@ -1,6 +1,7 @@
 """Offline tests for the DWG route helpers (no Revit or Rhino needed)."""
 import importlib.util
 import os
+import sys
 
 import pytest
 
@@ -73,3 +74,34 @@ def test_import_diagonal_feeds_check_scale():
     assert u.check_scale(expected_mm, i.diagonal(rhino_box))["status"] == "ok"
     wrong = {"min": [0, 0, 0], "max": [100.0, 0, 0]}
     assert u.check_scale(expected_mm, i.diagonal(wrong))["status"] == "unit_mismatch"
+
+
+def test_import_counts_new_objects_on_hidden_layers(monkeypatch):
+    """"for o in doc.Objects" skips hidden objects, so the import must use GetObjectList."""
+    import types
+
+    class Settings(object):
+        HiddenObjects = LockedObjects = False
+
+    class Obj(object):
+        def __init__(self, oid, hidden):
+            self.Id, self.hidden = oid, hidden
+
+    class Table(list):
+        def __iter__(self):
+            return (o for o in list.__iter__(self) if not o.hidden)
+
+        def GetObjectList(self, settings):
+            return [o for o in list.__iter__(self) if settings.HiddenObjects or not o.hidden]
+
+    class Doc(object):
+        Objects = Table([Obj(1, True)])
+
+        def Import(self, path):
+            self.Objects.extend([Obj(2, False), Obj(3, True)])
+            return True
+
+    rhino = types.SimpleNamespace(DocObjects=types.SimpleNamespace(ObjectEnumeratorSettings=Settings))
+    monkeypatch.setitem(sys.modules, "Rhino", rhino)
+    ok, new = i._import_into(Doc(), "a.dwg")
+    assert ok and [o.Id for o in new] == [2, 3]

@@ -49,6 +49,30 @@ Related skills: `am-autocad-draw` draws a new DXF with no AutoCAD. `am-model-hea
 
 After `-ToDxf` or `-AuditPurge` finishes, write one `geometry` hand-off for `am-model-health` listing the output copies. Read [references/handoff.md](references/handoff.md) first. Tell the user the path in one line.
 
+## Qualify the DWG audit (issue #188)
+
+Run one command on a PC with AutoCAD. It proves the read-only audit on real DWG files.
+
+`powershell -NoProfile -ExecutionPolicy Bypass -File plugins/core/skills/am-autocad-scripting/scripts/qualify-dwg-audit.ps1 -AcadYear 2027`
+
+Before the run:
+
+- Sign in to AutoCAD once. Run the command from a normal PowerShell window.
+- Install the DXF reader (a Python library that reads drawings): `py -3 -m pip install --user ezdxf==1.4.5`.
+
+What it does:
+
+1. Makes `seeded.dwg` and `control.dwg` in a new folder under `%TEMP%`, with Core Console.
+2. Writes one DXF copy of each. A DXF is the text form of a drawing.
+3. Runs `dwg_cad_audit.py` on each DXF copy.
+4. Checks the exact findings. The seeded drawing has a non-standard layer, a missing xref and a blank attribute. It also has an unused block. The control drawing has zero findings.
+5. Compares the SHA-256 (a file fingerprint) of each DWG before and after.
+6. Writes `result.json` with the AutoCAD version and PASS or FAIL for each item.
+
+Exit codes: 0 PASS, 1 FAIL, 2 the check cannot run. `-AcadYear 0` (default) takes the newest AutoCAD.
+
+Limits: the audit reads a DXF copy, not the DWG itself. A PASS on 2027 does not qualify 2026. No AutoCAD add-in runs, so the .NET version has no effect on this check. A real AutoCAD run is not verified.
+
 ## Modes
 
 | Switch | What it does | Writes |
