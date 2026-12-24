@@ -75,8 +75,10 @@ def _all_objects(doc):
 
 def _import_into(doc, dwg):
     """Import the DWG into doc. Return the new objects."""
+    import Rhino
     before = set(o.Id for o in _all_objects(doc))
-    ok = doc.Import(dwg)
+    # Without options, an import into the open document waits for input at the command line.
+    ok = doc.Import(dwg, Rhino.FileIO.FileDwgReadOptions().ToDictionary())
     new = [o for o in _all_objects(doc) if o.Id not in before]
     return ok, new
 

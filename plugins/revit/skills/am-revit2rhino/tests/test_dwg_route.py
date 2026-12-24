@@ -97,11 +97,14 @@ def test_import_counts_new_objects_on_hidden_layers(monkeypatch):
     class Doc(object):
         Objects = Table([Obj(1, True)])
 
-        def Import(self, path):
+        def Import(self, path, options):
+            assert options == "dwg options"  # without options, Rhino waits for input
             self.Objects.extend([Obj(2, False), Obj(3, True)])
             return True
 
-    rhino = types.SimpleNamespace(DocObjects=types.SimpleNamespace(ObjectEnumeratorSettings=Settings))
+    read_options = types.SimpleNamespace(ToDictionary=lambda: "dwg options")
+    rhino = types.SimpleNamespace(DocObjects=types.SimpleNamespace(ObjectEnumeratorSettings=Settings),
+                                  FileIO=types.SimpleNamespace(FileDwgReadOptions=lambda: read_options))
     monkeypatch.setitem(sys.modules, "Rhino", rhino)
     ok, new = i._import_into(Doc(), "a.dwg")
     assert ok and [o.Id for o in new] == [2, 3]
