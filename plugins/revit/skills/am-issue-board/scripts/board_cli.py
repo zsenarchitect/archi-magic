@@ -194,12 +194,22 @@ def native_mep_preview(data, board, selection):
             or any(row["element_ids"] != ([] if link_id else [int(finding["elementId"])])
                    for row, finding in zip(new_rows, findings))):
         raise ValueError("The MEP board preview changed an existing issue or added an unexpected element link.")
-    return {
+    plan = {
         "kind": "mep-native-board-plan", "version": 1, "edit": edit,
         "board_target": {"host_identity": source["host_identity"], "active": note, "archive": None},
         "source_guard": {"source": source, "targets": targets, "clearance": report["clearance"],
                          "revit_year": report["revit_year"]},
     }
+    if "geometry" in report:
+        # Guard the distances and only the boxes that the selected findings cite.
+        boxes = report["geometry"]
+        plan["source_guard"]["geometry"] = {
+            "side_ft": boxes["side_ft"], "above_ft": boxes["above_ft"],
+            "obstacles": [box for box in boxes["obstacles"]
+                          if any(row.get("obstacleId") == box["id"] for row in findings)],
+            "hosts": [box for box in boxes["hosts"] if any(row.get("hostId") == box["id"] for row in findings)],
+        }
+    return plan
 
 
 def main(argv):

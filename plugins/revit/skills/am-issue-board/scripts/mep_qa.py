@@ -256,16 +256,22 @@ def _box_ft(row, label):
 def check_clearance_envelope(element, obstacles=()):
     """Flag prepared clearance envelopes that overlap prepared obstacle boxes.
 
-    The envelope and the obstacle boxes are prepared evidence in host feet.
-    Faces that only touch do not overlap. The native reader does not supply
-    these boxes yet, so this check runs on the offline extract only.
+    The envelope and the obstacle boxes are evidence in host feet, prepared
+    by hand or read by read_mep.py with a geometry request. Faces that only
+    touch do not overlap. The element itself and the IDs in
+    ``clearance_exclude_ids`` (its family host and connected neighbours) are
+    not obstacles.
     """
     findings = []
     envelope = element.get("clearance_envelope")
     if envelope is None:
         return findings
     low, high = _box_ft(envelope, "The clearance envelope")
+    excluded = {str(value) for value in element.get("clearance_exclude_ids") or ()}
+    excluded.add(str(element.get("id")))
     for obstacle in obstacles:
+        if str(obstacle.get("id")) in excluded:
+            continue
         o_low, o_high = _box_ft(obstacle, "Each clearance obstacle")
         overlap = [(max(low[axis], o_low[axis]), min(high[axis], o_high[axis])) for axis in range(3)]
         if any(start >= end for start, end in overlap):
@@ -419,7 +425,9 @@ SYSTEM_CATEGORIES = {
 }
 SIZE_CATEGORIES = {"Ducts", "Flex Ducts", "Pipes", "Flex Pipes", "Conduits", "Cable Trays"}
 DUCT_CATEGORIES = {"Ducts", "Flex Ducts"}
-NATIVE_CHECKS = ("system", "connectivity", "size", "airflow", "clearance")
+NATIVE_CHECKS = ("system", "connectivity", "size", "airflow", "clearance", "envelope", "penetration")
+STRAIGHT_RUNS = {"Ducts", "Pipes", "Conduits", "Cable Trays"}
+EQUIPMENT_CATEGORIES = {"Mechanical Equipment", "Electrical Equipment"}
 
 
 def finite_number(value):
@@ -461,7 +469,47 @@ def evidence_state(evidence, *, allow_inapplicable=False):
     raise ValueError("The native MEP snapshot contains invalid numeric evidence.")
 
 
-def native_element_findings(row):
+def native_geometry(geometry):
+    """Validate the box inventory of a snapshot that used a geometry request."""
+    if (not isinstance(geometry, dict) or set(geometry) != {"side_ft", "above_ft", "obstacles", "hosts"}
+            or not all(finite_number(geometry[key]) and geometry[key] > 0 for key in ("side_ft", "above_ft"))):
+        raise ValueError("The native MEP geometry evidence is invalid.")
+    for key in ("obstacles", "hosts"):
+        rows = geometry[key]
+        if not isinstance(rows, list) or len(rows) > 500:
+            raise ValueError("The native MEP box inventory is invalid.")
+        for row in rows:
+            _box_ft(row, "Each native box")
+            if not positive_id(row.get("id")):
+                raise ValueError("Each native box needs a Revit ID.")
+        if len({row["id"] for row in rows}) != len(rows):
+            raise ValueError("The native MEP box inventory repeats an ID.")
+    return geometry
+
+
+def native_geometry_findings(row, geometry):
+    findings, checks = [], {}
+    if geometry is None:
+        return findings, checks
+    for names, field, check in ((EQUIPMENT_CATEGORIES, "clearance_envelope", "envelope"),
+                                (STRAIGHT_RUNS, "segment_ft", "penetration")):
+        if row["category"] not in names:
+            continue
+        checks[check] = "unavailable" if row[field] is None else "evaluated"
+    if checks.get("envelope") == "evaluated":
+        findings = check_clearance_envelope(row, geometry["obstacles"])
+    if checks.get("penetration") == "evaluated":
+        findings = check_penetration_candidates(row, geometry["hosts"])
+        for finding in findings:
+            # The reader does not read sleeves or openings, so do not claim that none exists.
+            finding["message"] = finding["message"].replace(
+                "with no sleeve or opening evidence", "by model box. Check the sleeve or opening in Revit")
+    for finding in findings:
+        finding.pop("level")
+    return findings, checks
+
+
+def native_element_findings(row, geometry=None):
     category = row["category"]
     checks = dict.fromkeys(NATIVE_CHECKS, "not_applicable")
     findings = []
@@ -550,7 +598,9 @@ def native_element_findings(row):
         checks["clearance"] = "unavailable" if state == "unavailable" else "evaluated"
         if state == "absent":
             finding("MEP-CLR-01", "warning", "Mechanical equipment has no documented service clearance.")
-    return findings, checks
+    boxed, box_checks = native_geometry_findings(row, geometry)
+    checks.update(box_checks)
+    return findings + boxed, checks
 
 
 def run_native_audit(data):
@@ -567,6 +617,10 @@ def run_native_audit(data):
                                   or type(clearance["absent_value"]) is not int
                                   or clearance["absent_value"] not in (0, 1)):
         raise ValueError("The native MEP clearance mapping is invalid.")
+    geometry = native_geometry(snapshot["geometry"]) if "geometry" in snapshot else None
+    categories = SYSTEM_CATEGORIES | DISTRIBUTION_CATEGORIES
+    if geometry is not None:
+        categories = categories | {"Electrical Equipment"}
     rows = snapshot["elements"]
     inventory = snapshot["coverage"]
     if (not isinstance(rows, list) or len(rows) > 500
@@ -583,13 +637,13 @@ def run_native_audit(data):
         if (not positive_id(row["id"]) or row["id"] in seen_ids
                 or not isinstance(row["uid"], str) or not 0 < len(row["uid"]) <= 160
                 or row["uid"] in seen_uids
-                or row["category"] not in SYSTEM_CATEGORIES | DISTRIBUTION_CATEGORIES
+                or row["category"] not in categories
                 or (clearance is None and row["category"] == "Mechanical Equipment"
                     and row["clearance"] != "unavailable")):
             raise ValueError("The native MEP snapshot contains an invalid element identity or category.")
         seen_ids.add(row["id"])
         seen_uids.add(row["uid"])
-        violations, checks = native_element_findings(row)
+        violations, checks = native_element_findings(row, geometry)
         for check, state in checks.items():
             coverage[check][state] += 1
         unavailable = [check for check, state in checks.items() if state == "unavailable"]
@@ -605,13 +659,16 @@ def run_native_audit(data):
         raise ValueError("The native MEP snapshot connector counts do not agree.")
     for index, row in enumerate(findings, 1):
         row["id"] = f"MEP-{index:04d}"
-    return {
+    report = {
         "status": "incomplete_evaluation" if diagnostics else ("audited" if rows else "empty_scope"),
         "source": snapshot["source"], "revit_year": snapshot["revit_year"], "clearance": clearance,
         "inventory": inventory, "coverage": coverage, "diagnostics": diagnostics, "targets": targets,
         "total_elements_audited": len(rows), "total_findings": len(findings),
         "summary": summarize_findings(findings), "findings": findings,
     }
+    if geometry is not None:
+        report["geometry"] = geometry
+    return report
 
 
 def read_runtime_snapshot(path):

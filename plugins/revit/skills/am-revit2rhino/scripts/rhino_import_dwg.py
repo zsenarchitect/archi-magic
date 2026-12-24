@@ -64,11 +64,20 @@ def _box(geoms):
     return {"min": [bb.Min.X, bb.Min.Y, bb.Min.Z], "max": [bb.Max.X, bb.Max.Y, bb.Max.Z]}
 
 
+def _all_objects(doc):
+    """All objects, also hidden and locked ones. "for o in doc.Objects" skips hidden objects."""
+    import Rhino
+    settings = Rhino.DocObjects.ObjectEnumeratorSettings()
+    settings.HiddenObjects = True
+    settings.LockedObjects = True
+    return list(doc.Objects.GetObjectList(settings))
+
+
 def _import_into(doc, dwg):
     """Import the DWG into doc. Return the new objects."""
-    before = set(o.Id for o in doc.Objects)
+    before = set(o.Id for o in _all_objects(doc))
     ok = doc.Import(dwg)
-    new = [o for o in doc.Objects if o.Id not in before]
+    new = [o for o in _all_objects(doc) if o.Id not in before]
     return ok, new
 
 

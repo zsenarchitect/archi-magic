@@ -178,9 +178,12 @@ These are design bounds for the steps that add agents. They come from the
 pilot evidence in #324 and the recipe, not from a measurement of this
 foundation, which has no agents yet. Measure again when agents land.
 
-- **Walkers:** about 150 were shown on the pilot page. Performance above
-  about 150 walkers is not verified. Design #321 for tens to low hundreds
-  of walkers, and treat more as a new measurement, not a config change.
+- **Walkers:** about 150 were shown on the pilot page. CPU cost per frame
+  on a synthetic 160 x 64 ft floor (Node 22 and headless Chromium, cloud
+  CPU): the simulation step takes 0.3, 0.4 and 1.2-1.5 ms at 150, 300
+  and 600 walkers. The page walker update takes 0.3, 0.9 and 1.1 ms. Use
+  `advance()` when you do not need the results of `step()`. GPU time and
+  frame rate above 150 walkers are not verified.
 - **Cars:** a few hundred animated vehicles cost about 1 ms of GPU time in
   the recipe example; pixels and ambient occlusion were the cost. Design
   #318 for tens to a few hundred cars.

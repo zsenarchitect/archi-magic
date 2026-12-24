@@ -8,7 +8,8 @@ output back to the shell, so this runner captures stdout itself, parses the one
 AM_RESULT line, and writes <OUT_BASE>.json:
   {"skill": name, "ok": true, "result": {...}, "stdout_tail": [...]}
 On any failure it writes {"skill": name, "ok": false, "error": ..., "stdout_tail": [...]}.
-It never changes the document: the skill scripts it runs are read-only.
+The runner itself changes nothing. Some scripts that it runs change the harness document
+(transfer_cases.py).
 
 The skill script runs the way the rhino-mcp tool run_python runs it: the full script
 text, with __rhino_doc__ set to the active document and INPUTS set before it.
@@ -55,18 +56,24 @@ def run_skill_source(source, doc, inputs):
     Returns (result, error, stdout_text). An exception in the script is an error
     with its traceback, never a crash of the runner.
     """
-    g = {"__name__": "am_live_skill", "__rhino_doc__": doc, "INPUTS": dict(inputs or {})}
-    buf = io.StringIO()
+    buf, out = io.StringIO(), io.StringIO()
+
+    def capture(*args, **kwargs):
+        # A Rhino command can replace sys.stdout or write to it. Keep the print() lines apart.
+        kwargs.setdefault("file", out)
+        print(*args, **kwargs)
+
+    g = {"__name__": "am_live_skill", "__rhino_doc__": doc, "INPUTS": dict(inputs or {}), "print": capture}
     old_stdout = sys.stdout
     sys.stdout = buf
     try:
         exec(compile(source, SKILL_NAME, "exec"), g)
     except Exception:
-        return None, traceback.format_exc(), buf.getvalue()
+        return None, traceback.format_exc(), buf.getvalue() + out.getvalue()
     finally:
         sys.stdout = old_stdout
-    result, error = parse_am_result(buf.getvalue())
-    return result, error, buf.getvalue()
+    result, error = parse_am_result(out.getvalue())
+    return result, error, buf.getvalue() + out.getvalue()
 
 
 def _text(value):

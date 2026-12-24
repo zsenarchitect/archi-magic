@@ -35,6 +35,7 @@ def test_direct_dxf_reports_seeded_findings_and_inventory(tmp_path):
     xref.define(doc, "Missing", "xref/missing.dwg")
     model.add_blockref("Missing", (0, 0))
     block = doc.blocks.new("Title")
+    block.block.dxf.xref_path = "Title"  # AutoCAD writes the block name here. It is not an Xref.
     block.add_attdef("MARK", (0, 0), text="Default")
     insert = model.add_blockref("Title", (2, 1))
     insert.add_attrib("MARK", "Actual")

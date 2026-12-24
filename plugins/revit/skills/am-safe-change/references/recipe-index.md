@@ -27,6 +27,8 @@ Recipes (the task-specific parts):
 
 - [Preview MEP sizes from a reviewed rule table](../../../../../docs/rfcs/003-mep-support.md#review-only-sizing-table). [Preview MEP offset standardization](../../../../../docs/rfcs/003-mep-support.md#review-only-offset-standardization). [Preview a route between reviewed connector ends](../../../../../docs/rfcs/003-mep-support.md#review-only-route-preview).
 
+- MEP system type for open ducts and pipes: [recipes/data-and-parameters/mep-system-assign.md](../recipes/data-and-parameters/mep-system-assign.md). Use it for "put these unassigned ducts on Supply Air". A connected network stays a manual change in Revit (not run in Revit yet, issue #186).
+
 - Batch duplicate views: [reviewed names and templates](../../../../../docs/plans/2026-11-11-batch-view-duplication.md). Preview plain, detailing, or dependent copies and check exact names, template effects, and the native qualification steps.
 
 - Copy view filters and overrides: [recipes/graphics-and-materials/view-filter-transfer.md](../recipes/graphics-and-materials/view-filter-transfer.md). Preview filter order, overrides, visibility and which targets already have the filter, apply it with the guarded script, and verify after Keep (issue #142). The [rollback probe](../../../../../docs/plans/2026-11-12-view-filter-transfer.md#rollback-only-fixture-entry-point) still qualifies a transfer in a disposable Revit project.

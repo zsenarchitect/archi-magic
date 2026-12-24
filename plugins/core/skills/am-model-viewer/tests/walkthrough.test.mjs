@@ -297,7 +297,7 @@ test('template: follow button, minimap in the right column, signs as HTML tags, 
   assert.ok(TEMPLATE.includes("d.className = 'tag doorsign'"), 'door signs are HTML tags, not sprites');
   assert.ok(!TEMPLATE.includes('THREE.Sprite'), 'no sprites in the page');
   assert.ok(TEMPLATE.includes('renderer.shadowMap.enabled = false'), 'no wall or ceiling shadows');
-  assert.ok(TEMPLATE.includes('wtGroup.visible = !!wtFollow'), 'walls show only while following');
+  assert.ok(TEMPLATE.includes('wtGroup.visible = planShellVisible({ following: !!wtFollow'), 'walls follow the eye-level rule');
   assert.ok(TEMPLATE.includes('walkthrough: {'), '__bim.walkthrough hook block');
   assert.ok(TEMPLATE.includes('debugAim:'), 'test camera trick hook');
   assert.ok(TEMPLATE.includes('visiblePeople(wtPeople'), 'near-camera people are hidden');
