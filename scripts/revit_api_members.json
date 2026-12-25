@@ -9232,6 +9232,13 @@
       "ViewSpecific",
       "WorksetId"
     ],
+    "DetachFromCentralOption": [
+      "ClearTransmittedSaveAsNewCentral",
+      "DetachAndDiscardWorksets",
+      "DetachAndPreserveWorksets",
+      "DoNotDetach",
+      "value__"
+    ],
     "DetailCurve": [
       "ArePhasesModifiable",
       "AssemblyInstanceId",
@@ -19553,6 +19560,20 @@
       "AllowWallJoinAtEnd",
       "DisallowWallJoinAtEnd",
       "IsWallJoinAllowedAtEnd"
+    ],
+    "WorksetConfiguration": [
+      "Close",
+      "Dispose",
+      "IsUserSpecify",
+      "IsValidObject",
+      "Open",
+      "OpenEditable"
+    ],
+    "WorksetConfigurationOption": [
+      "CloseAllWorksets",
+      "OpenAllWorksets",
+      "OpenLastViewed",
+      "value__"
     ],
     "WorksetKind": [
       "FamilyWorkset",

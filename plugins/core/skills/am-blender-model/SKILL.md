@@ -156,6 +156,12 @@ Exit codes: 0 done, 2 bad spec or arguments, 3 output exists,
   The first live run may need small fixes for your Blender version.
   Report what it prints. Do not claim it worked without the report.
 
+## Renders of large scenes
+
+This skill does not render. Before you write a render script for a scene
+with many copied objects, read [references/render-cost.md](references/render-cost.md):
+one test frame, shared materials, and how to estimate the full run.
+
 ## Hand-off
 
 After a build shows its report, write one `geometry` hand-off for the
