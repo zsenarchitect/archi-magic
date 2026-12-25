@@ -15,7 +15,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $
 Check ($errs.Count -eq 0) 'helper parses'
 # The shared runner (ConvertTo-ArgString, Invoke-CliWatched) lives in scripts/lib/am-run-watched.ps1.
 . (Join-Path $PSScriptRoot '..\lib\am-run-watched.ps1')
-foreach ($name in 'Get-JournalDialogs', 'Write-JournalDialogs', 'Get-RevitYearFromPath', 'Select-LiveRevitSessions', 'Test-RevitMainWindow', 'Get-AgentSessions', 'Test-RevitBusyText', 'Get-BusyWindowNames', 'Test-StartedRevitGone', 'Read-PolicyMarker', 'Test-HeldMarker', 'Test-KeepHold', 'Stop-PolicyHold') {
+foreach ($name in 'Get-JournalDialogs', 'Write-JournalDialogs', 'Get-RevitYearFromPath', 'Select-LiveRevitSessions', 'Select-TestSessions', 'Test-RevitMainWindow', 'Get-AgentSessions', 'Test-RevitBusyText', 'Get-BusyWindowNames', 'Test-StartedRevitGone', 'Read-PolicyMarker', 'Test-HeldMarker', 'Test-KeepHold', 'Stop-PolicyHold') {
     $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) | Select-Object -First 1
     Check ($null -ne $fn) "function $name found"
     if ($fn) { . ([scriptblock]::Create($fn.Extent.Text)) }
@@ -43,6 +43,14 @@ $out = @(Select-LiveRevitSessions @([pscustomobject]@{ pid = 100 }) $lookup 6>$n
 Check ($out.Count -eq 1) 'stale filter: single live session kept'
 $me = Select-LiveRevitSessions @([pscustomobject]@{ pid = $PID }) $null 6>$null
 Check (@($me).Count -eq 0) 'stale filter: default lookup drops this non-Revit process'
+
+Write-Host 'Case: another Revit that the user accepts (-OtherRevitPid)'
+$OtherRevitPid = @()
+$three = @([pscustomobject]@{ pid = 10 }, [pscustomobject]@{ pid = 20 }, [pscustomobject]@{ pid = 30 })
+Check (@(Select-TestSessions $three @()).Count -eq 3) 'other: with no accepted pid, each Revit counts'
+$left = @(Select-TestSessions $three @(10))
+Check ($left.Count -eq 2 -and $left[0].pid -eq 20) 'other: only the accepted Revit is left out, a third one still counts'
+Check (@(Select-TestSessions @() @(10)).Count -eq 0) 'other: no Revit gives an empty list'
 
 Write-Host 'Case: busy answers of the CLI (issue #590)'
 $live = "Error: Revit did not become idle within 30s. Open Revit windows: 'External Tools - External Tool Failure' (#32770), 'Autodesk Revit 2026.5 - [Home]' (Afx), 'HwndWrapper[Revit;;1]' (HwndWrapper), 'Task Monitor' (x). A dialog (for example Revit's save reminder) blocks every request. Don't retry; use '--debug' (more output)."

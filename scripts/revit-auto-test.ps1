@@ -106,6 +106,12 @@
 .PARAMETER Start
   Starts a test Revit on a copy of a template (needs -RevitYear).
 
+.PARAMETER OtherRevitPid
+  Process ids of Revits that stay open beside the test Revit. Use it only when
+  the user accepts this for the session: the policy is one setting for the
+  whole computer. The script never calls these Revits. A Revit that is not in
+  this list still stops the run. Give it to each -Start and -Script call.
+
 .PARAMETER RevitYear
   Revit year for -Start, for example 2026.
 
@@ -214,6 +220,7 @@ param(
     [switch]$KeepSaveReminder,
     [switch]$NoDocument,
     [switch]$HoldPolicy,
+    [int[]]$OtherRevitPid = @(),
     [switch]$Stop,
     [switch]$Restore,
     [Alias('WhatIf')]
@@ -338,8 +345,18 @@ function Get-AgentSessions {
             }
         }
     }
-    $list = @(Select-LiveRevitSessions $list)
+    $list = @(Select-TestSessions (Select-LiveRevitSessions $list) $OtherRevitPid)
     return ,$list
+}
+
+# Drops only the Revits that the user accepted by pid (-OtherRevitPid). Any other
+# extra Revit stays in the list, so the "exactly one" checks still stop the run.
+function Select-TestSessions([object[]]$Sessions, [int[]]$OtherPids) {
+    foreach ($s in @($Sessions)) {
+        if ($null -eq $s) { continue }
+        if (@($OtherPids) -contains [int]$s.pid) { continue }
+        $s
+    }
 }
 
 # Drops agent sessions whose pid is not a running process named Revit. A stale
@@ -677,6 +694,14 @@ function Get-RevitYearFromPath([string]$Path) {
 
 $script:Exe = Find-PyRevit
 if ($Minimized -and -not $Start) { Stop-Check '-Minimized is only for -Start.' }
+if ($OtherRevitPid.Count -gt 0) {
+    if ($RevitPid -and $OtherRevitPid -contains $RevitPid) { Stop-Check '-OtherRevitPid must not name the test Revit.' }
+    foreach ($other in $OtherRevitPid) {
+        $otherProc = Get-Process -Id $other -ErrorAction SilentlyContinue
+        if (-not $otherProc -or $otherProc.ProcessName -ne 'Revit') { Stop-Check "-OtherRevitPid $other is not a running Revit." }
+    }
+    Write-Host "WARNING: another Revit stays open (pid $($OtherRevitPid -join ', ')). This script never calls it, but the policy is one setting for the whole computer. If that Revit asks about the agent policy, answer No there." -ForegroundColor Yellow
+}
 if ($NoDocument -and -not $Start) { Stop-Check '-NoDocument is only for -Start.' }
 if ($NoDocument -and $Template) { Stop-Check '-NoDocument and -Template cannot be used together.' }
 
