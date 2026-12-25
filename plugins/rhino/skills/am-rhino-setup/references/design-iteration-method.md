@@ -8,8 +8,8 @@ Every change in Rhino goes through the ask rules of am-rhino-setup. Ask the user
 
 1. **Read first.** Run a read-only script. List the block definitions, the layers, the render materials, the position of each instance and its local axes. Do not change anything yet.
 2. **Select by geometry.** Do not select by hand or by words. Compute the selection from the geometry (see "Selection patterns").
-3. **Check the selection on a plan image.** Export the selected items to JSON. Draw a plan outside Rhino (for example with matplotlib). Show it to the user. Wait for the user's mark on the plan or a clear yes. Do not change the model before that.
-4. **Change only block instances.** Swap a definition, move a transform, or delete an instance. Never explode a block. An exploded model cannot be edited later.
+3. **Check the selection on a plan image.** Export the selected items to JSON. Draw a plan outside Rhino with matplotlib (see `plan-picture.md`). Show it to the user. Wait for the user's mark on the plan or a clear yes. Do not change the model before that.
+4. **Decide the scope, then change the blocks.** Swap a definition, move a transform, or delete an instance. These changes stay at the selected places. A change inside a block changes every instance of it. Read `block-scope.md` first: it tells when to make the block unique and when to change every place. Never explode a block. An exploded model cannot be edited later.
 5. **Verify with a second script.** Look for leftovers, gaps and overlaps (see "Verify"). Fix them. Report the counts: swapped, moved, deleted, and the leftovers found.
 6. **Save a new version every time.** Set every viewport to Shaded first (see "Raytraced hangs Rhino (#382)" in `rhino-gotchas.md`). Save with `-_SaveAs` to a new file name. Never overwrite. The version files are the safe way back, in addition to the undo record below.
 
@@ -82,12 +82,14 @@ Use this when "the same facade" has no name in the model.
 ## The plan check
 
 1. Write the selected items to a JSON file: id, midpoint, outward normal, width, and the reason for the selection.
-2. Draw the plan outside Rhino. Show the whole footprint in gray, the selected bays in a strong color, and the target curve. Add a scale.
+2. Draw the plan outside Rhino. `plan-picture.md` has the package, the install question and a drawing script. Show the whole footprint in gray, the selected bays in a strong color, and the target curve. Add a scale.
 3. Show the picture to the user. Every picture goes to the AI provider (see "Viewport pictures" in `rhino-gotchas.md`).
 4. Wait. The user can mark the plan by hand (for example "those") or write a yes. Follow the mark. If the mark and your selection differ, use the mark.
 5. Do not describe a long selection in words when a picture can show it.
 
 ## Block-edit recipes
+
+These recipes change instances. For a change inside a block, use `block-scope.md`.
 
 Do each recipe in one undo record (see "Undo record"), in a file that you will save as a new version.
 
@@ -176,6 +178,7 @@ After each design comment, tell the user:
 
 - the plan image that the user approved;
 - the axis that you used, and how you checked it;
+- the scope for each changed block (this place, a group or every place), and why;
 - the counts: swapped, moved, deleted;
 - the leftovers and corner problems that you found, and what you did;
 - the new file name, and that the viewports were Shaded.
