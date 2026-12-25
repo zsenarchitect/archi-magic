@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   Answers the Revit save reminder ("Project Not Saved Recently") with
-  "Do not save the project" in a TEST Revit that scripts\revit-auto-test.ps1
-  -Start started. Never use it on the user's own Revit. Issue #590.
+  Cancel in a TEST Revit that scripts\revit-auto-test.ps1 -Start started.
+  Cancel saves nothing and changes no setting. Never use it on the user's own Revit. Issue #590.
 
 .DESCRIPTION
   Dot-source this file. It defines Resolve-SaveReminderPrompt and helpers.
@@ -26,27 +26,30 @@
     2. Matches only a window titled "Project Not Saved Recently"
        (English Revit; journal id TaskDialog_Project_Not_Saved_Recently).
        Any other title: no click.
-    3. Reads the buttons with UI Automation. It presses a button only
-       when exactly one button text is "Do not save the project"
-       (the first line, for a command link). No such button, or more
-       than one: no click (status Unconfirmed). The button id is never
-       guessed: a native task dialog is pressed with TDM_CLICK_BUTTON
-       and the AutomationId that UI Automation reports for that same
-       text-matched button; another dialog is pressed with the UI
-       Automation InvokePattern on that button only.
+    3. Reads the buttons with UI Automation. It presses Cancel only when
+       the dialog has exactly the four known buttons, each with its known
+       text and AutomationId (seen live on Revit 2026.3):
+         CommandLink_1001  Save the project
+         CommandLink_1002  Save the project and set reminder intervals
+         CommandLink_1003  Do not save and set reminder intervals
+         CommandButton_2   Cancel
+       Any difference: no click (status Unconfirmed). The press is
+       TDM_CLICK_BUTTON with the id of that same Cancel button.
+       "Do not save the project" is a button of ANOTHER dialog
+       (TaskDialog_Changes_Not_Saved). This file never answers that one.
     4. Checks that the window is destroyed (IsWindow). A window that is
        only hidden is NOT closed.
 
-  It never presses "Save the project", never sends a keystroke, never
+  It never presses a Save button or a "set reminder intervals" button, never sends a keystroke, never
   uses the foreground window, and never saves or closes a document.
 
   Returns one object: Status, Title, Hwnd, Pid, ButtonText, Method,
   Message. Status is one of:
     None         no matching dialog window.
-    Answered     "Do not save the project" pressed, and the window closed.
+    Answered     Cancel pressed, and the window closed.
     NotAnswered  pressed, but the window is still open.
     Unconfirmed  a matching title, but the buttons could not be read, or
-                 no single button text matched: nothing pressed.
+                 the buttons differ from the known four: nothing pressed.
 
   For tests, -Windows, -ReadButtons, -PressButton and -IsOpen replace the
   real window list, the UI Automation read, the press and the close check
@@ -69,8 +72,7 @@ public static class AmSaveReminderNative {
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 
     // TDM_CLICK_BUTTON (WM_USER + 102 = 0x466). The button id is the AutomationId that UI Automation
-    // reported for the button whose text already matched "Do not save the project". It is never a
-    // guessed or fixed id: the caller passes it only after that text check.
+    // reported for the Cancel button. The caller passes it only after all four buttons matched.
     public static bool ClickButton(long hwnd, int buttonId) {
         if (buttonId <= 0) { return false; }
         IntPtr res;
@@ -86,15 +88,27 @@ function Test-SaveReminderTitle([string]$Title) {
     return ($Title -match '^\s*Project Not Saved Recently\s*$')
 }
 
-# True only when a button text is "Do not save the project". A command link
-# can carry a second line of description text: the first line must match in
-# full. "Save the project" and every other text do not match.
-function Test-DoNotSaveButtonText([string]$Text) {
-    if (-not $Text) { return $false }
-    $first = (($Text -split "`r?`n")[0]).Trim()
-    $first = ($first -replace '^&', '') -replace '\s+', ' '
-    $first = $first.TrimEnd('.').Trim()
-    return ($first -ieq 'Do not save the project')
+# The buttons of the reminder: AutomationId and text. Revit 2026.3, English.
+$script:SaveReminderButtons = @{
+    'CommandLink_1001' = 'Save the project'
+    'CommandLink_1002' = 'Save the project and set reminder intervals'
+    'CommandLink_1003' = 'Do not save and set reminder intervals'
+    'CommandButton_2'  = 'Cancel'
+}
+
+# The Cancel button, only when the dialog has exactly the four known buttons.
+# $null in every other case.
+function Select-ReminderCancelButton([object[]]$Buttons) {
+    $all = @(@($Buttons) | Where-Object { $null -ne $_ })
+    if ($all.Count -ne $script:SaveReminderButtons.Count) { return $null }
+    $seen = @{}
+    foreach ($b in $all) {
+        $id = [string]$b.AutomationId
+        if (-not $script:SaveReminderButtons.ContainsKey($id) -or $seen.ContainsKey($id)) { return $null }
+        if (([string]$b.Text).Trim() -cne $script:SaveReminderButtons[$id]) { return $null }
+        $seen[$id] = $b
+    }
+    return $seen['CommandButton_2']
 }
 
 # The first window of the fake or real list that belongs to a test Revit
@@ -181,31 +195,18 @@ function Read-SaveReminderButtons([long]$Hwnd) {
     return $r
 }
 
-# Presses the one text-matched button. A native task dialog (#32770) has no
-# InvokePattern, so it gets TDM_CLICK_BUTTON with the AutomationId of that
-# same button. Any other dialog gets the InvokePattern of that button only.
-# Returns the method name, or '' when nothing was pressed.
-function Invoke-DoNotSaveButton([long]$Hwnd, [string]$ClassName, $Button) {
-    if ($ClassName -eq '#32770') {
-        $id = 0
-        if ([int]::TryParse([string]$Button.AutomationId, [ref]$id) -and $id -gt 0) {
-            Initialize-SaveReminderNative
-            if ([AmSaveReminderNative]::ClickButton($Hwnd, $id)) { return 'TDM_CLICK_BUTTON' }
-            return ''
-        }
-        return ''
-    }
-    try {
-        $inv = $Button.Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-        $inv.Invoke()
-        return 'UIA Invoke'
-    } catch {
-        return ''
-    }
+# Presses Cancel of the native task dialog (#32770) with TDM_CLICK_BUTTON and
+# the number in its AutomationId (CommandButton_2 -> 2). Returns the method
+# name, or '' when nothing was pressed.
+function Invoke-ReminderCancel([long]$Hwnd, [string]$ClassName, $Button) {
+    if ($ClassName -ne '#32770' -or [string]$Button.AutomationId -ne 'CommandButton_2') { return '' }
+    Initialize-SaveReminderNative
+    if ([AmSaveReminderNative]::ClickButton($Hwnd, 2)) { return 'TDM_CLICK_BUTTON' }
+    return ''
 }
 
 # Looks for the save reminder of the given test Revit process(es) and answers
-# it with "Do not save the project". See the header for the fake parameters.
+# it with Cancel. See the header for the fake parameters.
 function Resolve-SaveReminderPrompt {
     [CmdletBinding()]
     param(
@@ -241,17 +242,16 @@ function Resolve-SaveReminderPrompt {
         $res.Message = "A '$($res.Title)' window of pid $($res.Pid) was found, but it was not answered (UI Automation failed: $($dlg.Error))."
         return $res
     }
-    $matched = @(@($dlg.Buttons) | Where-Object { Test-DoNotSaveButtonText ([string]$_.Text) })
-    if ($matched.Count -ne 1) {
+    $button = Select-ReminderCancelButton @($dlg.Buttons)
+    if ($null -eq $button) {
         $res.Status = 'Unconfirmed'
         $seen = (@($dlg.Buttons) | ForEach-Object { ([string]$_.Text -split "`r?`n")[0].Trim() }) -join '; '
-        $res.Message = "A '$($res.Title)' window of pid $($res.Pid) was found, but it was not answered (button text does not match: $seen)."
+        $res.Message = "A '$($res.Title)' window of pid $($res.Pid) was found, but it was not answered (the buttons differ from the known four: $seen)."
         return $res
     }
-    $button = $matched[0]
     $res.ButtonText = ([string]$button.Text -split "`r?`n")[0].Trim()
     if ($PressButton) { $method = [string](& $PressButton $w.Hwnd $button) }
-    else { $method = Invoke-DoNotSaveButton $w.Hwnd ([string]$w.ClassName) $button }
+    else { $method = Invoke-ReminderCancel $w.Hwnd ([string]$w.ClassName) $button }
     if (-not $method) {
         $res.Status = 'Unconfirmed'
         $res.Message = "A '$($res.Title)' window of pid $($res.Pid) was found, but the matched button could not be pressed. Nothing else was pressed."
@@ -268,11 +268,11 @@ function Resolve-SaveReminderPrompt {
     }
     if ($open) {
         $res.Status = 'NotAnswered'
-        $res.Message = "Do not save the project was pressed ($method), but the window is still open."
+        $res.Message = "Cancel was pressed ($method), but the window is still open."
         return $res
     }
     $res.Status = 'Answered'
-    $res.Message = "Save reminder answered with Do not save the project ($method) in the test Revit (pid $($res.Pid))."
+    $res.Message = "Save reminder answered with Cancel, nothing saved ($method) in the test Revit (pid $($res.Pid))."
     return $res
 }
 

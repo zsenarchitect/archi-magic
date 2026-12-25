@@ -53,7 +53,7 @@
        TaskDialog once. The run then waits: the user can answer the dialog in
        Revit. In this mode the script answers one dialog only: the save
        reminder ("Project Not Saved Recently", about 30 minutes after start,
-       because the test copy is never saved), with "Do not save the project",
+       because the test copy is never saved), with Cancel (nothing is saved),
        and only in a Revit that the state file proves -Start started (same
        pid and process start time; see scripts\lib\revit-save-reminder.ps1).
        It never answers the add-in security dialog in attach mode, and it
@@ -547,6 +547,7 @@ $script:PromptState = $null
 $script:SaveReminderWarned = @{}
 $script:SaveReminderAnswered = 0
 $script:SaveReminderBlocker = $false
+$script:SaveReminderOpen = $false   # a reminder was seen and could not be answered
 $script:HelperStarted = $false
 
 # The state file that -Start writes: proof that this helper started one test
@@ -609,9 +610,11 @@ function Update-SaveReminder([int[]]$TestPids) {
     foreach ($ev in @(Update-SaveReminderPrompt -TestPids $TestPids -Warned $script:SaveReminderWarned)) {
         if ($ev.Kind -eq 'Answered') {
             $script:SaveReminderAnswered = $script:SaveReminderAnswered + 1
+            $script:SaveReminderOpen = $false
             Write-Host $ev.Message
-            Write-Host 'SaveReminderAnswered=Do not save the project'
+            Write-Host 'SaveReminderAnswered=Cancel'
         } else {
+            $script:SaveReminderOpen = $true
             Write-Host "WARNING: $($ev.Message) Answer it in Revit by hand. Still waiting." -ForegroundColor Yellow
         }
     }
@@ -810,7 +813,7 @@ if ($Start) {
         if ($KeepSaveReminder) {
             Write-Host '  Save reminder: not answered (-KeepSaveReminder)'
         } else {
-            Write-Host '  Save reminder: answered with Do not save the project in the test Revit only (state file proves it in attach mode)'
+            Write-Host '  Save reminder: answered with Cancel (nothing is saved) in the test Revit only (state file proves it in attach mode)'
         }
         if ($Minimized) { Write-Host '  Window   : minimized (not hidden)' }
         exit 0
@@ -996,7 +999,7 @@ if ($Stop) {
 $script:HelperStarted = Test-HelperStartedRevit $RevitPid
 if (-not $Stop) {
     if ($script:HelperStarted) {
-        Write-Host "Save reminder: this Revit (pid $RevitPid) was started by -Start, so the reminder is answered with Do not save the project."
+        Write-Host "Save reminder: this Revit (pid $RevitPid) was started by -Start, so the reminder is answered with Cancel. Nothing is saved."
     } else {
         Write-Host 'Save reminder: no state-file proof that -Start started this Revit, so nothing is clicked. A reminder that blocks a run exits with code 5.'
     }
@@ -1123,13 +1126,14 @@ function Invoke-AgentRun([string]$File, [string]$Mode, [string]$Title) {
         $answeredDuring = ($script:SaveReminderAnswered -gt $answeredBefore)
         if (($cli.TimedOut -or (Test-RevitBusyText $busyText)) -and -not $answeredDuring) {
             $journalAfter = @(Get-JournalDialogs $year $revitStart)
-            if (Test-SaveReminderAppeared $journalBefore $journalAfter) {
+            # A reminder that was open before this run has no new journal entry.
+            if ($script:SaveReminderOpen -or (Test-SaveReminderAppeared $journalBefore $journalAfter)) {
                 $blocker = $true
                 $script:SaveReminderBlocker = $true
                 if ($script:HelperStarted) {
-                    Write-Host 'Revit shows the save reminder; the test copy is not saved. It could not be answered automatically. Answer it in Revit (Do not save the project), then run again.' -ForegroundColor Red
+                    Write-Host 'Revit shows the save reminder; the test copy is not saved. It could not be answered automatically. Press Cancel on it in Revit, then run again.' -ForegroundColor Red
                 } else {
-                    Write-Host 'Revit shows the save reminder; the test copy is not saved. Nothing was clicked: this Revit was not started by -Start. Answer it in Revit (Do not save the project), then run again, or keep each live run under 30 minutes.' -ForegroundColor Red
+                    Write-Host 'Revit shows the save reminder; the test copy is not saved. Nothing was clicked: this Revit was not started by -Start. Press Cancel on it in Revit, then run again, or keep each live run under 30 minutes.' -ForegroundColor Red
                 }
             }
         }
@@ -1215,7 +1219,7 @@ if ($DryRun) {
     Write-Host "  Test folder : $TestDir"
     Write-Host "  Run timeout : $RunTimeoutSec s per run (watchdog)"
     if ($script:HelperStarted) {
-        Write-Host '  Save reminder: answered with Do not save the project (state-file proof)'
+        Write-Host '  Save reminder: answered with Cancel (state-file proof)'
     } else {
         Write-Host '  Save reminder: not clicked (no state-file proof); a blocking reminder exits with code 5'
     }
