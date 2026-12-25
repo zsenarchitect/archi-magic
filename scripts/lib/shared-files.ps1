@@ -21,6 +21,10 @@ $AmSharedFiles = @(
     # holds its own copy. Edit the source, then run scripts/sync-shared-files.ps1.
     @{ Source = 'plugins/rhino/skills/am-rhino-setup/references/rhino-gotchas.md'; Copy = 'plugins/rhino/skills/am-rhino-layer-cleanup/references/rhino-gotchas.md' }
     @{ Source = 'plugins/rhino/skills/am-rhino-setup/references/rhino-gotchas.md'; Copy = 'plugins/rhino/skills/am-rhino-surface-pattern/references/rhino-gotchas.md' }
+    # Plan picture page and its pinned optional package (matplotlib). Rhino and Revit skills are separate
+    # plugins, so am-safe-change holds a copy of both files.
+    @{ Source = 'plugins/rhino/skills/am-rhino-setup/references/plan-picture.md'; Copy = 'plugins/revit/skills/am-safe-change/references/plan-picture.md' },
+    @{ Source = 'plugins/rhino/skills/am-rhino-setup/requirements-plan-picture.txt'; Copy = 'plugins/revit/skills/am-safe-change/requirements-plan-picture.txt' },
     # JSON helper for Windows PowerShell 5.1 (no 2 MB limit, arrays stay arrays). The scripts/lib file is the source.
     @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/revit/skills/am-schedule-view/scripts/lib/am-json.ps1' },
     # Units helpers for Revit-Rhino moves. The source is the am-revit2rhino copy;

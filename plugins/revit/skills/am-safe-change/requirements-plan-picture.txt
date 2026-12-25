@@ -1,0 +1,2 @@
+# Optional package for references/plan-picture.md. Needs Python 3.11 or later.
+matplotlib==3.11.2
