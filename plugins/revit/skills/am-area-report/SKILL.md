@@ -35,6 +35,9 @@ exec(compile(src, p, "exec"), globals())
 ## Steps
 
 1. Run `area_report.py` with `run_query` and no inputs. This groups by `Department`.
+   - If `total_status` is `"ask_phase"`, there are no totals. Show `phases` (name, placed rooms, ft2). Ask the user which phase to report. Run again with `inputs = {"phase_id": "<id>"}`. Keep `phase_id` in each later run.
+   - Show `basis` with each total. A phase is a stage of the project in Revit, for example "Existing".
+   - If `rooms_in_options` is not 0, say that this number of rooms in non-primary design options is not in the report.
 2. If most rooms show `(blank)` in `by_group`, ask which room parameter to group by (for example "Occupancy" or a project parameter). Run again with `inputs = {"group_by": "<name>"}`.
 3. Show these tables in chat, in the project's display units (`units.display_label`). Also give m2 and ft2 when the user asks:
    - Totals by level, and by group.
@@ -49,7 +52,9 @@ exec(compile(src, p, "exec"), globals())
 5. Program comparison (optional). Ask the user to paste CSV text with two columns: key, target area. Ask:
    - Does the key match the group value (for example the department) or the room name?
    - Which units do the targets use: the project display units, m2, or ft2? Do not guess.
-   Run again with `inputs = {"group_by": ..., "program_csv": "<text>", "program_key": "group" or "name", "program_units": "display" or "m2" or "ft2"}`. Show `program` as a table with target, actual, delta, delta % and status (OK within 5%, OVER, UNDER, MISSING). Set `tolerance_pct` to change the 5%.
+   - Which area basis do the targets use: net room area, gross area, or another basis? Do not guess.
+   Run again with `inputs = {"group_by": ..., "program_csv": "<text>", "program_key": "group" or "name", "program_units": "display" or "m2" or "ft2", "program_basis": "net_room" or "gross" or "other"}`. Show `program` as a table with target, actual, delta, delta % and status (OK within 5%, OVER, UNDER, MISSING). Set `tolerance_pct` to change the 5%.
+   The room figures are net. If the basis of the targets is not `net_room`, the status is `NO VERDICT` and there is no delta. Tell the user why.
 6. CSV file (optional). Ask for the folder. Write the CSV from Claude's side with the Write tool, not from inside Revit (guarded runs cannot save files). Use `header` and `rows` from the result. Quote each field that has a comma, a quote or a line break, and double the quotes inside it. Name it `<model>-area-report-<yyyy-mm-dd>.csv`. Tell the user the full path.
 
 ## Review occupant load and measured egress widths (issue #156)
