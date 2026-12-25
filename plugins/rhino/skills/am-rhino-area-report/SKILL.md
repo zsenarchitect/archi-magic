@@ -28,7 +28,11 @@ How the script counts outlines:
 - An outline inside another outline in the same plane is **nested**. Outlines on two levels are never nested.
 - `nested` shows the pairs on one layer. `across_layers` shows the pairs on two layers.
 - `same_outline` shows two outlines on one place that are not duplicates: they are on two layers, or their areas differ (for example, a hatch with a hole).
-- The script does not find outlines that only overlap.
+- `overlaps` shows pairs in one plane that `subtract` cannot count. Each pair has a `kind`:
+  - `cross`: the outlines cross. Neither one is inside the other.
+  - `around_hole`: an inner outline goes around or across a hole of its outer face or hatch.
+  - `unclear`: Rhino gave no common region, but the outlines seem to overlap.
+- Outlines that only share an edge are not an overlap.
 
 ## Before you start
 
@@ -39,10 +43,12 @@ How the script counts outlines:
 ## Steps
 
 1. Run the script with no inputs first. It reports every layer.
-2. If `total_status` is `"ask_nested"`, do not give a total. Show `nested`, `across_layers` and `same_outline`. Ask the user, then run again:
+2. If `total_status` is `"ask_nested"`, do not give a total. Show `nested`, `across_layers`, `same_outline` and the pairs in `overlaps` (ids, layers, kind). Ask the user, then run again:
    - `INPUTS = {"nested": "separate"}`: add every outline.
    - `INPUTS = {"nested": "subtract"}`: an inner outline on the same layer is a hole.
-   - `subtract` works inside one layer. While `across_layers` or `same_outline` has entries, `totals` stays empty. Then give the `rows` of each layer, or ask for the `layers` to read.
+   - `subtract` works inside one layer. While `across_layers`, `same_outline` or `overlaps` has entries, `totals` stays empty. Then give the `rows` of each layer, if there are rows.
+   - If `subtract` gives no total, offer these choices: count one layer with `layers`, choose `separate`, or repair the outlines. Offer to select the ids of the pairs.
+   - `separate` adds a common area twice. Say this when `overlaps` has entries.
    - For `same_outline`, also offer `"include_hatches": false` or one layer.
 3. Show `basis` with each total. Show `rows` as a table: layer, group, count, area in document units (`unit_label` squared), m2, ft2. Then show `totals`. If `rows` is empty (`null`), show no table. Show `duplicates` when it has entries.
 4. Show `not_read`. These objects are not in any figure.

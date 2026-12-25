@@ -15,6 +15,8 @@ object types (blocks, meshes, SubD, text, points, dimensions, lights) are counte
 One outline that is drawn more than once on one layer counts once ("duplicates"). An outline inside
 another outline in the same plane is reported ("nested", "across_layers"), and so are two outlines
 on one place that are not duplicates ("same_outline"). The total then waits for the "nested" input.
+Outlines that cross, or that go around a hole of their parent, are in "overlaps". Only "separate"
+gives a total then.
 
 Optional inputs: put a line `INPUTS = {...}` before this script.
   group_key        user text key to group by inside each layer, for example "Room" (default: none)
@@ -162,65 +164,89 @@ def across_layers(items):
     return [{"outer_layer": o, "inner_layer": i, "count": pairs[(o, i)]} for (o, i) in sorted(pairs)]
 
 
-def total_status(mode, nested, across, same_outline):
+def total_status(mode, nested, across, same_outline, overlaps=()):
     """"ask_nested" when the sum depends on a choice that the user did not make, or cannot make
-    with "subtract" (outlines on two layers, or two outlines on one place)."""
+    with "subtract" (outlines on two layers, two outlines on one place, or overlaps)."""
     if mode == "separate":
         return "ok"
     if mode == "subtract":
-        return "ask_nested" if across or same_outline else "ok"
-    return "ask_nested" if nested or across or same_outline else "ok"
+        return "ask_nested" if across or same_outline or overlaps else "ok"
+    return "ask_nested" if nested or across or same_outline or overlaps else "ok"
 
 
 def fill_inside(G, items, shapes, tol):
     """Fill item["inside"] for outlines in one plane. shapes[id] is (outer loop, inner loops).
-    Returns the pairs of items that have the same outer loop."""
+    Returns (pairs with the same outer loop, pairs that "subtract" cannot count)."""
     def area_of(curve):
         amp = G.AreaMassProperties.Compute(curve)
         return amp.Area if amp else 0.0
 
     def relate(one, two, plane, slack):
-        """"same", "first_in" (one is inside two), "second_in" or None."""
+        """(relation, common area). The relation is "same", "first_in" (one is inside two),
+        "second_in", "cross", "unclear" or None."""
         rel = G.Curve.PlanarClosedCurveRelationship(one, two, plane, tol)
         if rel == G.RegionContainment.Disjoint:
-            return None
+            return None, None
         area_one, area_two = area_of(one), area_of(two)
         if rel == G.RegionContainment.AInsideB:
             shared = area_one
         elif rel == G.RegionContainment.BInsideA:
             shared = area_two
         else:  # the loops touch or cross: measure the common region
-            shared = sum(area_of(c) for c in (G.Curve.CreateBooleanIntersection(one, two, tol) or []))
+            common = list(G.Curve.CreateBooleanIntersection(one, two, tol) or [])
+            if not common:
+                # The loops only touch, or Rhino could not make the region. Test a centre.
+                small, large = (one, two) if area_one <= area_two else (two, one)
+                amp = G.AreaMassProperties.Compute(small)
+                inside = amp and large.Contains(amp.Centroid, plane, tol) == G.PointContainment.Inside
+                return ("unclear" if inside else None), None
+            shared = sum(area_of(c) for c in common)
         first = abs(shared - area_one) <= slack
         second = abs(shared - area_two) <= slack
         if first and second:
-            return "same"
-        return "first_in" if first else ("second_in" if second else None)
+            return "same", shared
+        if first or second:
+            return ("first_in" if first else "second_in"), shared
+        return ("cross" if shared > slack else None), shared
 
-    def covers(big, small):
-        return all(big[i] <= small[i] + tol and big[i + 3] >= small[i + 3] - tol for i in range(3))
+    def boxes_meet(a, b):
+        # flat outlines have no depth on one axis, so ask for more than tol on two axes
+        extents = [min(a[i + 3], b[i + 3]) - max(a[i], b[i]) for i in range(3)]
+        return min(extents) >= -tol and len([e for e in extents if e > tol]) >= 2
+
+    def pair(one, two, kind, shared):
+        return {"ids": [one["id"], two["id"]], "layers": [one["layer"], two["layer"]], "kind": kind,
+                "shared_area_doc_units": None if shared is None else round(shared, 4)}
 
     planes = dict((it["id"], shapes[it["id"]][0].TryGetPlane(tol)) for it in items)
-    same = []
+    same, overlaps = [], []
     for index, one in enumerate(items):
         for two in items[index + 1:]:
-            if not (covers(one["bbox"], two["bbox"]) or covers(two["bbox"], one["bbox"])):
+            if not boxes_meet(one["bbox"], two["bbox"]):
                 continue
             (ok_one, plane), (ok_two, other) = planes[one["id"]], planes[two["id"]]
             if not (ok_one and ok_two and plane.Normal.IsParallelTo(other.Normal) != 0
                     and abs(plane.DistanceTo(other.Origin)) <= tol):
                 continue
-            slack = area_slack(one["bbox"], tol)
-            rel = relate(shapes[one["id"]][0], shapes[two["id"]][0], plane, slack)
+            slack = min(area_slack(one["bbox"], tol), area_slack(two["bbox"], tol))
+            rel, shared = relate(shapes[one["id"]][0], shapes[two["id"]][0], plane, slack)
             if rel == "same":
                 same.append({"ids": [one["id"], two["id"]], "layers": [one["layer"], two["layer"]]})
+            elif rel in ("cross", "unclear"):
+                overlaps.append(pair(one, two, rel, shared))
             elif rel:
                 child, parent = (one, two) if rel == "first_in" else (two, one)
                 # an outline in a hole of the parent is not in the area of the parent
-                if not any(relate(shapes[child["id"]][0], hole, plane, slack) in ("same", "first_in")
-                           for hole in shapes[parent["id"]][1]):
-                    child["inside"].append(parent["id"])
-    return same
+                loop = shapes[child["id"]][0]
+                holes = [relate(loop, hole, plane, slack)[0] for hole in shapes[parent["id"]][1]]
+                if "same" in holes or "first_in" in holes:
+                    continue
+                child["inside"].append(parent["id"])
+                if "second_in" in holes or "cross" in holes:  # "subtract" takes this hole twice
+                    overlaps.append(pair(parent, child, "around_hole", area_of(loop)))
+                elif "unclear" in holes:
+                    overlaps.append(pair(parent, child, "unclear", None))
+    return same, overlaps
 
 
 UNIT_LABELS = {"Millimeters": "mm", "Centimeters": "cm", "Meters": "m", "Inches": "in", "Feet": "ft"}
@@ -245,6 +271,7 @@ def main(doc):
     settings = D.ObjectEnumeratorSettings()
     settings.HiddenObjects = include_hidden
     settings.LockedObjects = True
+    settings.IncludeLights = True  # off by default; lights belong in "not_read"
     items, skipped, shapes, not_read = [], {}, {}, {}
 
     def skip(reason, obj):
@@ -301,24 +328,31 @@ def main(doc):
     if group_key:
         for it in items:
             it["group"] = it["group"] or "(no %s)" % group_key
-    same_outline = fill_inside(G, items, shapes, tol)
+    same_outline, overlaps = fill_inside(G, items, shapes, tol)
     nested = find_nested(items)
     across = across_layers(items)
-    status = total_status(mode, nested, across, same_outline)
+    status = total_status(mode, nested, across, same_outline, overlaps)
+    counted = apply_nested(items, nested, mode)
+    # A negative area shows an overlap that Rhino did not report.
+    negative = any(it["area"] < -area_slack(it["bbox"], tol) for it in counted)
+    if negative:
+        status = "ask_nested"
 
     label = UNIT_LABELS.get(unit_name, unit_name)
-    rows, totals = summarize(apply_nested(items, nested, mode), mpu)
+    rows, totals = summarize(counted, mpu)
     header, csv_rows = csv_table(rows, label)
     if status == "ask_nested":
         totals = None
-        # With "subtract", the rows of each layer stay correct unless one layer has one outline twice.
-        if mode != "subtract" or any(p["layers"][0] == p["layers"][1] for p in same_outline):
+        # With "subtract", the rows of each layer stay correct unless one layer has a pair in doubt.
+        if mode != "subtract" or negative or any(
+                p["layers"][0] == p["layers"][1] for p in same_outline + overlaps):
             rows, csv_rows = None, None
     return {
         "status": "ok", "document": doc.Name or "(unsaved)", "units": unit_name, "unit_label": label,
         "group_key": group_key, "basis": BASIS, "rows": rows, "totals": totals,
         "total_status": status, "duplicates": duplicates, "nested": nested,
-        "across_layers": across, "same_outline": same_outline, "not_read": not_read,
+        "across_layers": across, "same_outline": same_outline, "overlaps": overlaps,
+        "not_read": not_read,
         "skipped": dict((k, {"count": len(v), "ids": v[:max_ids]}) for k, v in skipped.items()),
         "header": header, "csv_rows": csv_rows,
     }

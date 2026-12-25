@@ -1,4 +1,4 @@
-"""Offline tests for scripts/rhino_area_report.py (no Rhino needed). Run: python -m unittest discover -s tests"""
+"""Offline tests for scripts/rhino_area_report.py (no Rhino needed). Run: py -3 -m pytest -q tests"""
 import importlib.util
 import os
 import sys
@@ -186,6 +186,12 @@ class Curve:
         p = lambda x, y: types.SimpleNamespace(X=x, Y=y, Z=self.z)
         return types.SimpleNamespace(Min=p(*self.rect[:2]), Max=p(*self.rect[2:]))
 
+    def Contains(self, point, plane, tol):
+        x0, y0, x1, y1 = self.rect
+        if x0 < point.X < x1 and y0 < point.Y < y1:
+            return "Inside"
+        return "Coincident" if x0 <= point.X <= x1 and y0 <= point.Y <= y1 else "Outside"
+
     @staticmethod
     def PlanarClosedCurveRelationship(one, two, plane, tol):
         w, h = _meets(one.rect, two.rect)
@@ -265,7 +271,9 @@ def run_main(objects, **inputs):
     doc = types.SimpleNamespace(
         ModelUnitSystem="Meters", ModelAbsoluteTolerance=0.001, Name="test.3dm",
         Layers=[types.SimpleNamespace(FullPath=n) for n in layers],
-        Objects=types.SimpleNamespace(GetObjectList=lambda settings: rhino_objects))
+        Objects=types.SimpleNamespace(GetObjectList=lambda settings: [
+            o for o in rhino_objects  # as in Rhino, lights are listed only on request
+            if o.ObjectType != "Light" or getattr(settings, "IncludeLights", False)]))
     rhino = types.ModuleType("Rhino")
     rhino.DocObjects = types.SimpleNamespace(ObjectEnumeratorSettings=types.SimpleNamespace)
     rhino.Geometry = types.SimpleNamespace(
@@ -274,7 +282,8 @@ def run_main(objects, **inputs):
         RegionContainment=types.SimpleNamespace(
             Disjoint="Disjoint", MutualIntersection="MutualIntersection",
             AInsideB="AInsideB", BInsideA="BInsideA"),
-        BrepLoopType=types.SimpleNamespace(Inner="Inner"))
+        BrepLoopType=types.SimpleNamespace(Inner="Inner"),
+        PointContainment=types.SimpleNamespace(Inside="Inside"))
     rhino.RhinoMath = types.SimpleNamespace(UnitScale=lambda one, two: 1.0)
     rhino.UnitSystem = types.SimpleNamespace(Meters="Meters")
     with mock.patch.dict(sys.modules, {"Rhino": rhino}), mock.patch.object(a, "INPUTS", inputs):
@@ -359,6 +368,89 @@ def test_one_outline_on_two_layers_gives_no_total_until_the_user_decides():
     assert r["same_outline"] == [{"ids": ["c", "h"], "layers": ["Rooms", "Fill"]}]
     assert run_main(objects, nested="subtract")["totals"] is None
     assert run_main(objects, nested="separate")["totals"]["area_m2"] == 8.0
+
+
+# -- outlines that cross, or go around a hole ---------------------------------
+
+def test_an_outline_around_a_hole_of_its_parent_gives_no_subtract_total():
+    hole, room = Curve(4, 4, 6, 6), Curve(1, 1, 9, 9)
+    objects = [("s", "A", Brep(FLOOR, [hole])), ("r", "A", room)]
+    for inputs in ({}, {"nested": "subtract"}):
+        r = run_main(objects, **inputs)
+        assert r["total_status"] == "ask_nested"
+        assert r["totals"] is None and r["rows"] is None and r["csv_rows"] is None
+        assert r["nested"] == [{"outer": "s", "inner": ["r"]}]
+        assert r["overlaps"] == [{"ids": ["s", "r"], "layers": ["A", "A"], "kind": "around_hole",
+                                  "shared_area_doc_units": 64.0}]
+    separate = run_main(objects, nested="separate")
+    assert (separate["total_status"], separate["totals"]["area_m2"]) == ("ok", 160.0)
+
+
+CROSSING = [("f", "A", FLOOR), ("a", "A", Curve(1, 1, 9, 7)), ("b", "A", Curve(2, 2, 9.5, 9))]
+CROSS_AB = {"ids": ["a", "b"], "layers": ["A", "A"], "kind": "cross", "shared_area_doc_units": 35.0}
+
+
+def test_crossing_rooms_give_no_subtract_total():
+    r = run_main(CROSSING, nested="subtract")
+    assert r["total_status"] == "ask_nested"
+    assert r["totals"] is None and r["rows"] is None
+    assert r["overlaps"] == [CROSS_AB]
+
+
+def test_separate_adds_crossing_rooms_and_still_lists_them():
+    r = run_main(CROSSING, nested="separate")
+    assert (r["total_status"], r["totals"]["area_m2"]) == ("ok", 200.5)
+    assert r["overlaps"] == [CROSS_AB]
+
+
+def test_a_room_that_crosses_the_floor_edge_asks():
+    r = run_main([("f", "A", FLOOR), ("r", "A", Curve(8, 1, 12, 3))])
+    assert r["total_status"] == "ask_nested" and r["totals"] is None and r["rows"] is None
+    assert r["nested"] == []
+    assert r["overlaps"] == [{"ids": ["f", "r"], "layers": ["A", "A"], "kind": "cross",
+                              "shared_area_doc_units": 4.0}]
+
+
+def test_rooms_that_share_an_edge_keep_the_plain_sum():
+    objects = [("a", "A", Curve(0, 0, 5, 5)), ("b", "A", Curve(5, 0, 10, 5))]
+    for inputs in ({}, {"nested": "subtract"}):
+        r = run_main(objects, **inputs)
+        assert (r["total_status"], r["totals"]["area_m2"], r["overlaps"]) == ("ok", 50.0, [])
+
+
+def test_crossing_on_two_layers_keeps_the_layer_rows_with_subtract():
+    r = run_main([("a", "A", Curve(0, 0, 4, 4)), ("b", "B", Curve(2, 0, 6, 4))], nested="subtract")
+    assert r["total_status"] == "ask_nested" and r["totals"] is None
+    assert [(x["layer"], x["area_m2"]) for x in r["rows"]] == [("A", 16.0), ("B", 16.0)]
+
+
+def test_no_common_region_from_rhino_is_unclear():
+    with mock.patch.object(Curve, "CreateBooleanIntersection", staticmethod(lambda one, two, tol: [])):
+        r = run_main([("f", "A", FLOOR), ("r", "A", Curve(0, 0, 4, 4))], nested="subtract")
+    assert r["total_status"] == "ask_nested" and r["totals"] is None and r["rows"] is None
+    assert r["overlaps"] == [{"ids": ["f", "r"], "layers": ["A", "A"], "kind": "unclear",
+                              "shared_area_doc_units": None}]
+
+
+def test_subtract_never_gives_a_negative_area():
+    # Rhino gives no common region and no centre is inside: the pair is not found.
+    objects = [("f", "A", FLOOR), ("a", "A", Curve(0, 0, 10, 7)), ("b", "A", Curve(0, 4, 10, 10))]
+    nested_only = [{"outer": "f", "inner": ["a", "b"]}]
+    real = Curve.CreateBooleanIntersection
+
+    def no_region_between_rooms(one, two, tol):
+        return [] if {one.area, two.area} == {70, 60} else real(one, two, tol)
+
+    with mock.patch.object(Curve, "CreateBooleanIntersection", staticmethod(no_region_between_rooms)):
+        r = run_main(objects, nested="subtract")
+    assert r["nested"] == nested_only and r["overlaps"] == []
+    assert r["total_status"] == "ask_nested"
+    assert r["totals"] is None and r["rows"] is None and r["csv_rows"] is None
+
+
+def test_a_light_is_counted_in_not_read():
+    r = run_main([("1", "A", Other(), "Light")])
+    assert r["not_read"] == {"Light": 1}
 
 
 if __name__ == "__main__":
