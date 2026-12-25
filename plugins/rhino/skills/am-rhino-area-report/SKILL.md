@@ -32,7 +32,9 @@ How the script counts outlines:
   - `cross`: the outlines cross. Neither one is inside the other.
   - `around_hole`: an inner outline goes around or across a hole of its outer face or hatch.
   - `unclear`: Rhino gave no common region, but the outlines seem to overlap.
+- `shared_area_doc_units` is in document units squared. For `cross`, it is the common area of the two outlines. For `around_hole`, it is the hole area that `subtract` takes twice. For `unclear`, it is empty (`null`).
 - Outlines that only share an edge are not an overlap.
+- Rhino can fail to return a common area, so the report can miss a crossing pair.
 
 ## Before you start
 
@@ -49,6 +51,7 @@ How the script counts outlines:
    - `subtract` works inside one layer. While `across_layers`, `same_outline` or `overlaps` has entries, `totals` stays empty. Then give the `rows` of each layer, if there are rows.
    - If `subtract` gives no total, offer these choices: count one layer with `layers`, choose `separate`, or repair the outlines. Offer to select the ids of the pairs.
    - `separate` adds a common area twice. Say this when `overlaps` has entries.
+   - `subtract` can also give no total when an area would be negative, and then the lists can be empty. Tell the user to count one layer at a time and check the outlines.
    - For `same_outline`, also offer `"include_hatches": false` or one layer.
 3. Show `basis` with each total. Show `rows` as a table: layer, group, count, area in document units (`unit_label` squared), m2, ft2. Then show `totals`. If `rows` is empty (`null`), show no table. Show `duplicates` when it has entries.
 4. Show `not_read`. These objects are not in any figure.

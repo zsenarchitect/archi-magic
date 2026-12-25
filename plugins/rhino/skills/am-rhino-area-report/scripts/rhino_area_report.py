@@ -29,6 +29,7 @@ Optional inputs: put a line `INPUTS = {...}` before this script.
 
 The pure functions at the top have no Rhino imports (tests/test_rhino_area_report.py).
 """
+import itertools
 import json
 
 INPUTS = globals().get("INPUTS") or {}
@@ -181,6 +182,23 @@ def fill_inside(G, items, shapes, tol):
         amp = G.AreaMassProperties.Compute(curve)
         return amp.Area if amp else 0.0
 
+    def inner_point(curve, plane):
+        """A point inside the outline, or None. The centre of an L can be outside the L."""
+        def is_inside(point):
+            return curve.Contains(point, plane, tol) == G.PointContainment.Inside
+
+        amp = G.AreaMassProperties.Compute(curve)
+        if amp and is_inside(amp.Centroid):
+            return amp.Centroid
+        box = curve.GetBoundingBox(True)
+        axes = [[lo + (hi - lo) * (k + 0.5) / 16 for k in range(16)] if hi - lo > tol else [lo]
+                for lo, hi in zip((box.Min.X, box.Min.Y, box.Min.Z), (box.Max.X, box.Max.Y, box.Max.Z))]
+        for xyz in itertools.product(*axes):
+            point = plane.ClosestPoint(G.Point3d(*xyz))
+            if is_inside(point):
+                return point
+        return None
+
     def relate(one, two, plane, slack):
         """(relation, common area). The relation is "same", "first_in" (one is inside two),
         "second_in", "cross", "unclear" or None."""
@@ -195,10 +213,10 @@ def fill_inside(G, items, shapes, tol):
         else:  # the loops touch or cross: measure the common region
             common = list(G.Curve.CreateBooleanIntersection(one, two, tol) or [])
             if not common:
-                # The loops only touch, or Rhino could not make the region. Test a centre.
+                # The loops only touch, or Rhino could not make the region. Test a point of one.
                 small, large = (one, two) if area_one <= area_two else (two, one)
-                amp = G.AreaMassProperties.Compute(small)
-                inside = amp and large.Contains(amp.Centroid, plane, tol) == G.PointContainment.Inside
+                point = inner_point(small, plane)
+                inside = point is not None and large.Contains(point, plane, tol) == G.PointContainment.Inside
                 return ("unclear" if inside else None), None
             shared = sum(area_of(c) for c in common)
         first = abs(shared - area_one) <= slack
@@ -238,13 +256,18 @@ def fill_inside(G, items, shapes, tol):
                 child, parent = (one, two) if rel == "first_in" else (two, one)
                 # an outline in a hole of the parent is not in the area of the parent
                 loop = shapes[child["id"]][0]
-                holes = [relate(loop, hole, plane, slack)[0] for hole in shapes[parent["id"]][1]]
-                if "same" in holes or "first_in" in holes:
+                holes = [(hole, relate(loop, hole, plane, slack)) for hole in shapes[parent["id"]][1]]
+                if any(r in ("same", "first_in") for _, (r, _) in holes):
                     continue
                 child["inside"].append(parent["id"])
-                if "second_in" in holes or "cross" in holes:  # "subtract" takes this hole twice
-                    overlaps.append(pair(parent, child, "around_hole", area_of(loop)))
-                elif "unclear" in holes:
+                # A parent hole that a hole of the child also covers is not taken twice.
+                twice = [found for hole, found in holes
+                         if not any(relate(hole, cut, plane, slack)[0] in ("same", "first_in")
+                                    for cut in shapes[child["id"]][1])]
+                areas = [area for r, area in twice if r in ("second_in", "cross")]
+                if areas:  # "subtract" takes this hole area twice
+                    overlaps.append(pair(parent, child, "around_hole", sum(areas)))
+                elif any(r == "unclear" for r, _ in twice):
                     overlaps.append(pair(parent, child, "unclear", None))
     return same, overlaps
 

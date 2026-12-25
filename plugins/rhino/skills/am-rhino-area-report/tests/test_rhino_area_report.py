@@ -165,6 +165,9 @@ class Plane:
     def DistanceTo(self, z):
         return z - self.Origin
 
+    def ClosestPoint(self, point):
+        return types.SimpleNamespace(X=point.X, Y=point.Y, Z=self.Origin)
+
 
 class Curve:
     IsClosed = True
@@ -175,6 +178,10 @@ class Curve:
     @property
     def area(self):
         return (self.rect[2] - self.rect[0]) * (self.rect[3] - self.rect[1])
+
+    @property
+    def centroid(self):
+        return (self.rect[0] + self.rect[2]) / 2.0, (self.rect[1] + self.rect[3]) / 2.0
 
     def IsPlanar(self, tol):
         return True
@@ -207,10 +214,33 @@ class Curve:
     @staticmethod
     def CreateBooleanIntersection(one, two, tol):
         w, h = _meets(one.rect, two.rect)
-        if w <= 0 or h <= 0:
-            return []
+        if w <= 0 or h <= 0 or isinstance(one, Ell) or isinstance(two, Ell):
+            return []  # for an Ell: Rhino gives no region
         r, s = one.rect, two.rect
         return [Curve(max(r[0], s[0]), max(r[1], s[1]), min(r[2], s[2]), min(r[3], s[3]), one.z)]
+
+
+class Ell(Curve):
+    """An L: a rectangle less its upper right corner, from (cut_x, cut_y)."""
+
+    def __init__(self, x0, y0, x1, y1, cut_x, cut_y):
+        super().__init__(x0, y0, x1, y1)
+        self.cut = Curve(cut_x, cut_y, x1, y1)
+
+    @property
+    def area(self):
+        return Curve.area.fget(self) - self.cut.area
+
+    @property
+    def centroid(self):
+        whole = Curve.area.fget(self)
+        return tuple((whole * p - self.cut.area * q) / self.area
+                     for p, q in zip(Curve.centroid.fget(self), self.cut.centroid))
+
+    def Contains(self, point, plane, tol):
+        x0, y0, x1, y1 = self.rect
+        in_cut = point.X >= self.cut.rect[0] and point.Y >= self.cut.rect[1]
+        return "Inside" if x0 < point.X < x1 and y0 < point.Y < y1 and not in_cut else "Outside"
 
 
 class Face:
@@ -256,9 +286,8 @@ def _properties(g):
     else:
         area = g.outer.area - sum(h.area for h in g.holes)
         curve = g.outer
-    x0, y0, x1, y1 = curve.rect
-    return types.SimpleNamespace(Area=area, Centroid=types.SimpleNamespace(
-        X=(x0 + x1) / 2.0, Y=(y0 + y1) / 2.0, Z=curve.z))
+    x, y = curve.centroid
+    return types.SimpleNamespace(Area=area, Centroid=types.SimpleNamespace(X=x, Y=y, Z=curve.z))
 
 
 def run_main(objects, **inputs):
@@ -283,6 +312,7 @@ def run_main(objects, **inputs):
             Disjoint="Disjoint", MutualIntersection="MutualIntersection",
             AInsideB="AInsideB", BInsideA="BInsideA"),
         BrepLoopType=types.SimpleNamespace(Inner="Inner"),
+        Point3d=lambda x, y, z: types.SimpleNamespace(X=x, Y=y, Z=z),
         PointContainment=types.SimpleNamespace(Inside="Inside"))
     rhino.RhinoMath = types.SimpleNamespace(UnitScale=lambda one, two: 1.0)
     rhino.UnitSystem = types.SimpleNamespace(Meters="Meters")
@@ -381,7 +411,7 @@ def test_an_outline_around_a_hole_of_its_parent_gives_no_subtract_total():
         assert r["totals"] is None and r["rows"] is None and r["csv_rows"] is None
         assert r["nested"] == [{"outer": "s", "inner": ["r"]}]
         assert r["overlaps"] == [{"ids": ["s", "r"], "layers": ["A", "A"], "kind": "around_hole",
-                                  "shared_area_doc_units": 64.0}]
+                                  "shared_area_doc_units": 4.0}]
     separate = run_main(objects, nested="separate")
     assert (separate["total_status"], separate["totals"]["area_m2"]) == ("ok", 160.0)
 
@@ -451,6 +481,33 @@ def test_subtract_never_gives_a_negative_area():
 def test_a_light_is_counted_in_not_read():
     r = run_main([("1", "A", Other(), "Light")])
     assert r["not_read"] == {"Light": 1}
+
+
+def test_an_l_shaped_neighbour_is_not_unclear():
+    # The centre of the L is outside the L and inside the room. They share only edges.
+    objects = [("l", "A", Ell(0, 0, 10, 10, 2, 2)), ("r", "A", Curve(2, 2, 10, 10))]
+    for inputs in ({}, {"nested": "subtract"}):
+        r = run_main(objects, **inputs)
+        assert (r["total_status"], r["totals"]["area_m2"], r["overlaps"]) == ("ok", 100.0, [])
+
+
+def test_an_l_shape_with_no_common_region_is_probed_inside_itself():
+    # A point in the lower left of the L is in the room, so the two do overlap.
+    r = run_main([("l", "A", Ell(0, 0, 10, 10, 2, 2)), ("r", "A", Curve(-5, -5, 2, 1))])
+    assert r["total_status"] == "ask_nested"
+    assert [x["kind"] for x in r["overlaps"]] == ["unclear"]
+
+
+def test_a_shaft_that_both_faces_cut_is_not_around_a_hole():
+    shaft = Curve(4, 4, 6, 6)
+    for child_hole in (shaft, Curve(3, 3, 7, 7)):  # the same hole, then a larger one
+        objects = [("f", "A", Brep(FLOOR, [shaft])),
+                   ("c", "A", Hatch(Curve(1, 1, 9, 9), [child_hole]))]
+        r = run_main(objects, nested="subtract")
+        # floor 100 - 4 = 96; the corridor is at depth 1, so it has no row and its area
+        # (64 - its hole) comes off the floor: 96 - 60 = 36, or 96 - 48 = 48
+        assert (r["total_status"], r["overlaps"]) == ("ok", [])
+        assert r["totals"]["area_m2"] == 96.0 - (64.0 - child_hole.area)
 
 
 if __name__ == "__main__":
