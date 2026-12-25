@@ -3,7 +3,8 @@
 # a byte-identical copy. Source is the single place to edit; Copy is generated.
 #   scripts/sync-shared-files.ps1  writes every Copy from its Source
 #   scripts/check-skills.ps1       fails when a Copy differs from its Source or is missing
-# Paths are relative to the repo root. Dot-sourced; defines $AmSharedFiles.
+# Paths are relative to the repo root. Dot-sourced; defines $AmSharedFiles, $AmSharedParts and the
+# Get-AmShared* functions for the parts (second half of this file; see shared/README.md).
 # Order: run scripts/sync-design-tokens.ps1 first (it updates the mod's template.html), then this.
 $AmSharedFiles = @(
     # am-model-viewer skill: build-viewer.mjs builds the page from these. The mod is the source; its own
@@ -118,3 +119,76 @@ $AmSharedFiles = @(
     @{ Source = 'plugins/core/skills/am-markup-intake/scripts/document_tables.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/document_tables.py' },
     @{ Source = 'plugins/revit/skills/am-issue-board/scripts/issue_board.py'; Copy = 'plugins/core/skills/am-model-viewer/scripts/issue_board.py' }
 )
+
+# Shared parts (shared/README.md). Key: skill folder. Value: files or folders below shared/. A part
+# lands at <skill>/_shared/<same path>, so a relative link between two parts works in the source and
+# in the copy. The sync script removes each file below _shared/ that no part explains.
+$AmSharedParts = [ordered]@{ }
+
+# A junction or a symbolic link. Other reparse points (for example cloud files) are normal items.
+function Test-AmSharedLink($Item) { return ('Junction', 'SymbolicLink') -contains $Item.LinkType }
+
+# True when a folder or file on the way from $Root to $Rel is a link, so that path can leave the repo.
+function Test-AmSharedLinkPath([string]$Root, [string]$Rel) {
+    $path = $Root
+    foreach ($seg in $Rel.Split('/')) {
+        $path = Join-Path $path $seg
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if (-not $item) { return $false }
+        if (Test-AmSharedLink $item) { return $true }
+    }
+    return $false
+}
+
+# Files and links below $Dir, as $Rel/<path>. A link is listed and never entered. Python caches are
+# not listed: a script that runs from _shared/ makes them.
+function Get-AmSharedTree([string]$Dir, [string]$Rel) {
+    foreach ($i in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+        $r = "$Rel/$($i.Name)"
+        if (Test-AmSharedLink $i) { $r }
+        elseif (-not $i.PSIsContainer) { $r }
+        elseif ($i.Name -ne '__pycache__') { Get-AmSharedTree $i.FullName $r }
+    }
+}
+
+# One @{ Source; Copy } for each file of each part. A part that is missing or has no files stays as
+# one entry whose Source is not a file.
+function Get-AmSharedPartFiles([string]$Root) {
+    foreach ($skill in $AmSharedParts.Keys) {
+        foreach ($part in @($AmSharedParts[$skill])) {
+            $source = "shared/$($part.Trim('/'))"
+            $full = Join-Path $Root $source
+            $files = @()
+            if ((Test-Path -LiteralPath $full -PathType Container) -and -not (Test-AmSharedLinkPath $Root $source)) {
+                $files = @(Get-AmSharedTree $full $source)
+            }
+            if ($files.Count -eq 0) { $files = @($source) }
+            foreach ($f in $files) { @{ Source = $f; Copy = "$skill/_shared/$($f.Substring('shared/'.Length))" } }
+        }
+    }
+}
+
+# Repo-relative paths below plugins/*/skills/*/_shared that no part explains. A link is never
+# explained. A _shared folder that is itself reached through a link is not read.
+function Get-AmSharedOrphans([string]$Root) {
+    $known = @{}
+    $missing = @()
+    foreach ($f in @(Get-AmSharedPartFiles $Root)) {
+        if (Test-Path -LiteralPath (Join-Path $Root $f.Source) -PathType Leaf) { $known[$f.Copy] = $true }
+        else { $missing += $f.Copy }   # keep the old copies of a missing part
+    }
+    foreach ($plugin in @(Get-ChildItem -LiteralPath (Join-Path $Root 'plugins') -Directory -Force)) {
+        foreach ($skill in @(Get-ChildItem -LiteralPath (Join-Path $plugin.FullName 'skills') -Directory -Force -ErrorAction SilentlyContinue)) {
+            $rel = "plugins/$($plugin.Name)/skills/$($skill.Name)/_shared"
+            if (-not (Test-Path -LiteralPath (Join-Path $Root $rel) -PathType Container)) { continue }
+            if (Test-AmSharedLinkPath $Root $rel) { continue }
+            foreach ($path in @(Get-AmSharedTree (Join-Path $Root $rel) $rel)) {
+                if (-not (Test-AmSharedLinkPath $Root $path)) {
+                    if ($known.ContainsKey($path)) { continue }
+                    if (@($missing | Where-Object { $path -eq $_ -or $path.StartsWith("$_/") }).Count) { continue }
+                }
+                $path
+            }
+        }
+    }
+}

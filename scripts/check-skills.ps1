@@ -21,7 +21,7 @@
     - a skill folder exists in two plugins (a skill must live in one place only)
     - a SKILL.md is longer than 300 lines without the house rules
     - any SKILL.md is over 70000 bytes (target 40000; the largest files are still over it, see the limit comment)
-    - a shared-file copy (scripts/lib/shared-files.ps1) differs from its source
+    - a shared-file copy (scripts/lib/shared-files.ps1) differs from its source, or a _shared/ file is on no list
     - a Rhino skill script does not print its result as one RESULT_PREFIX ("AM_RESULT ") line
     - a skill script calls open() outside a "with" statement
     - a file in a skill folder matches a pattern from the optional local deny list (-PrivateTerms)
@@ -269,16 +269,20 @@ if (Test-Path -LiteralPath $tokensPath) {
 
 # Shared files (S1): each copy must equal its source (line endings normalized), or an installed
 # plugin runs stale code. Edit the source, then run scripts/sync-shared-files.ps1.
+# Shared parts (shared/README.md) follow the same rule, and each file in _shared/ must be on the list.
 $sharedOk = 0
 . (Join-Path $Root 'scripts/lib/shared-files.ps1')
 if (@($AmSharedFiles).Count -eq 0) { $problems.Add('scripts/lib/shared-files.ps1 lists no files') }
-foreach ($f in $AmSharedFiles) {
+$sharedAll = @($AmSharedFiles) + @(Get-AmSharedPartFiles $Root)
+foreach ($f in $sharedAll) {
     $src = Join-Path $Root $f.Source; $dst = Join-Path $Root $f.Copy
-    if (-not (Test-Path -LiteralPath $src)) { $problems.Add("$($f.Source) : shared-file source is missing"); continue }
+    if ((Test-AmSharedLinkPath $Root $f.Source) -or (Test-AmSharedLinkPath $Root $f.Copy)) { $problems.Add("$($f.Copy) : a link or junction is in the path of the copy or of $($f.Source)"); continue }
+    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { $problems.Add("$($f.Source) : shared-file source is missing"); continue }
     if (-not (Test-Path -LiteralPath $dst)) { $problems.Add("$($f.Copy) : shared-file copy is missing (run scripts/sync-shared-files.ps1)"); continue }
     $a = [IO.File]::ReadAllText($src) -replace "`r`n", "`n"; $b = [IO.File]::ReadAllText($dst) -replace "`r`n", "`n"
     if ($a -ne $b) { $problems.Add("$($f.Copy) : differs from $($f.Source) (run scripts/sync-shared-files.ps1)") } else { $sharedOk++ }
 }
+foreach ($o in @(Get-AmSharedOrphans $Root)) { $problems.Add("$o : not on the shared parts list (run scripts/sync-shared-files.ps1)") }
 
 # Split plugins (A6) and mods: each plugins/<x>/ and mods/<x>/.claude-plugin/plugin.json "name" must
 # equal the name of the marketplace.json entry whose source is ./plugins/<x> or ./mods/<x>. Skills
@@ -447,7 +451,7 @@ Write-Host ("Checked design tokens: {0} page template(s) in sync" -f $designOk)
 Write-Host ("Checked skill Python scripts: {0}" -f $pyChecked)
 Write-Host ("Checked private terms: {0}" -f $(if (-not $denyFound) { 'no local deny list' } else { "$($denyTerms.Count) pattern(s) from the local deny list in $denyScanned skill file(s)" }))
 Write-Host ("Checked provider layer: {0} ARCHI-MAGIC.md block(s) in sync; skills index {1}" -f $providerChecked, $indexNote)
-Write-Host ("Checked shared files: {0} of {1} copies in sync" -f $sharedOk, @($AmSharedFiles).Count)
+Write-Host ("Checked shared files: {0} of {1} copies in sync" -f $sharedOk, $sharedAll.Count)
 Write-Host ("Checked split plugin manifests: {0}; rules hook in {1} hooks.json" -f $splitManifests.Count, $rulesOwners.Count)
 Write-Host ("Checked mod manifests: {0} (name equals the marketplace entry name); game mods with nothing that runs on its own: {1}" -f $modManifests.Count, $gameMods)
 Write-Host ("Checked SessionStart rules hook: {0}" -f $(if (Test-Path -LiteralPath $rulesMd) { "$(@(([IO.File]::ReadAllText($rulesMd) -replace "`r`n", "`n").Trim() -split "`n").Count) line(s)" } else { 'missing' }))

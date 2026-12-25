@@ -144,6 +144,80 @@ try {
     Expect 'legitimate: sync-shared-files runs green' $r $false 'updated'
     Expect 'legitimate: check-skills green after sync' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
 
+    # p. Shared parts: folders below shared/ that a skill holds in <skill>/_shared/. The list in the
+    # repo is empty here, so each tree adds its own part to the copy of shared-files.ps1.
+    $partSkill = 'plugins/core/skills/am-research'
+    function New-PartTree([string]$name, [string]$part = 'apps/demo') {
+        $t = New-Tree $name
+        Set-Text (Join-Path $t 'shared\apps\demo\card.md') "# demo card`n"
+        Add-Content -LiteralPath (Join-Path $t 'scripts\lib\shared-files.ps1') -Value "`$AmSharedParts['$partSkill'] = @('$part')"
+        return $t
+    }
+    function Expect-Part([string]$name, [bool]$cond) {
+        $script:Cases++
+        if ($cond) { Write-Host ("PASS shared parts: {0}" -f $name) }
+        else { $script:Fail++; Write-Host ("FAIL shared parts: {0}" -f $name) }
+    }
+
+    $t = New-PartTree 'p1'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    $copy = Join-Path $sd '_shared\apps\demo\card.md'
+    Expect 'legitimate: sync writes a shared part' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'updated   .*_shared/apps/demo/card\.md'
+    Expect 'legitimate: shared part synced -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+
+    Add-Content -LiteralPath $copy -Value 'drift'
+    Expect 'break: part copy changed -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : differs from shared/apps/demo/card\.md'
+    Remove-Item -LiteralPath $copy
+    Expect 'break: part copy removed -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : shared-file copy is missing'
+
+    $old = Join-Path $sd '_shared\old.md'
+    Set-Text $old 'by hand'
+    Set-Text (Join-Path $sd '_shared\gone\deep\x.md') 'by hand'
+    Set-Text (Join-Path $sd '_shared\apps\demo\__pycache__\x.pyc') 'cache'
+    $mdBefore = [IO.File]::ReadAllText((Join-Path $sd 'SKILL.md'))
+    Expect 'break: file added to _shared by hand -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/old\.md : not on the shared parts list'
+    Expect 'legitimate: sync removes the file added by hand' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'removed   .*_shared/old\.md'
+    Expect-Part 'old file and empty folders are gone, the listed copy stays' ((-not (Test-Path -LiteralPath $old)) -and (-not (Test-Path -LiteralPath (Join-Path $sd '_shared\gone'))) -and (Test-Path -LiteralPath $copy))
+    Expect-Part 'SKILL.md is unchanged' ([IO.File]::ReadAllText((Join-Path $sd 'SKILL.md')) -ceq $mdBefore)
+    Expect 'legitimate: __pycache__ in _shared stays green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+    Remove-Item -Recurse -Force (Join-Path $sd '_shared\apps\demo\__pycache__')
+
+    # The part leaves the list: the copy goes away, the source and the rest of the skill stay.
+    Add-Content -LiteralPath (Join-Path $t 'scripts\lib\shared-files.ps1') -Value "`$AmSharedParts.Remove('$partSkill')"
+    $count = @(Get-ChildItem $t -Recurse -File -Force).Count
+    Expect 'legitimate: part removed from the list -> sync removes the copy' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'removed   .*_shared/apps/demo/card\.md'
+    Expect-Part 'only that one file is gone' ((-not (Test-Path -LiteralPath $copy)) -and (@(Get-ChildItem $t -Recurse -File -Force).Count -eq ($count - 1)))
+
+    # A missing part is an error, and sync keeps the copy that is there.
+    $t = New-PartTree 'p2'
+    $copy = Join-Path $t 'plugins\core\skills\am-research\_shared\apps\demo\card.md'
+    Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t) | Out-Null
+    Remove-Item -Recurse -Force (Join-Path $t 'shared\apps\demo')
+    Expect 'break: listed part does not exist -> sync exits 1' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $true 'MISSING SOURCE shared/apps/demo'
+    Expect 'break: listed part does not exist -> check red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'shared/apps/demo : shared-file source is missing'
+    Expect-Part 'the copy of a missing part stays' (Test-Path -LiteralPath $copy)
+
+    # A junction in or above _shared must never take a write or a delete out of the skill.
+    $t = New-PartTree 'p3'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    $out = Join-Path $Base 'p3-outside'
+    $keep = Join-Path $out 'keep.md'
+    Set-Text $keep 'keep'
+    New-Item -ItemType Directory -Force (Join-Path $sd '_shared') | Out-Null
+    $junction = Join-Path $sd '_shared\apps'
+    New-Item -ItemType Junction -Path $junction -Target $out | Out-Null
+    Expect 'break: junction in _shared -> check red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps : not on the shared parts list'
+    Expect 'break: sync does not write through a junction' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $true '(?s)LINK IN PATH .*_shared/apps/demo/card\.md.*removed   [^\r\n]*_shared/apps\r?\n'
+    Expect-Part 'junction removed, its target is untouched' ((-not (Test-Path -LiteralPath $junction)) -and (Test-Path -LiteralPath $keep) -and (@(Get-ChildItem $out -Recurse -Force).Count -eq 1))
+
+    Remove-Item -Recurse -Force (Join-Path $sd '_shared') -ErrorAction SilentlyContinue
+    $junction = Join-Path $sd '_shared'
+    New-Item -ItemType Junction -Path $junction -Target $out | Out-Null
+    Expect 'break: _shared is a junction -> sync refuses' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $true 'LINK IN PATH .*_shared/apps/demo/card\.md'
+    Expect-Part '_shared junction: nothing written or deleted outside' ((Test-Path -LiteralPath $keep) -and (@(Get-ChildItem $out -Recurse -Force).Count -eq 1))
+    Expect 'break: _shared is a junction -> check red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'a link or junction is in the path'
+    [IO.Directory]::Delete($junction)
+
     # 3. Break: a skill names another with the old namespace.
     $t = New-Tree 'm3'
     $md = Join-Path $t 'plugins\core\skills\am-grill-me\SKILL.md'
