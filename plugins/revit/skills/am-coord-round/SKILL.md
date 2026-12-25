@@ -63,6 +63,12 @@ geometry, and edits no model.
 - Read [references/protocol.md](references/protocol.md) for the
   change-order format, the round format, and a worked example.
 
+## Before the change order (optional)
+
+Does somebody ask whether a wall can move, or whether an item fits?
+Read [references/option-test.md](references/option-test.md) first. It
+tests "no change" and the options against all disciplines, read-only.
+
 ## Steps
 
 1. Write the change order JSON. Fields: `id`, `title`, `changes`
