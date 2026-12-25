@@ -34,6 +34,16 @@ Claude Code reads it through `@AGENTS.md` in `CLAUDE.md`.
 - After you change HOUSE-RULES.md or plugins/core/hooks/session-rules.md, run `scripts/sync-house-rules.ps1`.
   After you change a skill description, run `py -3 scripts/build-skill-index.py`.
 
+## Clean up after yourself (every AI agent)
+
+This rule applies to every AI agent and tool, not only Claude.
+
+- The task that makes a clone, worktree, branch or temp folder removes it when the work is pushed or merged. If you must keep it, say where it is and why.
+- Do not leave a folder that others cannot delete. Before you finish, stop the servers, watchers and background shells that you started in it, and move your own shell out of it.
+- Prefer one worktree of the main clone to a second full clone. Do not link `node_modules` or another repo into a worktree on Windows. Do not leave `git worktree lock` on.
+- Remove a worktree with `git worktree remove`, never with `--force`. Keep uncommitted files, unpushed commits, stashes and folders that another session uses. If a removal fails, report the path and what holds it.
+- When you claim a worktree, keep a claim record with a heartbeat and a progress note: agent, path, branch, what is done, the next step, blockers. Update it after each step, because you can reach a token limit without warning and another agent must be able to continue. Commit your work in progress on the branch at the same times. Without a claim tool, keep the note in the pull request or in an untracked file outside the worktree.
+
 ## Closed items
 
 - Never post on a closed issue, or on a closed or merged pull request: no comment, review, reply or status note.
