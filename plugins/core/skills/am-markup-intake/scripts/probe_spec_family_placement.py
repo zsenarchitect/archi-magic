@@ -91,8 +91,9 @@ def load_and_place(document, path, baseline, type_name, coordinates, verified, c
     created.append(family.Id)
     symbols = [document.GetElement(identifier) for identifier in family.GetFamilySymbolIds()]
     created.extend(symbol.Id for symbol in symbols if symbol is not None)
+    # CPython has no Element.Name.GetValue. __get__ works in CPython and IronPython (Revit 2026).
     candidates = [symbol for symbol in symbols if isinstance(symbol, DB.FamilySymbol)
-                  and DB.Element.Name.GetValue(symbol) == type_name]
+                  and DB.Element.Name.__get__(symbol) == type_name]
     if (family.Name != baseline["family_name"] or len(candidates) != 1
             or family.FamilyPlacementType != DB.FamilyPlacementType.OneLevelBased
             or family.FamilyCategory.Id.Value != DB.ElementId(DB.BuiltInCategory.OST_GenericModel).Value):
