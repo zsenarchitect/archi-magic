@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Extract bounded MEP evidence using pyRevit run_query."""
 
+from contextlib import contextmanager
 from itertools import product
 import json
 import math
@@ -56,6 +57,15 @@ FLOOR_GAP_FT = 0.01
 
 class ReadError(ValueError):
     pass
+
+
+@contextmanager
+def disposing(resource):
+    """Dispose a Revit object at the end of a with block. CPython has no with support for .NET objects."""
+    try:
+        yield resource
+    finally:
+        resource.Dispose()
 
 
 def read_value(getter):
@@ -118,7 +128,7 @@ def collect_ids(source, requested, categories, clock):
     native_categories = List[DB.BuiltInCategory]()
     for category in categories:
         native_categories.Add(category)
-    with DB.FilteredElementCollector(source) as collector:
+    with disposing(DB.FilteredElementCollector(source)) as collector:
         iterator = collector.WherePasses(DB.ElementMulticategoryFilter(
             native_categories)).WhereElementIsNotElementType().GetElementIdIterator()
         ids = []
@@ -366,11 +376,12 @@ def read_route_elbow(source, request):
         domain = "DomainPiping"
     else:
         raise ReadError("Elbow lookup requires a reviewed round duct or pipe type.")
-    with curve_type.RoutingPreferenceManager as manager:
+    with disposing(curve_type.RoutingPreferenceManager) as manager:
         if manager.OwnerId.Value != int(raw_id):
             raise ReadError("Revit returned routing preferences for a different curve type.")
-        with DB.RoutingConditions(getattr(DB.RoutingPreferenceErrorLevel, "None")) as conditions:
-            with DB.RoutingCondition(float(diameter)) as primary, DB.RoutingCondition(float(diameter)) as secondary:
+        with disposing(DB.RoutingConditions(getattr(DB.RoutingPreferenceErrorLevel, "None"))) as conditions:
+            with disposing(DB.RoutingCondition(float(diameter))) as primary, \
+                    disposing(DB.RoutingCondition(float(diameter))) as secondary:
                 conditions.AppendCondition(primary)
                 conditions.AppendCondition(secondary)
                 part_id = manager.GetMEPPartId(DB.RoutingPreferenceRuleGroupType.Elbows, conditions)
@@ -632,7 +643,7 @@ def read_system_name_repair(source, request, clock):
 
     collisions = []
     collision_clock = Stopwatch.StartNew()
-    with DB.FilteredElementCollector(source) as collector:
+    with disposing(DB.FilteredElementCollector(source)) as collector:
         systems = collector.OfClass(DB.MEPSystem).WhereElementIsNotElementType()
         for index, candidate in enumerate(systems, 1):
             check_time(clock)
@@ -684,7 +695,7 @@ def nearby(source, names, low, high, clock, visits):
     for name in names:
         categories.Add(getattr(DB.BuiltInCategory, name))
     outline = DB.Outline(DB.XYZ(*low), DB.XYZ(*high))
-    with DB.FilteredElementCollector(source) as collector:
+    with disposing(DB.FilteredElementCollector(source)) as collector:
         iterator = collector.WherePasses(DB.ElementMulticategoryFilter(categories)).WherePasses(
             DB.BoundingBoxIntersectsFilter(outline)).WhereElementIsNotElementType().GetElementIdIterator()
         while iterator.MoveNext():
