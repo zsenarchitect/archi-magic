@@ -21,6 +21,15 @@ What counts as an area:
 - A **planar surface**: one face only. A polysurface is skipped, because its total surface area is not a floor area.
 - A **hatch**.
 
+The result is a sum of outlines. It is not a floor area. An open or non-planar curve, a polysurface or a non-planar surface is in `skipped`, with a reason. Other object types (blocks, meshes, SubD, text, points, dimensions, lights) are in `not_read`, with a count for each type.
+
+How the script counts outlines:
+- One outline that is drawn more than once on one layer (curve, surface, hatch) counts once. `duplicates` shows the ids.
+- An outline inside another outline in the same plane is **nested**. Outlines on two levels are never nested.
+- `nested` shows the pairs on one layer. `across_layers` shows the pairs on two layers.
+- `same_outline` shows two outlines on one place that are not duplicates: they are on two layers, or their areas differ (for example, a hatch with a hole).
+- The script does not find outlines that only overlap.
+
 ## Before you start
 
 1. If the Rhino tools are missing, use am-rhino-setup first.
@@ -30,16 +39,22 @@ What counts as an area:
 ## Steps
 
 1. Run the script with no inputs first. It reports every layer.
-2. Show `rows` as a table: layer, group, count, area in document units (`unit_label` squared), m2, ft2. Then show `totals`.
-3. Show `skipped`, with each reason and count. Offer to select those objects (`set_selection` with the `ids`) so the user can check them. Common fixes:
+2. If `total_status` is `"ask_nested"`, do not give a total. Show `nested`, `across_layers` and `same_outline`. Ask the user, then run again:
+   - `INPUTS = {"nested": "separate"}`: add every outline.
+   - `INPUTS = {"nested": "subtract"}`: an inner outline on the same layer is a hole.
+   - `subtract` works inside one layer. While `across_layers` or `same_outline` has entries, `totals` stays empty. Then give the `rows` of each layer, or ask for the `layers` to read.
+   - For `same_outline`, also offer `"include_hatches": false` or one layer.
+3. Show `basis` with each total. Show `rows` as a table: layer, group, count, area in document units (`unit_label` squared), m2, ft2. Then show `totals`. If `rows` is empty (`null`), show no table. Show `duplicates` when it has entries.
+4. Show `not_read`. These objects are not in any figure.
+5. Show `skipped`, with each reason and count. Offer to select those objects (`set_selection` with the `ids`) so the user can check them. Common fixes:
    - `open curve`: close it (CloseCrv, or Join).
    - `closed curve not planar`: project it to a plane, or rebuild it flat.
    - `polysurface ...`: use DupBorder or an outline curve instead.
-4. Narrow or group on request. Ask; do not guess layer names or keys:
+6. Narrow or group on request. Ask; do not guess layer names or keys:
    - Only some layers: `INPUTS = {"layers": ["Plans::Level 1"]}`. Sublayers are included.
    - By room or another user text key: `INPUTS = {"group_key": "Room"}`.
    - Leave hatches out: `"include_hatches": false`. Include hidden objects: `"include_hidden": true`.
-5. CSV file (optional). Ask for the folder. Write it from Claude's side with the Write tool, using `header` and `csv_rows`. Quote each field that has a comma, a quote or a line break, and double the quotes inside it. Name it `<document>-areas-<yyyy-mm-dd>.csv`. Tell the user the full path.
+7. CSV file (optional). Do not write it when `csv_rows` is `null`. Ask for the folder. Write it from Claude's side with the Write tool, using `header` and `csv_rows`. Quote each field that has a comma, a quote or a line break, and double the quotes inside it. Name it `<document>-areas-<yyyy-mm-dd>.csv`. Tell the user the full path.
 
 ## Rules
 
