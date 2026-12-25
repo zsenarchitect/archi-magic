@@ -108,11 +108,8 @@ class Collector:
         self.identifiers = iter(document.ids)
         self.current = None
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        pass
+    def Dispose(self):
+        pass  # no with support, as in CPython
 
     def WherePasses(self, categories):
         assert set(categories) == {value for name, value in vars(Enum).items() if name.startswith("OST_")}
@@ -427,11 +424,8 @@ def test_route_elbow_uses_the_reviewed_type_and_both_end_sizes(runtime, scenario
         def __init__(self, **fields):
             self.__dict__.update(fields)
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
+        def Dispose(self):
+            pass  # no with support, as in CPython
 
     class DuctType:
         UniqueId = "curve-type"

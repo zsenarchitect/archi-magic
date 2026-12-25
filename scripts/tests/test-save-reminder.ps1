@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Tests for scripts\lib\revit-save-reminder.ps1 (issue #590): the helper that answers the
-  Revit save reminder ("Project Not Saved Recently") with "Do not save the project" in a
+  Revit save reminder ("Project Not Saved Recently") with Cancel in a
   TEST Revit that revit-auto-test.ps1 -Start started.
 
   No Revit and no desktop are needed. A fake window list, a fake button read and a fake
@@ -9,7 +9,7 @@
     - only the test Revit process is answered (another pid: nothing pressed),
     - only the reminder title is answered,
     - a button text that does not match is never pressed,
-    - "Save the project" is never pressed, and two matching buttons press nothing,
+    - only Cancel is pressed, and only when the dialog has exactly the four known buttons,
     - the state file proof (pid + process start time) gates the click in attach mode,
     - a new journal entry during a run is the blocker signal, an old entry is not,
     - revit-auto-test.ps1 wires the poll, the journal line and exit code 5, and attach
@@ -56,12 +56,19 @@ foreach ($c in @(@('Project Not Saved Recently', $true), @('  Project Not Saved 
         @('Project Not Saved Recently - extra', $false))) {
     Assert-True ("title rule: '{0}' -> {1}" -f $c[0], $c[1]) ((Test-SaveReminderTitle $c[0]) -eq $c[1])
 }
-foreach ($c in @(@('Do not save the project', $true), @('&Do not save the project', $true),
-        @("Do not save the project`nThe project closes without saving.", $true),
-        @('Save the project', $false), @('Do not save', $false), @('Cancel', $false), @('', $false),
-        @('Do not save the project and close', $false))) {
-    Assert-True ("button rule: '{0}' -> {1}" -f ($c[0] -replace "`n", ' / '), $c[1]) ((Test-DoNotSaveButtonText $c[0]) -eq $c[1])
-}
+$known = @(
+    (New-FakeButton 'Save the project' 'CommandLink_1001'),
+    (New-FakeButton 'Save the project and set reminder intervals' 'CommandLink_1002'),
+    (New-FakeButton 'Do not save and set reminder intervals' 'CommandLink_1003'),
+    (New-FakeButton 'Cancel' 'CommandButton_2'))
+Assert-True 'button rule: the four known buttons -> Cancel' ((Select-ReminderCancelButton $known).Text -eq 'Cancel')
+Assert-True 'button rule: a missing button -> nothing' ($null -eq (Select-ReminderCancelButton $known[1..3]))
+Assert-True 'button rule: one more button -> nothing' ($null -eq (Select-ReminderCancelButton ($known + (New-FakeButton 'Help' 'CommandButton_9'))))
+Assert-True 'button rule: a doubled button -> nothing' ($null -eq (Select-ReminderCancelButton ($known[1..3] + $known[3])))
+Assert-True 'button rule: a changed text -> nothing' ($null -eq (Select-ReminderCancelButton ($known[0..2] + (New-FakeButton 'Save and close' 'CommandButton_2'))))
+# The close dialog (TaskDialog_Changes_Not_Saved) has "Do not save the project". It is never answered.
+$closeDialog = @((New-FakeButton 'Save the project' 'CommandLink_1001'), (New-FakeButton 'Do not save the project' 'CommandLink_1002'), (New-FakeButton 'Cancel' 'CommandButton_2'))
+Assert-True 'button rule: the close dialog -> nothing' ($null -eq (Select-ReminderCancelButton $closeDialog))
 
 # Fake press: records every press, reports the window closed after a press.
 $script:Pressed = New-Object System.Collections.Generic.List[object]
@@ -72,18 +79,15 @@ $press = {
 }
 $readOk = {
     param($hwnd)
-    return @{ Ok = $true; Error = ''; Buttons = @(
-        (New-FakeButton 'Save the project' '1001'),
-        (New-FakeButton "Do not save the project`nClose without saving." '1002'),
-        (New-FakeButton 'Cancel' '2')) }
+    return @{ Ok = $true; Error = ''; Buttons = $known }
 }
 
-# 1. The test Revit process: answered, and only the Do not save button is pressed.
+# 1. The test Revit process: answered, and only Cancel is pressed.
 $script:Pressed.Clear()
 $wins = @((New-FakeWindow 11 4242 'Project Not Saved Recently'))
 $r = Resolve-SaveReminderPrompt -RevitPid @(4242) -Windows $wins -ReadButtons $readOk -PressButton $press
 Assert-True 'fake: reminder of the test Revit -> Answered' ($r.Status -eq 'Answered' -and $r.Pid -eq 4242) $r
-Assert-True 'fake: exactly one press, the Do not save button (never Save)' ($script:Pressed.Count -eq 1 -and $script:Pressed[0].AutomationId -eq '1002') $script:Pressed
+Assert-True 'fake: exactly one press, Cancel (never Save)' ($script:Pressed.Count -eq 1 -and $script:Pressed[0].AutomationId -eq 'CommandButton_2') $script:Pressed
 
 # 2. The same dialog in another process (the user's own Revit): nothing pressed.
 $script:Pressed.Clear()
@@ -104,16 +108,14 @@ $readNoMatch = {
 $r = Resolve-SaveReminderPrompt -RevitPid @(4242) -Windows $wins -ReadButtons $readNoMatch -PressButton $press
 Assert-True 'fake: no matching button text -> Unconfirmed, nothing pressed' ($r.Status -eq 'Unconfirmed' -and $script:Pressed.Count -eq 0) $r
 
-# 5. Two matching buttons: ambiguous, nothing pressed.
+# 5. The buttons of the close dialog under the reminder title: nothing pressed.
 $script:Pressed.Clear()
 $readTwo = {
     param($hwnd)
-    return @{ Ok = $true; Error = ''; Buttons = @(
-        (New-FakeButton 'Do not save the project' '1002'),
-        (New-FakeButton 'Do not save the project' '1003')) }
+    return @{ Ok = $true; Error = ''; Buttons = $closeDialog }
 }
 $r = Resolve-SaveReminderPrompt -RevitPid @(4242) -Windows $wins -ReadButtons $readTwo -PressButton $press
-Assert-True 'fake: two matching buttons -> Unconfirmed, nothing pressed' ($r.Status -eq 'Unconfirmed' -and $script:Pressed.Count -eq 0) $r
+Assert-True 'fake: buttons of another dialog -> Unconfirmed, nothing pressed' ($r.Status -eq 'Unconfirmed' -and $script:Pressed.Count -eq 0) $r
 
 # 6. The buttons cannot be read: nothing pressed.
 $script:Pressed.Clear()
@@ -166,6 +168,7 @@ Assert-True 'wiring: -Start writes the started-Revit state file' ($src -match 'a
 Assert-True 'wiring: attach mode proves the started Revit before any click' ($src -match 'Test-StartedRevitState')
 Assert-True 'wiring: the run watchdog polls the save reminder' ($src -match 'Update-SaveReminderPrompt')
 Assert-True 'wiring: the clear blocker line is printed' ($src -match 'Revit shows the save reminder; the test copy is not saved')
+Assert-True 'wiring: a reminder that was open before the run also gives exit code 5' ($src -match '\$script:SaveReminderOpen -or \(Test-SaveReminderAppeared')
 Assert-True 'wiring: exit code 5 is the save-reminder exit' ($src -match '5 the save\s+reminder')
 Assert-True 'wiring: -KeepSaveReminder exists' ($src -match '\[switch\]\$KeepSaveReminder')
 $attachAt = $src.IndexOf('# ---- Argument checks (default mode and -Stop)')

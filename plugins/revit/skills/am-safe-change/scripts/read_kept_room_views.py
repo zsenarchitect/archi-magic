@@ -99,8 +99,10 @@ def read_kept(document, args):
         room = native.resolve(document, source)
         phase = native.resolve(document, source["phase"])
         template = native.resolve(document, spec["template"])
+        # A Revit 2026 marker has no point. Its box in the host plan proves its position.
+        host = native.resolve(document, source["host_plan"])
         measurements.append(native.verify_view(view, marker, item.get("slot"), spec,
-                                               room, template, scale, phase, clip_mode))
+                                               room, template, scale, phase, clip_mode, host))
         view_identities.append(item["view"])
     persisted_inventory(json.loads(baseline_inventory), json.loads(inventory), view_identities)
     receipt = {"status": "kept_room_views_read", "audit_token": uuid4().hex,

@@ -103,7 +103,7 @@ def setup(monkeypatch, tmp_path, fault):
         Transaction=Transaction, TransactionStatus=states, ElementId=lambda value: NS(Value=value),
         Level=Level, Family=Family, FamilySymbol=Symbol, LocationPoint=LocationPoint,
         FilteredElementCollector=collector, FamilyPlacementType=NS(OneLevelBased="level"),
-        BuiltInCategory=NS(OST_GenericModel=-1), Element=NS(Name=NS(GetValue=lambda symbol: symbol.Name)),
+        BuiltInCategory=NS(OST_GenericModel=-1), Element=NS(Name=NS(__get__=lambda symbol: symbol.Name)),
         StorageType=NS(String="string", Double="double"), SpecTypeId=NS(Length="length", String=NS(Text="text")), XYZ=lambda x, y, z: NS(X=x, Y=y, Z=z), Structure=NS(StructuralType=NS(NonStructural="non-structural")),
     )
     monkeypatch.setitem(sys.modules, "pyrevit.api", NS(DB=db))

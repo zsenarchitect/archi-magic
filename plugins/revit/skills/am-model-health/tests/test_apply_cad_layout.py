@@ -127,6 +127,22 @@ def load(monkeypatch, fault=None):
     return apply_cad_layout, document, request, calls
 
 
+def test_live_measurements_pass_the_real_check(monkeypatch):
+    """Revit points are tuples. The real check accepts them only in the form of a run record."""
+    module = load(monkeypatch)[0]
+    monkeypatch.delitem(sys.modules, "verify_cad_layout_probe")
+    from verify_cad_layout_probe import verify_measurements
+    preview = {"proposal": {"tolerance_mm": 1, "level_mm": 0, "doors": [], "rooms": [],
+                            "walls": [{"id": "wall-1", "axis": [[0, 0], [1000, 0]], "width_mm": 200}]},
+               "door_choices": {}, "placement_manifest": {"pieces": {}}}
+    measured = {"wall_axes_mm": {"wall-1": [(0.0, 0.0, 0.0), (1000.0, 0.0, 0.0)]},
+                "wall_face_offsets_mm": {"wall-1": [[-100.0], [100.0]]},
+                "door_cuts": {}, "rooms": {}, "metadata_readback": [], "provenance_tags": []}
+    with pytest.raises(ValueError, match="wall axis"):
+        verify_measurements(preview, measured)
+    verify_measurements(preview, module.as_record(measured))
+
+
 def test_keep_apply_assimilates_after_readback(monkeypatch):
     module, document, request, calls = load(monkeypatch)
     result = module.apply(document, request, "context")

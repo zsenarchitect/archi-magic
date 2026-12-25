@@ -759,7 +759,9 @@ def measure_prism(calculator, room, footprint, sources, budget, views, padding):
             subfaces = evidence.GetBoundaryFaceInfo(face)
             try:
                 if subfaces is None or subfaces.Count != 1:
-                    raise ValueError("A room side has ambiguous finish subfaces.")
+                    raise ValueError("A room side does not have exactly one finish face. "
+                                     "A room that is higher than its walls gives this result. "
+                                     "Lower the room Limit Offset to the wall height, then read again.")
                 spend(budget, "geometry visits", 1)
                 subface = subfaces[0]
                 source = subface.SpatialBoundaryElement

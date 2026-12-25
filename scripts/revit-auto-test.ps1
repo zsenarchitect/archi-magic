@@ -53,7 +53,7 @@
        TaskDialog once. The run then waits: the user can answer the dialog in
        Revit. In this mode the script answers one dialog only: the save
        reminder ("Project Not Saved Recently", about 30 minutes after start,
-       because the test copy is never saved), with "Do not save the project",
+       because the test copy is never saved), with Cancel (nothing is saved),
        and only in a Revit that the state file proves -Start started (same
        pid and process start time; see scripts\lib\revit-save-reminder.ps1).
        It never answers the add-in security dialog in attach mode, and it
@@ -105,6 +105,12 @@
 
 .PARAMETER Start
   Starts a test Revit on a copy of a template (needs -RevitYear).
+
+.PARAMETER OtherRevitPid
+  Process ids of Revits that stay open beside the test Revit. Use it only when
+  the user accepts this for the session: the policy is one setting for the
+  whole computer. The script never calls these Revits. A Revit that is not in
+  this list still stops the run. Give it to each -Start and -Script call.
 
 .PARAMETER RevitYear
   Revit year for -Start, for example 2026.
@@ -214,6 +220,7 @@ param(
     [switch]$KeepSaveReminder,
     [switch]$NoDocument,
     [switch]$HoldPolicy,
+    [int[]]$OtherRevitPid = @(),
     [switch]$Stop,
     [switch]$Restore,
     [Alias('WhatIf')]
@@ -338,8 +345,18 @@ function Get-AgentSessions {
             }
         }
     }
-    $list = @(Select-LiveRevitSessions $list)
+    $list = @(Select-TestSessions (Select-LiveRevitSessions $list) $OtherRevitPid)
     return ,$list
+}
+
+# Drops only the Revits that the user accepted by pid (-OtherRevitPid). Any other
+# extra Revit stays in the list, so the "exactly one" checks still stop the run.
+function Select-TestSessions([object[]]$Sessions, [int[]]$OtherPids) {
+    foreach ($s in @($Sessions)) {
+        if ($null -eq $s) { continue }
+        if (@($OtherPids) -contains [int]$s.pid) { continue }
+        $s
+    }
 }
 
 # Drops agent sessions whose pid is not a running process named Revit. A stale
@@ -530,6 +547,7 @@ $script:PromptState = $null
 $script:SaveReminderWarned = @{}
 $script:SaveReminderAnswered = 0
 $script:SaveReminderBlocker = $false
+$script:SaveReminderOpen = $false   # a reminder was seen and could not be answered
 $script:HelperStarted = $false
 
 # The state file that -Start writes: proof that this helper started one test
@@ -592,9 +610,11 @@ function Update-SaveReminder([int[]]$TestPids) {
     foreach ($ev in @(Update-SaveReminderPrompt -TestPids $TestPids -Warned $script:SaveReminderWarned)) {
         if ($ev.Kind -eq 'Answered') {
             $script:SaveReminderAnswered = $script:SaveReminderAnswered + 1
+            $script:SaveReminderOpen = $false
             Write-Host $ev.Message
-            Write-Host 'SaveReminderAnswered=Do not save the project'
+            Write-Host 'SaveReminderAnswered=Cancel'
         } else {
+            $script:SaveReminderOpen = $true
             Write-Host "WARNING: $($ev.Message) Answer it in Revit by hand. Still waiting." -ForegroundColor Yellow
         }
     }
@@ -677,6 +697,14 @@ function Get-RevitYearFromPath([string]$Path) {
 
 $script:Exe = Find-PyRevit
 if ($Minimized -and -not $Start) { Stop-Check '-Minimized is only for -Start.' }
+if ($OtherRevitPid.Count -gt 0) {
+    if ($RevitPid -and $OtherRevitPid -contains $RevitPid) { Stop-Check '-OtherRevitPid must not name the test Revit.' }
+    foreach ($other in $OtherRevitPid) {
+        $otherProc = Get-Process -Id $other -ErrorAction SilentlyContinue
+        if (-not $otherProc -or $otherProc.ProcessName -ne 'Revit') { Stop-Check "-OtherRevitPid $other is not a running Revit." }
+    }
+    Write-Host "WARNING: another Revit stays open (pid $($OtherRevitPid -join ', ')). This script never calls it, but the policy is one setting for the whole computer. If that Revit asks about the agent policy, answer No there." -ForegroundColor Yellow
+}
 if ($NoDocument -and -not $Start) { Stop-Check '-NoDocument is only for -Start.' }
 if ($NoDocument -and $Template) { Stop-Check '-NoDocument and -Template cannot be used together.' }
 
@@ -785,7 +813,7 @@ if ($Start) {
         if ($KeepSaveReminder) {
             Write-Host '  Save reminder: not answered (-KeepSaveReminder)'
         } else {
-            Write-Host '  Save reminder: answered with Do not save the project in the test Revit only (state file proves it in attach mode)'
+            Write-Host '  Save reminder: answered with Cancel (nothing is saved) in the test Revit only (state file proves it in attach mode)'
         }
         if ($Minimized) { Write-Host '  Window   : minimized (not hidden)' }
         exit 0
@@ -971,7 +999,7 @@ if ($Stop) {
 $script:HelperStarted = Test-HelperStartedRevit $RevitPid
 if (-not $Stop) {
     if ($script:HelperStarted) {
-        Write-Host "Save reminder: this Revit (pid $RevitPid) was started by -Start, so the reminder is answered with Do not save the project."
+        Write-Host "Save reminder: this Revit (pid $RevitPid) was started by -Start, so the reminder is answered with Cancel. Nothing is saved."
     } else {
         Write-Host 'Save reminder: no state-file proof that -Start started this Revit, so nothing is clicked. A reminder that blocks a run exits with code 5.'
     }
@@ -1098,13 +1126,14 @@ function Invoke-AgentRun([string]$File, [string]$Mode, [string]$Title) {
         $answeredDuring = ($script:SaveReminderAnswered -gt $answeredBefore)
         if (($cli.TimedOut -or (Test-RevitBusyText $busyText)) -and -not $answeredDuring) {
             $journalAfter = @(Get-JournalDialogs $year $revitStart)
-            if (Test-SaveReminderAppeared $journalBefore $journalAfter) {
+            # A reminder that was open before this run has no new journal entry.
+            if ($script:SaveReminderOpen -or (Test-SaveReminderAppeared $journalBefore $journalAfter)) {
                 $blocker = $true
                 $script:SaveReminderBlocker = $true
                 if ($script:HelperStarted) {
-                    Write-Host 'Revit shows the save reminder; the test copy is not saved. It could not be answered automatically. Answer it in Revit (Do not save the project), then run again.' -ForegroundColor Red
+                    Write-Host 'Revit shows the save reminder; the test copy is not saved. It could not be answered automatically. Press Cancel on it in Revit, then run again.' -ForegroundColor Red
                 } else {
-                    Write-Host 'Revit shows the save reminder; the test copy is not saved. Nothing was clicked: this Revit was not started by -Start. Answer it in Revit (Do not save the project), then run again, or keep each live run under 30 minutes.' -ForegroundColor Red
+                    Write-Host 'Revit shows the save reminder; the test copy is not saved. Nothing was clicked: this Revit was not started by -Start. Press Cancel on it in Revit, then run again, or keep each live run under 30 minutes.' -ForegroundColor Red
                 }
             }
         }
@@ -1190,7 +1219,7 @@ if ($DryRun) {
     Write-Host "  Test folder : $TestDir"
     Write-Host "  Run timeout : $RunTimeoutSec s per run (watchdog)"
     if ($script:HelperStarted) {
-        Write-Host '  Save reminder: answered with Do not save the project (state-file proof)'
+        Write-Host '  Save reminder: answered with Cancel (state-file proof)'
     } else {
         Write-Host '  Save reminder: not clicked (no state-file proof); a blocking reminder exits with code 5'
     }

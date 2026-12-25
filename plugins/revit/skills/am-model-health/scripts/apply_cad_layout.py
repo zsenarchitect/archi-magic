@@ -46,6 +46,11 @@ def expected_created_count(preview):
     return len(pieces) + int(any(piece["kind"] == "separator" for piece in pieces))
 
 
+def as_record(measurements):
+    """The measurements as a run record holds them. Live points are tuples, and the check needs lists."""
+    return json.loads(json.dumps(measurements))
+
+
 def rollback(transaction, group):
     states = DB.TransactionStatus
     try:
@@ -83,7 +88,7 @@ def apply(document, request, context):
             raise ValueError("Revit did not start the CAD layout creation.")
         if install_failure_guard(transaction) is None:
             raise ValueError("The creation failure guard is unavailable.")
-        measurements = create_probe_geometry(document, preview, created)
+        measurements = as_record(create_probe_geometry(document, preview, created))
         verify_measurements(preview, measurements)
         if len(created) != expected_created_count(preview):
             raise ValueError("Revit created a different number of elements than reviewed.")

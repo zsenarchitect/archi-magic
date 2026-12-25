@@ -401,11 +401,17 @@ def kept_reader(monkeypatch, audit_records):
                 baseline_inventory_json=baseline_text, baseline_inventory_sha256=digest(baseline_text))
     document = NS(IsFamilyDocument=False, IsModifiable=False, IsWorkshared=False,
                   GetElement=entities.get)
+    hosts = {room["host_plan"]["uid"]: NS() for room in source["rooms"]}
 
     def resolve(_, identity):
+        if identity["uid"] in hosts:
+            return hosts[identity["uid"]]
         return entities.get(identity["id"], phase)
 
-    def verify_view(view, marker, slot, spec, *_):
+    def verify_view(view, marker, slot, spec, room, template, scale, phase, clip_mode, host=None):
+        # A Revit 2026 marker has no point, so the read needs the host plan of the room.
+        assert host is hosts[next(room["host_plan"]["uid"] for room in source["rooms"]
+                                  if room["id"] == spec["room_id"])]
         row = next(item for item in rows if item["name"] == spec["name"])
         assert str(view.Id.Value) == row["view"]["id"]
         if spec["kind"] == "elevation":
