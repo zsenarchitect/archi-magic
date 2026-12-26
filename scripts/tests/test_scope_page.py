@@ -3,6 +3,8 @@ import pathlib
 import re
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PAGE = ROOT / "shared" / "thinking" / "scope.md"
 HEADER = "| Words in the markup | Scope | Asked set |"
@@ -32,6 +34,26 @@ def test_page_exists():
 
 def test_no_app_word():
     assert not APP_WORDS.findall(PAGE.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("phrase", [
+    "Signs when the markup has no scope word",
+    "Look for these words first.",
+    'In "match the typical detail" it is the name of a drawing',
+    "Each place that the typical drawing stands for.",
+    "marked places only",
+    "Which 4 places do you mean?",
+    "also name the places",
+])
+def test_page_sentences(phrase):
+    assert phrase in PAGE.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("example", ["match the typical detail", "align the two doors with each other"])
+def test_examples_with_no_scope(example):
+    assert '"%s"' % example in PAGE.read_text(encoding="utf-8")
+    assert scope_of(example) == ("", "")
+    assert scope_of(example.capitalize()) == ("", "")
 
 
 def test_examples_agree_with_scope_of():

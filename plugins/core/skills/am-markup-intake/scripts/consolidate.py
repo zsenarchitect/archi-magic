@@ -39,10 +39,11 @@ Rules (deterministic; no text is ever rewritten):
            abbreviations like Rm -> room). Every verbatim variant and every
            source is kept.
   Scope    "typ.", "this bay only", "typ. at level 3" set the scope of a note:
-           every, one or group. When a note has a scope, (b) and (c) need the
-           other words to be equal, not only similar. Only (a) can join notes
-           with different scopes. An item takes the scope of the first member
-           that has one (fields scope, scopeWords).
+           every, one or group. "typical" before a drawing name
+           ("typical detail") gives no scope. When a note has a scope, (b)
+           and (c) need the other words to be equal, not only similar. Only
+           (a) can join notes with different scopes. An item takes the scope
+           of the first member that has one (fields scope, scopeWords).
   Replies  A record with inReplyTo attaches to its parent item as a reply.
   Kind     From the record; else "?" or verify/confirm/clarify/check/why -> question,
            FYI/note:/for info -> fyi, else change.
@@ -113,7 +114,12 @@ DIM_RE = re.compile(r"\d+\s*'\s*-?\s*\d+(?:\s*\d+/\d+)?\s*\"?|\d+(?:\.\d+)?\s*(?
 
 # Scope words. "typ." and "all" say every place, "only" says one place. A named place
 # or an exception says a group. Each pattern must stay fast on a long run of spaces.
-_TYP = r"(?<![\w-])(?<!not )(?<!not a )(?<!not an )(?:typical\b|typ\b\.?)"
+# "typical detail" or "typical wall section" names a drawing: no scope from that "typical".
+_DRAWING_NAME = (r"(?:(?!(?:at|on|for|of|in|to|with|as|per|see|and|or|where|not|all|each|every|both|"
+                 r"this|these)\b)[a-z-]+\s+){0,2}?"
+                 r"(?:details?|sections?|elevations?|drawings?|plans?|sheets?(?![\s-]*metal))\b")
+_TYP = (r"(?<![\w-])(?<!not )(?<!not a )(?<!not an )(?:typical\b(?!\s+" + _DRAWING_NAME +
+        r")|typ\b(?!\.?\s+" + _DRAWING_NAME + r")\.?)")
 _ALL = r"\b(?P<s0>all|every|each(?!\s+other\b))\b(?![\w-])(?!\s+times\b)"
 _MARKER = re.compile(_TYP + "|" + _ALL, re.I)  # a named place counts only beside one of these
 _NUMBER_ID = r"[A-Z]{0,2}\d{1,3}(?:\.\d{1,2})?[A-Z]?(?![\w'])"
@@ -138,7 +144,7 @@ _NAMED = "(?:%s)" % "|".join([
     r"\bthis\s+(?:level|floor|grid|" + _SIDE + r")\b"])
 _AT = r"(?:\bat\b|\bon\b|\bfor\b|@)"
 _ONE_NOUN = (r"(?P<noun>(?:bay|door|window|room|wall|unit|one|location|area|level|floor|side|"
-             r"instance|elevation|opening|grid)s?)")
+             r"instance|elevation|opening|jamb|grid)s?)")
 _STOP_WORD = r"(?!(?:as|per|in|on|to|and|for|with|where|see|not|at|typ|typical|unless|except)\b)"
 _WORD = _STOP_WORD + r"[\w-]+"
 _PLURAL = (r"(?!(?:this|as|is|its|us|was|has|does|yes|thus|plus|unless|across|always|times|"

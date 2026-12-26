@@ -518,11 +518,35 @@ def test_finding_2_level_short_forms_agree():
            (B + ", typ. at LVL 3", B + ", typ. at Lvl. 3")], 1, 0)
 
 
+@pytest.mark.parametrize("text, scope", [
+    ("Match the typical detail", ""), ("Match typ. detail", ""), ("See typical details", ""),
+    ("Match the typical section", ""), ("Match typical sections", ""), ("Match the typical elevation", ""),
+    ("Match typical elevations", ""), ("Refer to typical drawing", ""), ("Refer to typical drawings", ""),
+    ("See the typical sheet", ""), ("See typical sheets", ""), ("See typical plan", ""),
+    ("See typical plans", ""), ("Match the typical wall section", ""), ("See the typical floor plan", ""),
+    ("MATCH TYPICAL ENLARGED WALL SECTION", ""),
+    ("Match the typical detail, this jamb only", "one"), ("Match the typical detail, typ.", "every"),
+    ("typ. at detail 5", "every"), ("Widen the typical bay", "every"), ("Repaint the typical floor", "every"),
+    ("Provide typical sheet metal flashing", "every")])
+def test_typical_before_a_drawing_name_is_not_a_scope(text, scope):
+    eq(C.scope_of(text)[0], scope, text)
+
+
+def test_a_drawing_reference_joins_the_note_for_one_jamb():
+    a, b = "Match the typical detail", "Match the typical detail, this jamb only"
+    gives([(a, b)], 1, 0)
+    recs = [{"id": str(i), "sourceFile": "x.pdf", "page": 1, "sheet": "A101", "text": t}
+            for i, t in enumerate((a, b))]
+    for order in (recs, recs[::-1]):
+        eq(C.consolidate(order)["items"][0]["scope"], "one", "the item keeps the narrow scope")
+
+
 def test_finding_3_patterns_stay_fast():
     # Linear patterns take under 0.1 s on 20,000 characters. A quadratic one takes seconds.
     starts = ("typ.", "typ. at", "at", "@", "all", "every", "level", "grid", "L1", "level 1,", "only", "only at",
               "only this", "this", "not", "not at", "non", "each", "at each", "typ. of", "typ of 4", "third", "3rd",
-              "level 3", "only on", "except", "every other", "unless", "north", "typ. level 1 and")
+              "level 3", "only on", "except", "every other", "unless", "north", "typ. level 1 and",
+              "typical", "typ. wall", "typical wall a", "typ. sheet")
     fills = ("a ", "1,", "all ", "the ", "except ", "typ. level 1 ", "L1,", "level 3 ", "typ of ", "-")
     cases = [(start, fill) for start in starts for fill in (" ", ",")]
     cases += [(start, fill) for start in ("typ.", "level", "L1", "only") for fill in fills]
