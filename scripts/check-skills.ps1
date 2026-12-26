@@ -273,16 +273,19 @@ if (Test-Path -LiteralPath $tokensPath) {
 $sharedOk = 0
 . (Join-Path $Root 'scripts/lib/shared-files.ps1')
 if (@($AmSharedFiles).Count -eq 0) { $problems.Add('scripts/lib/shared-files.ps1 lists no files') }
-$sharedAll = @($AmSharedFiles) + @(Get-AmSharedPartFiles $Root)
+$sharedParts = @(); $sharedOrphans = @()
+try { $sharedParts = @(Get-AmSharedPartFiles $Root); $sharedOrphans = @(Get-AmSharedOrphans $Root) }
+catch { $problems.Add($_.Exception.Message) }   # a bad list entry
+$sharedAll = @($AmSharedFiles) + $sharedParts
 foreach ($f in $sharedAll) {
     $src = Join-Path $Root $f.Source; $dst = Join-Path $Root $f.Copy
     if ((Test-AmSharedLinkPath $Root $f.Source) -or (Test-AmSharedLinkPath $Root $f.Copy)) { $problems.Add("$($f.Copy) : a link or junction is in the path of the copy or of $($f.Source)"); continue }
-    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { $problems.Add("$($f.Source) : shared-file source is missing"); continue }
+    if ($f.Missing -or -not (Test-Path -LiteralPath $src -PathType Leaf)) { $problems.Add("$($f.Source) : shared-file source is missing"); continue }
     if (-not (Test-Path -LiteralPath $dst)) { $problems.Add("$($f.Copy) : shared-file copy is missing (run scripts/sync-shared-files.ps1)"); continue }
     $a = [IO.File]::ReadAllText($src) -replace "`r`n", "`n"; $b = [IO.File]::ReadAllText($dst) -replace "`r`n", "`n"
     if ($a -ne $b) { $problems.Add("$($f.Copy) : differs from $($f.Source) (run scripts/sync-shared-files.ps1)") } else { $sharedOk++ }
 }
-foreach ($o in @(Get-AmSharedOrphans $Root)) { $problems.Add("$o : not on the shared parts list (run scripts/sync-shared-files.ps1)") }
+foreach ($o in $sharedOrphans) { $problems.Add("$o : not on the shared parts list (run scripts/sync-shared-files.ps1)") }
 
 # Split plugins (A6) and mods: each plugins/<x>/ and mods/<x>/.claude-plugin/plugin.json "name" must
 # equal the name of the marketplace.json entry whose source is ./plugins/<x> or ./mods/<x>. Skills

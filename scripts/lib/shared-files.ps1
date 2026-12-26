@@ -126,16 +126,20 @@ $AmSharedFiles = @(
 $AmSharedParts = [ordered]@{ }
 
 # A junction or a symbolic link. Other reparse points (for example cloud files) are normal items.
-function Test-AmSharedLink($Item) { return ('Junction', 'SymbolicLink') -contains $Item.LinkType }
+function Test-AmSharedLink($Item) {
+    # Read LinkType only for a reparse point: for a plain file, 5.1 looks for hard links, which is slow.
+    if (-not ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    return ('Junction', 'SymbolicLink') -contains $Item.LinkType
+}
 
 # True when a folder or file on the way from $Root to $Rel is a link, so that path can leave the repo.
 function Test-AmSharedLinkPath([string]$Root, [string]$Rel) {
-    $path = $Root
+    # GetAttributes is much faster than Get-Item, and each listed copy goes through here.
+    $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
     foreach ($seg in $Rel.Split('/')) {
-        $path = Join-Path $path $seg
-        $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-        if (-not $item) { return $false }
-        if (Test-AmSharedLink $item) { return $true }
+        $path = [IO.Path]::Combine($path, $seg)
+        try { $attr = [IO.File]::GetAttributes($path) } catch { return $false }
+        if (($attr -band [IO.FileAttributes]::ReparsePoint) -and (Test-AmSharedLink (Get-Item -LiteralPath $path -Force))) { return $true }
     }
     return $false
 }
@@ -151,19 +155,52 @@ function Get-AmSharedTree([string]$Dir, [string]$Rel) {
     }
 }
 
-# One @{ Source; Copy } for each file of each part. A part that is missing or has no files stays as
-# one entry whose Source is not a file.
+# True when each segment of $Rel is on disk with the same case, as on the file system of CI.
+function Test-AmSharedExactPath([string]$Root, [string]$Rel) {
+    $path = $Root
+    foreach ($seg in $Rel.Split('/')) {
+        $names = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        if ($names -cnotcontains $seg) { return $false }
+        $path = Join-Path $path $seg
+    }
+    return $true
+}
+
+# Throw unless the entry has the one permitted spelling and the skill folder exists. A different
+# spelling would write outside _shared/, or remove a copy that the same run wrote.
+function Assert-AmSharedEntry([string]$Root, [string]$Skill, [string]$Part) {
+    $where = "scripts/lib/shared-files.ps1 : bad entry in `$AmSharedParts"
+    $dots = '(^|/)\.\.?(/|$)'
+    if ($Skill -cnotmatch '^plugins/[^/\\]+/skills/[^/\\]+$' -or $Skill -match $dots -or
+        -not (Test-AmSharedExactPath $Root $Skill) -or -not (Test-Path -LiteralPath (Join-Path $Root $Skill) -PathType Container)) {
+        throw "$where : skill '$Skill' must be an existing folder, written as plugins/<plugin>/skills/<skill>"
+    }
+    if ($Part -notmatch '^[^/\\]+(/[^/\\]+)*$' -or $Part -match $dots) {
+        throw "$where : part '$Part' of '$Skill' must be a path below shared/ with / between names, and no '.' or '..'"
+    }
+}
+
+# One @{ Source; Copy; Missing } for each file of each part. A part that is missing or has no files
+# stays as one entry with Missing set. All entries are checked before the first one is returned.
 function Get-AmSharedPartFiles([string]$Root) {
     foreach ($skill in $AmSharedParts.Keys) {
+        foreach ($part in @($AmSharedParts[$skill])) { Assert-AmSharedEntry $Root $skill $part }
+    }
+    foreach ($skill in $AmSharedParts.Keys) {
         foreach ($part in @($AmSharedParts[$skill])) {
-            $source = "shared/$($part.Trim('/'))"
+            $source = "shared/$part"
             $full = Join-Path $Root $source
             $files = @()
-            if ((Test-Path -LiteralPath $full -PathType Container) -and -not (Test-AmSharedLinkPath $Root $source)) {
+            $exact = Test-AmSharedExactPath $Root $source
+            if ($exact -and (Test-Path -LiteralPath $full -PathType Container) -and -not (Test-AmSharedLinkPath $Root $source)) {
                 $files = @(Get-AmSharedTree $full $source)
             }
-            if ($files.Count -eq 0) { $files = @($source) }
-            foreach ($f in $files) { @{ Source = $f; Copy = "$skill/_shared/$($f.Substring('shared/'.Length))" } }
+            $missing = $false
+            if ($files.Count -eq 0) {
+                $files = @($source)
+                $missing = -not ($exact -and (Test-Path -LiteralPath $full -PathType Leaf))
+            }
+            foreach ($f in $files) { @{ Source = $f; Copy = "$skill/_shared/$($f.Substring('shared/'.Length))"; Missing = $missing } }
         }
     }
 }
@@ -171,11 +208,12 @@ function Get-AmSharedPartFiles([string]$Root) {
 # Repo-relative paths below plugins/*/skills/*/_shared that no part explains. A link is never
 # explained. A _shared folder that is itself reached through a link is not read.
 function Get-AmSharedOrphans([string]$Root) {
-    $known = @{}
+    # Case matters here, as on the file system of CI.
+    $known = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::Ordinal)
     $missing = @()
     foreach ($f in @(Get-AmSharedPartFiles $Root)) {
-        if (Test-Path -LiteralPath (Join-Path $Root $f.Source) -PathType Leaf) { $known[$f.Copy] = $true }
-        else { $missing += $f.Copy }   # keep the old copies of a missing part
+        if ($f.Missing) { $missing += $f.Copy }   # keep the old copies of a missing part
+        else { [void]$known.Add($f.Copy) }
     }
     foreach ($plugin in @(Get-ChildItem -LiteralPath (Join-Path $Root 'plugins') -Directory -Force)) {
         foreach ($skill in @(Get-ChildItem -LiteralPath (Join-Path $plugin.FullName 'skills') -Directory -Force -ErrorAction SilentlyContinue)) {
@@ -184,8 +222,8 @@ function Get-AmSharedOrphans([string]$Root) {
             if (Test-AmSharedLinkPath $Root $rel) { continue }
             foreach ($path in @(Get-AmSharedTree (Join-Path $Root $rel) $rel)) {
                 if (-not (Test-AmSharedLinkPath $Root $path)) {
-                    if ($known.ContainsKey($path)) { continue }
-                    if (@($missing | Where-Object { $path -eq $_ -or $path.StartsWith("$_/") }).Count) { continue }
+                    if ($known.Contains($path)) { continue }
+                    if (@($missing | Where-Object { $path -ceq $_ -or $path.StartsWith("$_/", [StringComparison]::Ordinal) }).Count) { continue }
                 }
                 $path
             }

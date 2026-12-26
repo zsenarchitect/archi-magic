@@ -22,6 +22,8 @@ read files above its own folder. Thus each skill holds a copy of the part in `<s
 
 ## Paths and links
 
+- Write each entry in one way only: `plugins/<plugin>/skills/<skill>` for the key, and a path with
+  `/` for the part. Use the same case as on disk. Do not use `.`, `..` or `\`.
 - The copy has the same path below `_shared/` as the part has below `shared/`. A relative link
   between two parts works in the source and in the copy. Add the two parts to the same skill.
 - A skill reads the copy, for example `_shared/apps/demo/card.md`.
