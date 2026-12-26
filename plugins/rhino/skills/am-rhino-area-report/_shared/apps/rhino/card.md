@@ -22,6 +22,16 @@ A write route that is not in this table is not allowed.
 | rhino-mcp `close_doc` | close a document | forbidden with unsaved changes | the user saves or says that the changes can go | none | - |
 | RhinoCode command line | script or command | none | the full text in chat, then yes; in do-not-ask mode, the rules of am-rhino-setup | Undo, when the command makes a record | the user saves before |
 | closed `.3dm`, `OpenHeadless` | write results | plan only | yes in chat | backup copy with the same SHA-256 | stop when the `.rhl` lock file exists |
+| rhino-mcp `run_csharp` | read | - | - | - | - |
+| rhino-mcp `run_csharp` | objects, layers, block content, as for `run_python` | plan only | "Apply" in chat | one undo record for each change | the user saves before; then a new version file |
+| rhino-mcp `set_layer_material` | the material of a layer | none | the layer and the material in chat, then yes | Undo in Rhino | the user saves before |
+| rhino-mcp `manage_plugin_commands` | any call | forbidden | not allowed; no skill uses it | - | - |
+| rhino-mcp `spawn_slot` | start a Rhino window | none | yes | - | - |
+| rhino-mcp `close_slot` | close a Rhino window | forbidden with unsaved changes | the user saves or says that the changes can go | none | - |
+| rhino-mcp `install_rhino_mcp_platform` | install the Rhino 8 package; never on Rhino 9 | none | yes | - | - |
+| rhino-mcp `_router_quit_app` | quit Rhino | forbidden | not allowed; no skill uses it | - | - |
+| rhino-mcp `_router_close_listener` | close a document without saving | forbidden | not allowed; no skill uses it | - | - |
+| rhino-mcp `_router_spawn_listener` | create a document | forbidden | not allowed; no skill uses it | - | - |
 
 The permission prompt of the AI tool stays on. It is a second gate; never weaken the ask rules.
 Never start, close or stop Rhino without the user's yes.

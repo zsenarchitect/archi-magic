@@ -1,5 +1,6 @@
 """App cards (shared/apps/<app>/card.md): the headings and the table of write routes."""
 import pathlib
+import re
 
 import pytest
 
@@ -8,6 +9,7 @@ CARDS = sorted((ROOT / "shared" / "apps").glob("*/card.md"))
 HEADINGS = ("## Connect", "## Routes and operations", "## Traps")
 HEADER = "| Route | Operation | Rehearsal | Approval | Undo | Save |"
 REHEARSAL = ("required", "plan only", "none", "forbidden", "-")
+SETUP = ROOT / "plugins" / "rhino" / "skills" / "am-rhino-setup" / "scripts" / "rhino-setup.ps1"
 
 
 def table_rows(card):
@@ -49,3 +51,26 @@ def test_rows(card):
 def test_revit_forbids_definition_level_rehearsal():
     rows = table_rows(ROOT / "shared" / "apps" / "revit" / "card.md")
     assert any("definition-level" in row[1] and row[2].startswith("forbidden") for row in rows)
+
+
+def ask_tools():
+    """The tool names of $WriteTools in the setup script: each has a permission ask rule."""
+    text = SETUP.read_text(encoding="utf-8-sig")
+    block = re.search(r"^\$WriteTools = @\((.*?)^\)", text, re.S | re.M).group(1)
+    code = [line for line in block.splitlines() if not line.strip().startswith("#")]
+    return re.findall(r"'(\w+)'", "\n".join(code))
+
+
+def test_every_ask_tool_is_in_the_rhino_card():
+    routes = [row[0] for row in table_rows(ROOT / "shared" / "apps" / "rhino" / "card.md")]
+    tools = ask_tools()
+    assert {"run_python", "g1_start"} <= set(tools)  # the list was read
+    missing = []
+    for tool in tools:
+        if tool.startswith(("g1_", "g2_")):
+            covered = any("Grasshopper tools" in route for route in routes)
+        else:
+            covered = any("`%s`" % tool in route for route in routes)
+        if not covered:
+            missing.append(tool)
+    assert not missing, "add a row to shared/apps/rhino/card.md for: " + ", ".join(missing)
