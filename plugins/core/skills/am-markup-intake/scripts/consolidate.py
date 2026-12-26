@@ -38,11 +38,18 @@ Rules (deterministic; no text is ever rewritten):
            Text similarity uses a normalized copy (case, punctuation,
            abbreviations like Rm -> room). Every verbatim variant and every
            source is kept.
+  Scope    "typ.", "this bay only", "typ. at level 3" set the scope of a note:
+           every, one or group. "typical" in a reference to a drawing ("match
+           typical detail") gives no scope. When a note has a scope, (b) and
+           (c) need the other words to be equal, not only similar. Only (a)
+           can join notes with different scopes. An item takes the scope of
+           the first member that has one (fields scope, scopeWords).
   Replies  A record with inReplyTo attaches to its parent item as a reply.
   Kind     From the record; else "?" or verify/confirm/clarify/check/why -> question,
            FYI/note:/for info -> fyi, else change.
-  Conflict Two items on the same sheet with compatible locations, by different
-           authors, and either the same "target" with a different "value", or
+  Conflict Two items on the same sheet with compatible locations and similar
+           text but different scopes, also from one author. Or two items there by
+           different authors, and either the same "target" with a different "value", or
            (fallback) a shared subject word plus opposite verbs (add/remove,
            widen/keep, ...) or different dimension values.
   Priority high: conflict, or life-safety / code words; low: fyi; else medium.
@@ -56,6 +63,7 @@ Pure CPython 3.6+, ASCII source.
 import argparse
 import csv
 import difflib
+import functools
 import glob
 import io
 import json
@@ -103,6 +111,102 @@ ENTITY_RES = [
     ("detail", re.compile(r"\b(\d{1,2})\s*/\s*([A-Z]{1,3}-?\d{2,4}(?:\.\d{1,2})?)\b", re.I)),
 ]
 DIM_RE = re.compile(r"\d+\s*'\s*-?\s*\d+(?:\s*\d+/\d+)?\s*\"?|\d+(?:\.\d+)?\s*(?:mm|cm|m|in|ft|\")")
+
+# Scope words. "typ." and "all" say every place, "only" says one place. A named place
+# or an exception says a group. Each pattern must stay fast on a long run of spaces.
+_TYP = r"(?<![\w-])(?<!not )(?<!not a )(?<!not an )(?:typical\b|typ\b\.?)"
+# "match typ. detail": "typ." names a drawing only after a reference word and before a drawing
+# name. Elsewhere it tells the scope: "typ. raise sill elevation".
+_DRAWING_REF = re.compile(
+    r"(?<![\w-])(?:match(?:es|ing)?|see|per|as|like|follow(?:s|ing)?|use|reference|ref\b\.?|to|with|from|in|on)\s+"
+    r"(?:(?:the|a|an)\s+)?(?P<typ>typical\b|typ\b\.?)\s+(?:(?:(?!see(?![\w-]))[a-z/-]+|&)\s+){0,3}?"
+    r"(?:detail|dtl|det|section|sect|sec|elevation|elev|drawing|dwg|plan|sheet(?!s?[\s-]*metal))s?\b", re.I)
+_ALL = r"\b(?P<s0>all|every|each(?!\s+other\b))\b(?![\w-])(?!\s+times\b)"
+_MARKER = re.compile(_TYP + "|" + _ALL, re.I)  # a named place counts only beside one of these
+_NUMBER_ID = r"[A-Z]{0,2}\d{1,3}(?:\.\d{1,2})?[A-Z]?(?![\w'])"
+_LETTER_ID = r"(?:[b-z]|(?-i:A))(?![\w'])"
+_SEP = r"(?:\s*(?:,|&|-)|\s+(?:and|to|thru|through)\b)\s*"
+# In a list of places, a number that a unit follows is a dimension ("floor 2, 3 in. min.").
+_NO_UNIT = (r"(?!\.\d)(?![\"'%])(?!\s*(?:/|\d+\s*/|in\.|in\b(?!\s+(?:the|a|an|this|that)\b)|"
+            r"inch(?:es)?\b|ft\b|feet\b|foot\b|mm\b|cm\b|m\b))")
+_SIDE = r"(?:side|facade|fa\u00e7ade|elevation)"
+_ORDINALS = ("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth "
+             "fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth").split()
+_NAMED = "(?:%s)" % "|".join([
+    # A list that starts with a number goes on with numbers only: "level 3, A new sill".
+    r"\b(?:levels?|lvls?\b\.?|floors?|grids?(?:[\s-]*lines?)?)(?:\s+|\s*(?=\d))(?:" +
+    _NUMBER_ID + r"(?:" + _SEP + _NUMBER_ID + _NO_UNIT + r")*|" + _LETTER_ID +
+    r"(?:" + _SEP + r"(?:" + _NUMBER_ID + "|" + _LETTER_ID + r")" + _NO_UNIT + r")*)",
+    r"\bL\d{1,3}\b(?:" + _SEP + r"L?\d{1,3}\b" + _NO_UNIT + r")*",
+    r"\b(?:(?:north|south)[\s-]?(?:east|west)|north|south|east|west|front|rear|back|left|right|"
+    r"street|courtyard)\s+" + _SIDE + r"s?\b",
+    r"\b(?:ground|basement|roof|top|mezzanine|\d{1,3}(?:st|nd|rd|th)|" + "|".join(_ORDINALS) + r")"
+    r"\s+(?:floor|level)s?\b",
+    r"\bthis\s+(?:level|floor|grid|" + _SIDE + r")\b"])
+_AT = r"(?:\bat\b|\bon\b|\bfor\b|@)"
+_ONE_NOUN = (r"(?P<noun>(?:bay|door|window|room|wall|unit|one|location|area|level|floor|side|"
+             r"instance|elevation|opening|jamb|grid|sill|head|corner|column|mullion|panel|stair|"
+             r"fixture)s?)")
+_STOP_WORD = r"(?!(?:as|per|in|on|to|and|for|with|where|see|not|at|typ|typical|unless|except)\b)"
+_WORD = _STOP_WORD + r"[\w-]+"
+_PLURAL = (r"(?!(?:this|as|is|its|us|was|has|does|yes|thus|plus|unless|across|always|times|"
+           r"perhaps|besides|towards|various|previous)\b)[a-z]*[a-rt-z]s")
+
+
+def _rx(*patterns):
+    return [re.compile(p, re.I) for p in patterns]
+
+
+# An exception takes the rest of its clause. A comma goes on only before a number or a letter.
+EXCEPT_RES = _rx(
+    r"\b(?:every\s+other|all\s+but|except(?:ion\s+of)?|excluding|other\s+than)\b"
+    r"(?:(?!\btyp)(?:[^.,;()\n\x00]|\.(?=\s*\d)|,(?=\s*(?:\d|[A-Z]\b))))*",
+    # a negated place is an exception: "typ., not at level 3"
+    r"\bnot\s+(?:(?:at|on|for)\b\s*|@\s*)?(?:(?:the|this)\s+)?" + _NAMED)
+# "TYP OF 4" counts the places, so it is a group.
+COUNT_RES = _rx(_TYP + r"\)?\s*of\s+(?P<count>\d+)\b" + _NO_UNIT,
+                _TYP + r"\s*\(\s*(?P<count>\d+)\s*(?:(?:places?|locations?)\s*)?\)",
+                _TYP + r"\s+(?P<count>\d+)\s+(?:places|locations)\b")
+# "level 3 only". The "only" is looked for after each place, so a long list stays fast.
+_PLACE_RX = re.compile(_NAMED, re.I)
+_ONLY_AFTER = re.compile(r"\s+only\b", re.I)
+_BEFORE_PLACE = re.compile(r"(?:" + _AT + r"\s*)?(?:\bthe\s+)?$", re.I)
+ONE_RES = _rx(
+    r"(?:\bonly\s+)?\bat\s+(?P<det>this|these)\s+(?P<noun>locations?)\b(?:\s+only\b)?",
+    r"\b(?P<det>this|these)\s+" + _ONE_NOUN + r"\s+only\b",
+    r"\bonly\s+(?P<det>this|these)\s+" + _ONE_NOUN + r"\b",
+    r"\bhere\s+only\b", r"\bonly\s+here\b",
+    r"\bonly\s+at\b(?:\s+(?P<place>(?:the\s+)?(?:" + _NAMED + "|" + _WORD +
+    r"(?:\s+" + _WORD + r"){0,2})))?",
+    r"(?<!not )\bonly\s+(?:(?:on|for)\b\s+)?(?:the\s+)?(?P<place>" + _NAMED + r")",
+    r"\b(?:not\s+(?:an?\s+)?|non-?\s*)typ(?:ical\b|\b\.?)")
+PLACE_RES = _rx(
+    r"(?:" + _AT + r"\s*)?(?:(?:the|all|each|every|both)\s+){0,2}(?P<place>" + _NAMED + r")",
+    # "at all levels", "on the other side": a place with no name
+    _AT + r"\s*(?:(?:the|all|each|every|both|other)\s+){1,2}"
+    r"(?P<place>(?:levels?|floors?|sides?|fa(?:c|\u00e7)ades?|grids?(?:[\s-]*lines?)?)\b)")
+EVERY_RES = _rx(
+    _TYP, r"\bthroughout\b",
+    r"(?<![\w.-])u\.?(?:n\.?o|o\.?n)(?![\w-])\.?",
+    r"\bunless\s+(?:noted\s+otherwise|otherwise\s+noted)\b",
+    _ALL + r"\s+(?:(?:of\s+)?(?:the|these|those)\s+)?(?P<noun>(?:[a-z-]+\s+){0,2}?"
+    r"(?:bay|door|window|room|floor|" + _PLURAL + r"))\b")
+
+# scope_of does not report a doubtful "every": then the user is asked. scope_key keeps it,
+# so the merge rules do not change.
+_KEPT_RX = re.compile(r"\bas[\s-]+is\b|\bto\s+remain\b", re.I)
+_NOT_RX = re.compile(r"\b(?:not|never|no|don't)\b", re.I)
+_COMPARE_RX = re.compile(r"(?<![\w-])(?:match(?:es|ing)?|same\s+as|per|like|unlike|see|from|with|w/|clear|off)"
+                         r"\s*(?:(?:the|a|an)\s+)?(?:existing\s+)?$", re.I)
+_LIMIT_RX = re.compile(
+    r"\b(?:this|these|here)\b|(?<![\w-])(?:in|within|at|of|on|along|thru|through|between|near)\s+"
+    r"(?!(?:all|each|every)\b)(?:the\s+)?(?:[\w'-]+\s+){0,2}?"
+    r"(?:room|area|space|unit|bay|zone|corridor|lobby|stair|wing|core|toilet|level|floor|side)s?\b", re.I)
+_COUNT_BEFORE = re.compile(r"(?:\(\s*\d+\s*\)|\d\)?\s+(?:places|locations))\s*$", re.I)
+_COUNT_AFTER = re.compile(r"\s*(?:x\s*\d+\b|(?:at|@)\s*\(?\d+\)?\s+(?:places|locations)\b)", re.I)
+_CLAUSE_END = re.compile(r"[,;!?()]|\.(?=\s|$)")
+# What a one-place note can name that is a kind of thing, not a certain place.
+_ONE_KINDS = set("bay door window opening jamb sill head corner column mullion panel fixture wall grid".split())
 
 
 # ---------------------------------------------------------------- loading
@@ -213,12 +317,209 @@ def norm_sheet(s):
     return re.sub(r"[\s\-_.]", "", (s or "").upper())
 
 
+def _canon(words):
+    """One spelling for a place or a noun: singular, "floor" = "level", "facade" = "side"."""
+    s = words.lower().replace(u"\u00e7", "c")
+    s = re.sub(r"^not\b", "except", s)
+    # "3rd floor" and "third floor" are "level 3".
+    s = re.sub(r"\b(\d+)(?:st|nd|rd|th)\s+(?:floor|level)s?\b", r"level \1", s)
+    s = re.sub(r"\b(%s)\s+(?:floor|level)s?\b" % "|".join(_ORDINALS),
+               lambda m: "level %d" % (_ORDINALS.index(m.group(1)) + 1), s)
+    # A range ("3-5", "A to C") is not the list "3 and 5".
+    s = re.sub(r"(?<=\d)\s*-\s*(?=l?\d)|(?<=\b[a-z])\s*-\s*(?=[a-z]\b)|\b(?:to|through)\b",
+               " thru ", s)
+    s = re.sub(r"\bl(?=\d)", "level ", s)
+    s = re.sub(r"\bgrid[\s-]*lines?\b", "grid", s)
+    s = re.sub(r"\b(?:excluding|other than|all but)\b", "except", s)
+    out = []
+    for w in re.findall(r"[a-z0-9]+(?:\.\d+)?", s):
+        w = _singular(w)
+        w = {"floor": "level", "lvl": "level", "facade": "side", "elevation": "side"}.get(w, w)
+        if w in ("the", "all", "each", "every", "both", "at", "on", "for", "and", "of", "exception"):
+            continue
+        if not (w == "level" and w in out):
+            out.append(w)
+    return " ".join(out)
+
+
+def _singular(word):
+    plural = len(word) > 2 and word.endswith("s") and not word.endswith("ss") and word != "this"
+    return word[:-1] if plural else word
+
+
+def _one_name(m):
+    """What a one-place note names ("bay", "grid 3"), or "" for "here" and "this location"."""
+    named = m.groupdict()
+    words = _canon(named.get("noun") or named.get("place") or "").split()
+    name = " ".join(w for w in words if w not in ("this", "location", "here", "one", "instance"))
+    if (named.get("det") or "").lower() == "these":
+        return ("these " + name).strip()
+    return name
+
+
+@functools.lru_cache(maxsize=4096)
+def scope_matches(text):
+    """((scope, (start, end) of the words, place or noun, spans to strip), ...).
+    A later pattern does not match inside an earlier match."""
+    rest = text or ""
+    found = []
+    for m in _DRAWING_REF.finditer(rest):  # no scope word matches the "typ." of a drawing name
+        start, end = m.span("typ")
+        rest = rest[:start] + "\x00" * (end - start) + rest[end:]
+
+    def take(rx):
+        nonlocal rest
+        hits = list(rx.finditer(rest))
+        for m in hits:
+            rest = rest[:m.start()] + "\x00" * (m.end() - m.start()) + rest[m.end():]
+        return hits
+
+    for rx in EXCEPT_RES:
+        found.extend(("group", m.span(), _canon(m.group(0)), (m.span(),)) for m in take(rx))
+    for rx in ONE_RES:
+        found.extend(("one", m.span(), _one_name(m), (m.span(),)) for m in take(rx))
+    for m in list(_PLACE_RX.finditer(rest)):
+        only = _ONLY_AFTER.match(rest, m.end())
+        if only:
+            at = max(0, m.start() - 20)
+            span = (at + _BEFORE_PLACE.search(rest[at:m.start()]).start(), only.end())
+            found.append(("one", span, _canon(m.group(0)), (span,)))
+            rest = rest[:span[0]] + "\x00" * (span[1] - span[0]) + rest[span[1]:]
+    marker = _MARKER.search(rest)
+    for rx in COUNT_RES:
+        found.extend(("group", m.span(), "count " + m.group("count"), (m.span(),)) for m in take(rx))
+    if marker:
+        places = [m for rx in PLACE_RES for m in take(rx)]
+        for m in places:
+            # From "typ." or "all" to the place; only the place when it comes first.
+            start = marker.start() if marker.start() < m.start() else m.start()
+            found.append(("group", (start, m.end()), _canon(m.group("place")), (m.span(),)))
+        if places:
+            found.extend(("every", mm.span(), "", (mm.span(),)) for mm in take(_MARKER))
+    for rx in EVERY_RES:
+        for m in take(rx):
+            named = m.groupdict()
+            span = m.span("s0") if "s0" in named else m.span()
+            found.append(("every", m.span(), _canon(named.get("noun") or ""), (span,)))
+    return tuple(found)
+
+
+def _doubtful(text, start, end):
+    """Is the "every" word at text[start:end] negated, compared with, counted, limited to a place
+    or about the "others"?"""
+    before = _CLAUSE_END.split(text[max(0, start - 200):start])[-1]
+    after = _CLAUSE_END.split(text[end:end + 200])[0]
+    ahead = text[max(0, start - 40):start]
+    return bool(_NOT_RX.search(before) or _COMPARE_RX.search(ahead) or _COUNT_BEFORE.search(ahead)
+                or _LIMIT_RX.search(after) or _COUNT_AFTER.match(text, end)
+                or re.search(r"\bothers?\b", text[start:end], re.I))
+
+
+def scope_of(text):
+    """(scope, words): "every", "group", "one" or ""; words are verbatim."""
+    found = scope_matches(text)
+    for scope in ("group", "one", "every"):
+        spans = [span for kind, span, _, _ in found if kind == scope]
+        if scope == "every" and spans:
+            spans = [] if _KEPT_RX.search(text) else [s for s in spans if not _doubtful(text, *s)]
+        if spans:
+            start, end = min(spans)
+            return scope, text[start:end]
+    return "", ""
+
+
+def scope_words(text):
+    """Every scope word of a note, verbatim, in the order of the text."""
+    spans = []
+    for start, end in sorted(span for _, span, _, _ in scope_matches(text)):
+        if spans and start < spans[-1][1]:
+            spans[-1][1] = max(end, spans[-1][1])
+        else:
+            spans.append([start, end])
+    return "; ".join(text[start:end] for start, end in spans)
+
+
+def scope_key(text):
+    """{scope: set of named places or nouns}; {} for a text with no scope word."""
+    key = {}
+    for scope, _, name, _ in scope_matches(text):
+        key.setdefault(scope, set()).add(name)
+    if "group" in key:
+        key.pop("every", None)  # "typ. at level 3": "typ." belongs to the group
+    return key
+
+
+def scopes_differ(a, b):
+    """True when both texts have a scope and the scopes are not the same. For "every"
+    a word that names nothing ("typ.") agrees with any name. For "one" it ("here only")
+    agrees with a kind of thing ("this bay only"), not with a named place or "these"."""
+    ka, kb = scope_key(a), scope_key(b)
+    if not ka or not kb:
+        return False
+    if set(ka) != set(kb):
+        return True
+    for scope in ka:
+        x, y = ka[scope], kb[scope]
+        if scope != "group":
+            x, y = x - {""}, y - {""}
+            if not x or not y:
+                if scope == "every" or (x | y) <= _ONE_KINDS:
+                    continue
+        if x != y:
+            return True
+    return False
+
+
+def strip_scope(text):
+    spans = [span for match in scope_matches(text) for span in match[3]]
+    for start, end in sorted(spans, reverse=True):
+        text = text[:start] + " " + text[end:]
+    return text
+
+
+def plain_words(text, singular=True):
+    """The words of a note without its scope words: no case, punctuation or (singular) plural s."""
+    s = strip_scope(text or "").lower()
+    for pat, rep in ABBREV:
+        s = re.sub(pat, rep, s)
+    words = re.findall(r"[^\W\d_]+|\d+(?:\.\d+)?['\"]?|/", s)
+    if singular:
+        words = [_singular(w) for w in words]
+    places = sorted((span, name) for scope, span, name, _ in scope_matches(text or "") if scope == "group")
+    if len(places) > 1:  # "level 2 to level 3" is not "level 3 to level 2"
+        words.extend(name for _, name in places)
+    return words
+
+
+def words_differ(a, b):
+    """The safe rule under all the patterns: when a note has a scope (or "typ." names a
+    drawing), another note is the same markup only when the other words are equal. When
+    only one note has a scope, a plural counts ("remove door" / "remove all doors"), and
+    a group limit, an exception or an "every" with a noun ("each door") never joins."""
+    if not a or not b:
+        return False
+    ka, kb = scope_key(a), scope_key(b)
+    if not (ka or kb or _DRAWING_REF.search(a) or _DRAWING_REF.search(b)):
+        return False
+    one_side = bool(ka) != bool(kb)
+    if one_side and ("group" in (ka or kb) or any((ka or kb).get("every", ()))):
+        return True
+    return plain_words(a, not one_side) != plain_words(b, not one_side)
+
+
 def similar(a, b):
+    """Are the two texts alike, apart from their scope words?"""
     na, nb = norm_text(a), norm_text(b)
     if not na or not nb:
         return False
     if na == nb:
         return True
+    if scope_key(a) or scope_key(b):
+        if plain_words(a) == plain_words(b):
+            return True
+        sa, sb = norm_text(strip_scope(a)), norm_text(strip_scope(b))
+        if sa and sb:
+            na, nb = sa, sb
     return difflib.SequenceMatcher(None, na, nb).ratio() >= SIM
 
 
@@ -282,10 +583,13 @@ def classify_kind(r):
 # ---------------------------------------------------------------- core
 def is_duplicate(item, rec):
     """Does record rec describe the same markup as the (merged) item?"""
+    ma = rec.get("matchesAnnotation")
+    if ma and any(ma == m.get("id") for m in item["members"]):
+        return True
+    t = rec.get("text")
+    if any(scopes_differ(m.get("text"), t) or words_differ(m.get("text"), t) for m in item["members"]):
+        return False  # "typ." and "this bay only" must stay two markups
     for m in item["members"]:
-        ma = rec.get("matchesAnnotation")
-        if ma and ma == m.get("id"):
-            return True
         if same_page(m, rec):
             ov = overlap(rect_of(m), rect_of(rec))
             if ov >= OVERLAP and (not m.get("text") or not rec.get("text")
@@ -333,12 +637,39 @@ def content_words(t):
     return set(w for w in re.findall(r"[a-z]{4,}", norm_text(t)) if w not in STOP)
 
 
+def _place(name):
+    """(kind, ids) of a named place that can be compared with another one, else None."""
+    m = re.match(r"(level|grid) ((?:(?!thru)[a-z0-9.]+(?: |$))+)$", name)
+    if m:
+        return m.group(1), set(i.lstrip("0") for i in m.group(2).split())
+    m = re.match(r"(north|south|east|west) side$", name)
+    return ("compass side", {m.group(1)}) if m else None
+
+
+def different_places(a, b):
+    """True when two group notes name places of one kind that do not overlap (level 3, level 4)."""
+    ka, kb = scope_key(a), scope_key(b)
+    if set(ka) != {"group"} or set(kb) != {"group"}:
+        return False
+    pa = [_place(n) for names in ka.values() for n in names]
+    pb = [_place(n) for names in kb.values() for n in names]
+    if None in pa or None in pb or len(set(kind for kind, _ in pa + pb)) != 1:
+        return False
+    return not set().union(*(i for _, i in pa)) & set().union(*(i for _, i in pb))
+
+
 def conflict_reason(a, b):
     """a, b are merged items. Return a reason string or ''."""
     if norm_sheet(a["sheet"]) != norm_sheet(b["sheet"]) or not norm_sheet(a["sheet"]):
         return ""
     if not locations_compatible(a["members"][0], b["members"][0]):
         return ""
+    for x in a["members"]:
+        for y in b["members"]:
+            tx, ty = x.get("text"), y.get("text")
+            if scopes_differ(tx, ty) and similar(tx, ty) and not different_places(tx, ty):
+                # also for one reviewer
+                return "different scope (%s / %s)" % (scope_words(tx), scope_words(ty))
     if a["authors"] and b["authors"] and not (set(a["authors"]) ^ set(b["authors"])):
         return ""  # same reviewer(s) on both sides: a revision, not a conflict
     ta, tb = a.get("target", ""), b.get("target", "")
@@ -419,6 +750,7 @@ def build_items(records):
             t = r.get("text") or ""
             if t and t not in texts:
                 texts.append(t)
+        texts.sort(key=lambda t: not scope_of(t)[0])  # the summary prints "text": keep the scope in it
         interp = [r.get("interpreted") for r in mem if r.get("interpreted")]
         best = max(mem, key=lambda r: CONF_RANK.get((r.get("confidence") or "").lower(), 0))
         conf = (best.get("confidence") or "").lower()
@@ -433,7 +765,9 @@ def build_items(records):
             if s not in sources:
                 sources.append(s)
         loc = next((r.get("location") for r in mem if r.get("location")), "")
+        scope, words = next((sc for sc in (scope_of(t) for t in texts) if sc[0]), ("", ""))
         item = {
+            "scope": scope, "scopeWords": words,
             "key": n, "sheet": next((r.get("sheet") for r in mem if r.get("sheet")), ""),
             "location": loc, "text": texts[0] if texts else "",
             "textVariants": texts[1:], "interpreted": interp[0] if interp else "",
@@ -543,6 +877,16 @@ def flags(it):
     if it["conflictWith"]:
         f.append("CONFLICT with #%s: %s" % (", #".join(str(c) for c in it["conflictWith"]),
                                             "; ".join(it["conflictReason"])))
+    if it["scope"]:
+        # A mark joined by matchesAnnotation can hold two scopes. Show each one.
+        texts = [it["text"]] + it["textVariants"]
+        first = next(t for t in texts if scope_of(t)[0])
+        shown = [(it["scope"], scope_words(first))]
+        for t in texts:
+            other = (scope_of(t)[0], scope_words(t))
+            if scopes_differ(first, t) and other not in shown:
+                shown.append(other)
+        f.extend('scope: %s ("%s")' % sc for sc in shown)
     if it["confidence"] == "low":
         f.append("LOW CONFIDENCE")
     if it["duplicates"]:
