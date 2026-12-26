@@ -38,11 +38,16 @@ Rules (deterministic; no text is ever rewritten):
            Text similarity uses a normalized copy (case, punctuation,
            abbreviations like Rm -> room). Every verbatim variant and every
            source is kept.
+  Scope    "typ.", "this bay only", "typ. at level 3" set the scope of a note:
+           every, one or group. Text is compared without these words. Only (a)
+           can join notes with different scopes. An item takes the scope of the
+           first member that has one (fields scope, scopeWords).
   Replies  A record with inReplyTo attaches to its parent item as a reply.
   Kind     From the record; else "?" or verify/confirm/clarify/check/why -> question,
            FYI/note:/for info -> fyi, else change.
-  Conflict Two items on the same sheet with compatible locations, by different
-           authors, and either the same "target" with a different "value", or
+  Conflict Two items on the same sheet with compatible locations and similar
+           text but different scopes, also from one author. Or two items there by
+           different authors, and either the same "target" with a different "value", or
            (fallback) a shared subject word plus opposite verbs (add/remove,
            widen/keep, ...) or different dimension values.
   Priority high: conflict, or life-safety / code words; low: fyi; else medium.
@@ -56,6 +61,7 @@ Pure CPython 3.6+, ASCII source.
 import argparse
 import csv
 import difflib
+import functools
 import glob
 import io
 import json
@@ -103,6 +109,43 @@ ENTITY_RES = [
     ("detail", re.compile(r"\b(\d{1,2})\s*/\s*([A-Z]{1,3}-?\d{2,4}(?:\.\d{1,2})?)\b", re.I)),
 ]
 DIM_RE = re.compile(r"\d+\s*'\s*-?\s*\d+(?:\s*\d+/\d+)?\s*\"?|\d+(?:\.\d+)?\s*(?:mm|cm|m|in|ft|\")")
+
+# Scope words. A match of a "strip" group (s0, s1) is removed before two texts are
+# compared; a pattern with no such group is removed as a whole.
+_TYP = r"(?<![\w-])(?<!not )(?:typical\b|typ\b\.?)"
+_PLACE_NOUN = r"(?:levels?|floors?|grid(?:[\s-]*lines?)?s?|sides?|fa(?:c|\u00e7)ades?)\b"
+_PLACE_ID = r"(?:[A-Z]{0,2}\d{1,3}(?:\.\d{1,2})?[A-Z]?|[A-Z])(?![\w'])"
+_PLACE_IDS = _PLACE_ID + r"(?:\s*(?:,|&|-|and\b|to\b|thru\b|through\b)\s*" + _PLACE_ID + r")*"
+_PLACE = (r"\s*(?:(?:the|all|each|every)\s+){0,2}(?:[\w-]+\s+){0,3}?" + _PLACE_NOUN +
+          r"(?:\s+" + _PLACE_IDS + r")?")
+_ONE_NOUN = r"(?P<noun>bay|door|window|room|wall|unit|one|location|area)"
+_PLURAL = (r"(?!(?:this|as|is|its|us|was|has|does|yes|thus|plus|unless|across|always|"
+           r"perhaps|besides|towards|various|previous)\b)[a-z]*[a-rt-z]s")
+
+
+def _rx(*patterns):
+    return [re.compile(p, re.I) for p in patterns]
+
+
+SCOPE_RES = [  # tested in this order
+    ("group", _rx(
+        _TYP + r"\)?\s*,?\s*(?:\bat\b|\bon\b|\bfor\b|@)" + _PLACE,
+        _TYP + r"\s+" + _PLACE_NOUN + r"\s+" + _PLACE_IDS,
+        r"\b(?P<s0>all|every)\b\s+(?:[\w-]+\s+){0,4}?(?P<s1>(?:\bat\b|\bon\b|@)" + _PLACE + r")")),
+    ("one", _rx(
+        r"(?:\bonly\s+)?\bat\s+this\s+location\b(?:\s+only\b)?",
+        r"\bthis\s+" + _ONE_NOUN + r"\s+only\b",
+        r"\bonly\s+this\s+" + _ONE_NOUN + r"\b",
+        r"\bhere\s+only\b", r"\bonly\s+here\b",
+        r"\bonly\s+at\b(?=(?P<rest>[^.,;()\n]*))",
+        r"\b(?:not\s+|non-?\s*)typ(?:ical\b|\b\.?)")),
+    ("every", _rx(
+        _TYP, r"\bthroughout\b",
+        r"(?<![\w.-])u\.?(?:n\.?o|o\.?n)(?![\w-])\.?",
+        r"\bunless\s+(?:noted\s+otherwise|otherwise\s+noted)\b",
+        r"\b(?P<s0>all|every)\b\s+(?:(?:of\s+)?(?:the|these|those)\s+)?(?:[a-z-]+\s+){0,2}?"
+        r"(?:bay|door|window|room|floor|" + _PLURAL + r")\b")),
+]
 
 
 # ---------------------------------------------------------------- loading
@@ -213,13 +256,83 @@ def norm_sheet(s):
     return re.sub(r"[\s\-_.]", "", (s or "").upper())
 
 
+@functools.lru_cache(maxsize=4096)
+def scope_matches(text):
+    """((scope, match), ...) for every scope word in text, in the order of SCOPE_RES.
+    A later pattern does not match inside an earlier match."""
+    rest = text or ""
+    found = []
+    for scope, patterns in SCOPE_RES:
+        for rx in patterns:
+            for m in list(rx.finditer(rest)):
+                found.append((scope, m))
+                rest = rest[:m.start()] + "\x00" * (m.end() - m.start()) + rest[m.end():]
+    return tuple(found)
+
+
+def scope_of(text):
+    """(scope, words): "every", "group", "one" or ""; words are verbatim."""
+    found = scope_matches(text)
+    if not found:
+        return "", ""
+    scope = found[0][0]
+    first = min((m for k, m in found if k == scope), key=lambda m: m.start())
+    return scope, text[first.start():first.end()]
+
+
+def _named_place(scope, m):
+    """The place or thing that a scope word names ("level 3", "door"), or ""."""
+    named = m.groupdict()
+    if scope == "group":
+        words = norm_text(m.group(0).replace("@", " at ")).split()
+    elif scope == "one":
+        words = norm_text(named.get("noun") or named.get("rest") or "").split()
+    else:
+        return ""
+    skip = ("typical", "all", "every", "each", "the", "this", "at", "on", "for", "location", "one")
+    return " ".join(w for w in words if w not in skip)
+
+
+def scope_key(text):
+    """{scope: set of named places}; {} for a text with no scope word."""
+    key = {}
+    for scope, m in scope_matches(text):
+        key.setdefault(scope, set()).add(_named_place(scope, m))
+    return key
+
+
+def scopes_differ(a, b):
+    """True when both texts have a scope and the scopes are not the same. A one-place
+    note that names nothing ("here only") agrees with one that does ("this bay only")."""
+    ka, kb = scope_key(a), scope_key(b)
+    if not ka or not kb:
+        return False
+    if set(ka) != set(kb):
+        return True
+    return any(ka[k] != kb[k] and not (k == "one" and "" in (ka[k] | kb[k])) for k in ka)
+
+
+def strip_scope(text):
+    spans = []
+    for _, m in scope_matches(text):
+        groups = [g for g in ("s0", "s1") if g in m.groupdict()]
+        spans.extend([m.span(g) for g in groups] or [m.span()])
+    for start, end in sorted(spans, reverse=True):
+        text = text[:start] + " " + text[end:]
+    return text
+
+
 def similar(a, b):
+    """Are the two texts alike, apart from their scope words?"""
     na, nb = norm_text(a), norm_text(b)
     if not na or not nb:
         return False
     if na == nb:
         return True
-    return difflib.SequenceMatcher(None, na, nb).ratio() >= SIM
+    sa, sb = norm_text(strip_scope(a)), norm_text(strip_scope(b))
+    if sa and sb:
+        na, nb = sa, sb
+    return na == nb or difflib.SequenceMatcher(None, na, nb).ratio() >= SIM
 
 
 def entities(*texts):
@@ -282,10 +395,12 @@ def classify_kind(r):
 # ---------------------------------------------------------------- core
 def is_duplicate(item, rec):
     """Does record rec describe the same markup as the (merged) item?"""
+    ma = rec.get("matchesAnnotation")
+    if ma and any(ma == m.get("id") for m in item["members"]):
+        return True
+    if any(scopes_differ(m.get("text"), rec.get("text")) for m in item["members"]):
+        return False  # "typ." and "this bay only" must stay two markups
     for m in item["members"]:
-        ma = rec.get("matchesAnnotation")
-        if ma and ma == m.get("id"):
-            return True
         if same_page(m, rec):
             ov = overlap(rect_of(m), rect_of(rec))
             if ov >= OVERLAP and (not m.get("text") or not rec.get("text")
@@ -339,6 +454,9 @@ def conflict_reason(a, b):
         return ""
     if not locations_compatible(a["members"][0], b["members"][0]):
         return ""
+    if any(scopes_differ(x.get("text"), y.get("text")) and similar(x.get("text"), y.get("text"))
+           for x in a["members"] for y in b["members"]):
+        return "different scope (typ. / this bay only)"  # also for one reviewer
     if a["authors"] and b["authors"] and not (set(a["authors"]) ^ set(b["authors"])):
         return ""  # same reviewer(s) on both sides: a revision, not a conflict
     ta, tb = a.get("target", ""), b.get("target", "")
@@ -433,7 +551,9 @@ def build_items(records):
             if s not in sources:
                 sources.append(s)
         loc = next((r.get("location") for r in mem if r.get("location")), "")
+        scope, words = next((sc for sc in (scope_of(t) for t in texts) if sc[0]), ("", ""))
         item = {
+            "scope": scope, "scopeWords": words,
             "key": n, "sheet": next((r.get("sheet") for r in mem if r.get("sheet")), ""),
             "location": loc, "text": texts[0] if texts else "",
             "textVariants": texts[1:], "interpreted": interp[0] if interp else "",
@@ -543,6 +663,15 @@ def flags(it):
     if it["conflictWith"]:
         f.append("CONFLICT with #%s: %s" % (", #".join(str(c) for c in it["conflictWith"]),
                                             "; ".join(it["conflictReason"])))
+    if it["scope"]:
+        # A mark joined by matchesAnnotation can hold two scopes. Show each one.
+        shown = [(it["scope"], it["scopeWords"])]
+        texts = [it["text"]] + it["textVariants"]
+        first = next(t for t in texts if scope_of(t)[0])
+        for t in texts:
+            if scopes_differ(first, t) and scope_of(t) not in shown:
+                shown.append(scope_of(t))
+        f.extend('scope: %s ("%s")' % sc for sc in shown)
     if it["confidence"] == "low":
         f.append("LOW CONFIDENCE")
     if it["duplicates"]:

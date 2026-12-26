@@ -8,6 +8,7 @@ Mutation check (each mutation must turn the suite RED):
     python plugins/core/skills/am-markup-intake/tests/mutate.py
 """
 import copy
+import itertools
 import json
 import os
 import subprocess
@@ -320,6 +321,136 @@ def test_flattened_pdf_live_model_recipe_in_skill():
                    "does not return tags, text notes or dimensions",
                    "sheet-to-view table"):
         assert phrase in text, phrase
+
+
+# ------------------------------------------------------------------ scope words
+def test_scope_words():
+    eq(C.scope_of("Make fin deeper, TYP.")[0], "every", "TYP.")
+    eq(C.scope_of("Align all heads U.N.O.")[0], "every", "U.N.O.")
+    eq(C.scope_of("Typ. at level 3")[0], "group", "typ. at level")
+    eq(C.scope_of("All bays on the north side")[0], "group", "all on side")
+    eq(C.scope_of("Widen at this location only")[0], "one", "this location only")
+    eq(C.scope_of("Verify this dimension"), ("", ""), "no scope")
+
+
+def test_scope_words_real_markup_text():
+    for text, want in [
+            ("TYP", ("every", "TYP")), ("Deepen fin (typ)", ("every", "typ")),
+            ("Typical.", ("every", "Typical")), ("typ @ all levels", ("group", "typ @ all levels")),
+            ("Align heads UNO", ("every", "UNO")), ("Align heads U.N.O", ("every", "U.N.O")),
+            ("Align heads U.O.N.", ("every", "U.O.N.")),
+            ("Unless otherwise noted", ("every", "Unless otherwise noted")),
+            ("Unless noted otherwise", ("every", "Unless noted otherwise")),
+            ("Paint all doors", ("every", "all doors")),
+            ("Paint all exterior doors", ("every", "all exterior doors")),
+            ("Seal every window", ("every", "every window")),
+            ("Use this finish throughout", ("every", "throughout")),
+            ("Widen this window only", ("one", "this window only")),
+            ("Widen only this bay", ("one", "only this bay")),
+            ("Widen at this location only", ("one", "at this location only")),
+            ("Widen here only", ("one", "here only")), ("Only here", ("one", "Only here")),
+            ("Widen only at grid 3", ("one", "only at")),
+            ("Not typ.", ("one", "Not typ.")), ("Non-typical bay", ("one", "Non-typical")),
+            ("Typ. level 3", ("group", "Typ. level 3")),
+            ("Typical on the east facade", ("group", "Typical on the east facade")),
+            ("Add sill at every door at grid B", ("group", "every door at grid B"))]:
+        eq(C.scope_of(text), want, text)
+
+
+def test_scope_near_misses():
+    for text in ("Change wall type", "As typed in the schedule", "A stereotypical lobby",
+                 "Atypical bay", "Unofficial copy", "Ask Bruno", "Overall dimensions",
+                 "Use all-glass doors", "Match all glass", "Small doors", "Only one hinge shown",
+                 "Verify this location", "Move the door here", "Prototype unit"):
+        eq(C.scope_of(text), ("", ""), text)
+
+
+def scoped(*texts, **kw):
+    """Records on one sheet and place, one for each text. kw: authors, one for each text."""
+    authors = kw.get("authors") or ["A"] * len(texts)
+    recs = [{"id": "s%d" % i, "sourceFile": "s%d.pdf" % i, "page": 1, "sheet": "A101",
+             "location": "Room 106", "text": t, "kind": "change", "author": a}
+            for i, (t, a) in enumerate(zip(texts, authors))]
+    return C.consolidate(recs)
+
+
+EVERY = "Make bay wider, typ."
+ONE = "Make bay wider, this bay only"
+PLAIN = "Make bay wider"
+SCOPE_REASON = "different scope (typ. / this bay only)"
+
+
+def two_items_in_conflict(t, msg):
+    eq(len(t["items"]), 2, msg + ": items")
+    eq([c["reason"] for c in t["conflicts"]], [SCOPE_REASON], msg + ": conflict")
+    check(all(it["conflictWith"] for it in t["items"]), msg + ": on both")
+
+
+def test_every_and_one_do_not_merge():
+    two_items_in_conflict(scoped(EVERY, ONE, authors=["A", "B"]), "two reviewers")
+
+
+def test_the_conflict_also_shows_for_one_reviewer():
+    two_items_in_conflict(scoped(EVERY, ONE), "one reviewer")
+
+
+def test_no_scope_word_merges_and_keeps_the_word():
+    for texts in ((PLAIN, EVERY), (EVERY, PLAIN)):
+        t = scoped(*texts)
+        eq(len(t["items"]), 1, "one item")
+        eq((t["items"][0]["scope"], t["items"][0]["scopeWords"]), ("every", "typ."), "scope kept")
+        check('scope: every ("typ.")' in C.flags(dict(t["items"][0])), "flag")
+
+
+def test_a_one_place_note_does_not_join_a_typ_item_through_an_unscoped_note():
+    for texts in itertools.permutations((PLAIN, EVERY, ONE)):
+        t = scoped(*texts)
+        two_items_in_conflict(t, "order %r" % (texts,))
+        eq(sorted(it["scope"] for it in t["items"]), ["every", "one"], "scopes %r" % (texts,))
+
+
+def test_the_scope_is_in_the_flags():
+    t = scoped(EVERY)
+    check('scope: every ("typ.")' in C.flags(t["items"][0]), "flags")
+    check('scope: every ("typ.")' in C.row(t["items"][0])[-1], "table and CSV row")
+    u = scoped(PLAIN)["items"][0]
+    eq((u["scope"], u["scopeWords"]), ("", ""), "no scope fields")
+    check("scope:" not in C.flags(u), "no flag without a scope")
+
+
+def test_different_named_places_do_not_merge():
+    for a, b in (("Make bay wider, typ. at level 3", "Make bay wider, typ. at level 4"),
+                 ("Make bay wider, typ. level 3", "Make bay wider, typ. level 4"),
+                 ("Make bay wider only at level 3", "Make bay wider only at level 4"),
+                 ("Paint this door only", "Paint this window only"),
+                 ("Make bay wider, typ.", "Make bay wider, typ. at level 3"),
+                 ("Make bay wider, typ.", "Make bay wider, not typ.")):
+        eq(len(scoped(a, b)["items"]), 2, "%s / %s" % (a, b))
+    eq(len(scoped("Paint all doors", "Paint all windows")["items"]), 2, "different nouns")
+
+
+def test_same_scope_merges():
+    for a, b in (("Make bay wider, typ.", "Make bay wider TYPICAL"),
+                 ("Make bay wider, typ.", "Make bay wider, U.N.O."),
+                 ("Make bay wider typ. at level 3", "Make bay wider, typical on level 3"),
+                 ("TYP.", "typ"),
+                 (ONE, "Make bay wider at this location only")):
+        eq(len(scoped(a, b)["items"]), 1, "%s / %s" % (a, b))
+
+
+def test_matches_annotation_still_merges_and_shows_both_scopes():
+    recs = [{"id": "a1", "sheet": "A101", "text": EVERY},
+            {"id": "v1", "sheet": "A101", "text": ONE, "matchesAnnotation": "a1"}]
+    t = C.consolidate(recs)
+    eq(len(t["items"]), 1, "the same mark")
+    f = C.flags(t["items"][0])
+    check('scope: every ("typ.")' in f and 'scope: one ("this bay only")' in f, "both shown: %r" % f)
+
+
+def test_overlapping_regions_do_not_override_the_scope():
+    base = {"sourceFile": "x.pdf", "page": 1, "sheet": "A101", "region": {"rect": [0.1, 0.1, 0.2, 0.2]}}
+    t = C.consolidate([dict(base, id="1", text=EVERY), dict(base, id="2", text=ONE)])
+    eq(len(t["items"]), 2, "same spot, different scope")
 
 
 def run_all(verbose=True):
