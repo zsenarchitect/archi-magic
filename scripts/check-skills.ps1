@@ -50,6 +50,8 @@ param(
                               else { '' })
 )
 $ErrorActionPreference = 'Stop'
+# A full path: .NET reads a relative one from the folder of the process, not from the location.
+$Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
 
 $problems = New-Object System.Collections.Generic.List[string]
 
@@ -271,7 +273,8 @@ if (Test-Path -LiteralPath $tokensPath) {
 # plugin runs stale code. Edit the source, then run scripts/sync-shared-files.ps1.
 # Shared parts (shared/README.md) follow the same rule, and each file in _shared/ must be on the list.
 $sharedOk = 0
-. (Join-Path $Root 'scripts/lib/shared-files.ps1')
+# Escaped: dot-source reads [ ] as a wildcard and can load the file of another folder.
+. ([Management.Automation.WildcardPattern]::Escape((Join-Path $Root 'scripts/lib/shared-files.ps1')))
 if (@($AmSharedFiles).Count -eq 0) { $problems.Add('scripts/lib/shared-files.ps1 lists no files') }
 $sharedParts = @(); $sharedOrphans = @()
 try { $sharedParts = @(Get-AmSharedPartFiles $Root); $sharedOrphans = @(Get-AmSharedOrphans $Root) }

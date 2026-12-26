@@ -205,28 +205,36 @@ function Get-AmSharedPartFiles([string]$Root) {
     }
 }
 
+# The _shared folders of the skills, repo-relative. A folder that is reached through a link is not
+# listed. -LiteralPath: [ ] in the path of the repo is part of the name, not a wildcard.
+function Get-AmSharedFolders([string]$Root) {
+    foreach ($plugin in @(Get-ChildItem -LiteralPath (Join-Path $Root 'plugins') -Directory -Force)) {
+        foreach ($skill in @(Get-ChildItem -LiteralPath (Join-Path $plugin.FullName 'skills') -Directory -Force -ErrorAction SilentlyContinue)) {
+            $rel = "plugins/$($plugin.Name)/skills/$($skill.Name)/_shared"
+            if (-not (Test-Path -LiteralPath (Join-Path $Root $rel) -PathType Container)) { continue }
+            if (-not (Test-AmSharedLinkPath $Root $rel)) { $rel }
+        }
+    }
+}
+
 # Repo-relative paths below plugins/*/skills/*/_shared that no part explains. A link is never
-# explained. A _shared folder that is itself reached through a link is not read.
+# explained.
 function Get-AmSharedOrphans([string]$Root) {
-    # Case matters here, as on the file system of CI.
+    # Case matters for a listed file, as on the file system of CI.
     $known = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::Ordinal)
     $missing = @()
     foreach ($f in @(Get-AmSharedPartFiles $Root)) {
         if ($f.Missing) { $missing += $f.Copy }   # keep the old copies of a missing part
         else { [void]$known.Add($f.Copy) }
     }
-    foreach ($plugin in @(Get-ChildItem -LiteralPath (Join-Path $Root 'plugins') -Directory -Force)) {
-        foreach ($skill in @(Get-ChildItem -LiteralPath (Join-Path $plugin.FullName 'skills') -Directory -Force -ErrorAction SilentlyContinue)) {
-            $rel = "plugins/$($plugin.Name)/skills/$($skill.Name)/_shared"
-            if (-not (Test-Path -LiteralPath (Join-Path $Root $rel) -PathType Container)) { continue }
-            if (Test-AmSharedLinkPath $Root $rel) { continue }
-            foreach ($path in @(Get-AmSharedTree (Join-Path $Root $rel) $rel)) {
-                if (-not (Test-AmSharedLinkPath $Root $path)) {
-                    if ($known.Contains($path)) { continue }
-                    if (@($missing | Where-Object { $path -ceq $_ -or $path.StartsWith("$_/", [StringComparison]::Ordinal) }).Count) { continue }
-                }
-                $path
+    foreach ($rel in @(Get-AmSharedFolders $Root)) {
+        foreach ($path in @(Get-AmSharedTree (Join-Path $Root $rel) $rel)) {
+            if (-not (Test-AmSharedLinkPath $Root $path)) {
+                if ($known.Contains($path)) { continue }
+                # Without case: a part with a case error is missing, and its old copies stay.
+                if (@($missing | Where-Object { $path -eq $_ -or $path.StartsWith("$_/", [StringComparison]::OrdinalIgnoreCase) }).Count) { continue }
             }
+            $path
         }
     }
 }
