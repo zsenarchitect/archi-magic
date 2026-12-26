@@ -85,12 +85,13 @@ After showing the findings, wording preview or keynote audit, write one `finding
 
 Read the notes as above. Keep notes and dictionary files private. Put accepted words and phrases in `accepted`. Put exact, case-sensitive corrections in `replacements`. For example, use `{"accepted": ["Door", "STC"], "replacements": {"Dorr": "Door"}}`.
 
-Run these commands from the plugin root. Write the files in your private work folder.
+Run these commands in your private work folder. Write the files there.
 
 ```sh
-python plugins/revit/skills/am-shared-text-check/scripts/shared_text_cli.py wording-preview notes.json rules.json > wording.preview.json
-pwsh -NoProfile -File plugins/revit/skills/am-schedule-view/scripts/render-table.ps1 -Json wording.preview.json -Out wording.preview.html
+python "<skill dir>/scripts/shared_text_cli.py" wording-preview notes.json rules.json > wording.preview.json
 ```
+
+Then run `scripts/render-table.ps1` in am-schedule-view: `powershell -NoProfile -ExecutionPolicy Bypass -File "<am-schedule-view skill folder>\scripts\render-table.ps1" -Json wording.preview.json -Out wording.preview.html`.
 
 Open the HTML preview. Check the before and after text. The preview preserves accepted wording and lists unlisted words for review. Only explicit corrections become proposals. Use an empty dictionary to run only explicit corrections. The preview contains no write steps. Use am-safe-change for any later model edit.
 
@@ -132,13 +133,13 @@ The script reads UTF-8 or BOM-marked UTF-16 tab-delimited files. Exit code 1 mea
 
 ## Time-saved log (issue #184)
 
-After a completed audit, log the run: `python plugins/core/skills/am-doctor/scripts/time_log.py log --skill am-shared-text-check --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
+After a completed audit, log the run with `scripts/time_log.py` in am-doctor: `log --skill am-shared-text-check --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
 
 ## House rules (all am-* skills)
 
 - Write to the user in the language set in am-welcome (`language` in `%LOCALAPPDATA%\archi-magic\settings.json`); with no setting, write English. English follows ASD-STE100 Simplified Technical English, and other languages use the same style: short sentences (max 20 words for instructions, 25 for descriptions), active voice, one instruction in each sentence that starts with the verb, one word for one meaning, and each technical term explained the first time, because many users are architects, not programmers. Code, file names, tool names, commands, error text and everything you post to GitHub stay in English (the repository is public).
 - If the user's own instructions (CLAUDE.md or this chat) set a chat language or voice, use it for chat replies. ASD-STE100 still applies to text that archi-magic writes for others: issues, PRs, skills and docs.
-- Before substantial work, check orchestrator mode with `plugins/core/skills/am-welcome/scripts/orchestration.ps1 -Action get` from the repository root. If PowerShell is unavailable, read the Boolean `orchestrator_mode` from `%LOCALAPPDATA%\archi-magic\settings.json` when accessible. This per-user preference defaults to off. Follow explicit user choices first, then trusted project instructions, then this setting.
+- Before substantial work, read the Boolean `orchestrator_mode` in `%LOCALAPPDATA%\archi-magic\settings.json`. No file, no key or no access means off. The user changes it with am-welcome. Follow explicit user choices first, then trusted project instructions, then this setting.
 - With orchestration enabled, use the strongest available model for planning and review. Delegate bounded execution to a lower-cost model when supported. Discover the host's actual capabilities first. Never invent model IDs or assume a worker is cheaper. If model selection is unavailable, use supported default delegation or work locally. Report fallback when a requested tier is unavailable. Check each worker's results before relying on them. If a low-tier model runs the orchestrator, or does design judgment work (layout, modeling, test-fit), warn the user first. Say that output quality can drop. Recommend a high-tier model for planning and design judgment. Recommend orchestrator mode for all substantial work.
 - Run independent tasks in parallel when permitted. Keep dependent steps sequential. Assign only one agent to a Revit session at a time. Give each Rhino worker a separate slot. Delegation never grants approval.
 - When the request is unclear, or there is more than one reasonable way to do it, ask before you act. Use the AskUserQuestion tool so the user can click an answer: ask one decision per question (max 4 questions at a time), give 2 to 4 short options, put your recommended option first with "(Recommended)" in its label, and give each option a one-line description of what it will do. Use this format unless the skill defines its own interview format (for example am-grilling). Do not ask for facts you can find yourself (files, the Revit model through a read-only query, the docs). Never use a question in place of the Keep/Discard approval in Revit.

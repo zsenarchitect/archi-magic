@@ -156,36 +156,36 @@ project data. The numbers are estimates from the stated minutes, not
 measured time.
 
 - **Record a run** (the skills above do this; by hand only to repair a gap):
-  `python plugins/core/skills/am-doctor/scripts/time_log.py log --skill <name> --elements <n>`
-- **Settings**: `python plugins/core/skills/am-doctor/scripts/time_log.py settings` shows
+  `python "<skill dir>/scripts/time_log.py" log --skill <name> --elements <n>`
+- **Settings**: `python "<skill dir>/scripts/time_log.py" settings` shows
   the minutes per skill and the hourly cost. Set them with
   `settings --rate <n>` and `settings --skill <name> --minutes <n>`. They
   save as `hourly_cost` and `time_log_minutes` in
   `%LOCALAPPDATA%\archi-magic\settings.json`, kept local. A `--rate` or
   `--minutes` flag overrides the setting for one run.
-- **Monthly summary**: `python plugins/core/skills/am-doctor/scripts/time_log.py report`
+- **Monthly summary**: `python "<skill dir>/scripts/time_log.py" report`
 - **ROI report** (hours and cost by month, by skill and by year, with the
-  assumptions): `python plugins/core/skills/am-doctor/scripts/time_log.py roi`
-- **What-if projection**: `python plugins/core/skills/am-doctor/scripts/time_log.py what-if --skill <name> --freq <n>`
+  assumptions): `python "<skill dir>/scripts/time_log.py" roi`
+- **What-if projection**: `python "<skill dir>/scripts/time_log.py" what-if --skill <name> --freq <n>`
 
 ## Revit backup file cleanup (issue #176)
 
 Find and clean up `.0001`-style Revit backup files (`*.0001.rvt`, `*.0002.rfa`, `*.0001.rte`) in project directories.
 
-- **Dry-run scan**: `python plugins/core/skills/am-doctor/scripts/cleanup_backups.py <directory>`
-- **Safe archive**: `python plugins/core/skills/am-doctor/scripts/cleanup_backups.py <directory> --archive <archive_dir>`
-- **Confirmed delete**: `python plugins/core/skills/am-doctor/scripts/cleanup_backups.py <directory> --delete --confirm`
+- **Dry-run scan**: `python "<skill dir>/scripts/cleanup_backups.py" <directory>`
+- **Safe archive**: `python "<skill dir>/scripts/cleanup_backups.py" <directory> --archive <archive_dir>`
+- **Confirmed delete**: `python "<skill dir>/scripts/cleanup_backups.py" <directory> --delete --confirm`
 
 ## Revit turn-holder file for multi-session coordination (issue #200)
 
 Manage the local Revit turn-holder file (`%LOCALAPPDATA%\archi-magic\state\revit-turn.json`) so any session can check who holds Revit and since when without asking the coordinator:
 
 - **Check turn status (and detect stale relayed messages)**:
-  `python plugins/core/skills/am-doctor/scripts/revit_turn.py status [--message-time <iso_or_epoch>]`
+  `python "<skill dir>/scripts/revit_turn.py" status [--message-time <iso_or_epoch>]`
 - **Claim the turn before using Revit**:
-  `python plugins/core/skills/am-doctor/scripts/revit_turn.py claim --session "<name>" --task "<task>"`
+  `python "<skill dir>/scripts/revit_turn.py" claim --session "<name>" --task "<task>"`
 - **Release the turn when done or while waiting for the user**:
-  `python plugins/core/skills/am-doctor/scripts/revit_turn.py release --session "<name>"`
+  `python "<skill dir>/scripts/revit_turn.py" release --session "<name>"`
 
 ## Where to run
 
@@ -197,7 +197,7 @@ Manage the local Revit turn-holder file (`%LOCALAPPDATA%\archi-magic\state\revit
 
 - Write to the user in the language set in am-welcome (`language` in `%LOCALAPPDATA%\archi-magic\settings.json`); with no setting, write English. English follows ASD-STE100 Simplified Technical English, and other languages use the same style: short sentences (max 20 words for instructions, 25 for descriptions), active voice, one instruction in each sentence that starts with the verb, one word for one meaning, and each technical term explained the first time, because many users are architects, not programmers. Code, file names, tool names, commands, error text and everything you post to GitHub stay in English (the repository is public).
 - If the user's own instructions (CLAUDE.md or this chat) set a chat language or voice, use it for chat replies. ASD-STE100 still applies to text that archi-magic writes for others: issues, PRs, skills and docs.
-- Before substantial work, check orchestrator mode with `plugins/core/skills/am-welcome/scripts/orchestration.ps1 -Action get` from the repository root. If PowerShell is unavailable, read the Boolean `orchestrator_mode` from `%LOCALAPPDATA%\archi-magic\settings.json` when accessible. This per-user preference defaults to off. Follow explicit user choices first, then trusted project instructions, then this setting.
+- Before substantial work, read the Boolean `orchestrator_mode` in `%LOCALAPPDATA%\archi-magic\settings.json`. No file, no key or no access means off. The user changes it with am-welcome. Follow explicit user choices first, then trusted project instructions, then this setting.
 - With orchestration enabled, use the strongest available model for planning and review. Delegate bounded execution to a lower-cost model when supported. Discover the host's actual capabilities first. Never invent model IDs or assume a worker is cheaper. If model selection is unavailable, use supported default delegation or work locally. Report fallback when a requested tier is unavailable. Check each worker's results before relying on them. If a low-tier model runs the orchestrator, or does design judgment work (layout, modeling, test-fit), warn the user first. Say that output quality can drop. Recommend a high-tier model for planning and design judgment. Recommend orchestrator mode for all substantial work.
 - Run independent tasks in parallel when permitted. Keep dependent steps sequential. Assign only one agent to a Revit session at a time. Give each Rhino worker a separate slot. Delegation never grants approval.
 - When the request is unclear, or there is more than one reasonable way to do it, ask before you act. Use the AskUserQuestion tool so the user can click an answer: ask one decision per question (max 4 questions at a time), give 2 to 4 short options, put your recommended option first with "(Recommended)" in its label, and give each option a one-line description of what it will do. Use this format unless the skill defines its own interview format (for example am-grilling). Do not ask for facts you can find yourself (files, the Revit model through a read-only query, the docs). Never use a question in place of the Keep/Discard approval in Revit.

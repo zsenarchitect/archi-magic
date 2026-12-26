@@ -4,7 +4,7 @@ Moved from am-revit-api-docs SKILL.md to keep it under the 300-line cap.
 
 ### Arguments
 
-- **`capture_view` argument name**: pass `view` (view name or id), never `view_id` or `viewId`. The MCP tool ignores unknown arguments and silently captures the active view. Always verify that the returned `view_name` matches the requested view (`python plugins/revit/skills/am-revit-api-docs/scripts/mcp_guards.py`).
+- **`capture_view` argument name**: pass `view` (view name or id), never `view_id` or `viewId`. The MCP tool ignores unknown arguments and silently captures the active view. Always verify that the returned `view_name` matches the requested view (`python "<skill dir>/scripts/mcp_guards.py"`).
 - **Always pass `view`.** The default is `active`. When the Project Browser has focus, the call fails with `view_not_supported: View '<name>' (ProjectBrowser) can't be exported as an image.`
 - **Sheets**: pass the sheet name, not the sheet number. A sheet number gives `view_not_found: No view named '<sheet number>'`.
 - **Colors**: a capture follows the Revit UI theme. See "A capture follows the Revit UI theme" in "MCP output traps" (references/mcp-output-traps.md).

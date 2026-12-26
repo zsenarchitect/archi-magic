@@ -10,7 +10,7 @@ Files (paths relative to the am-modeling-helpers skill folder):
 |---|---|---|
 | Read | `scripts/read_door_thresholds.py` | Revit, `run_query` |
 | Report and preview | `scripts/door_threshold_plan.py` (uses `scripts/lib/door_thresholds.py`) | Terminal |
-| Write | `am-safe-change` [door-sill.md](../../am-safe-change/recipes/data-and-parameters/door-sill.md), `scripts/apply_door_sill.py` | Revit, `run_modify` |
+| Write | `recipes/data-and-parameters/door-sill.md` and `scripts/apply_door_sill.py` in am-safe-change | Revit, `run_modify` |
 
 ## 1. Ask
 
@@ -75,7 +75,7 @@ The preview has one row per clear match: `ElementId`, `Mark`, and the sill param
 
 ## 6. Write with am-safe-change
 
-Give `preview.json` to `am-safe-change` and follow its [door-sill.md](../../am-safe-change/recipes/data-and-parameters/door-sill.md) recipe: ownership check, preview, confirm, dry run, Keep/Discard, verify.
+Give `preview.json` to `am-safe-change` and follow its `recipes/data-and-parameters/door-sill.md` recipe: ownership check, preview, confirm, dry run, Keep/Discard, verify.
 
 - Each step is `{"op": "set_parameter", "element_id", "parameter", "value", "expect_before"}`.
 - The apply script is am-safe-change `scripts/apply_door_sill.py`. It reads each sill again and stops when its value is not `expect_before` (empty). Someone else may have filled it since the read.

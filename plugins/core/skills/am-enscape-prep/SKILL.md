@@ -115,7 +115,7 @@ Assets, one item per library asset:
    Revit: read [references/host-revit.md](references/host-revit.md).
    Rhino: read [references/host-rhino.md](references/host-rhino.md).
 2. Run the audit. Add each shared texture folder with `--texture-root`:
-   `python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py audit-materials --materials materials.json --texture-root textures`
+   `python "<skill dir>/scripts/enscape_prep.py" audit-materials --materials materials.json --texture-root textures`
 3. Show each keyword hit to the user.
    The checked keywords are `Water`, `Grass`, `Emissive`, `Glass`
    and `Chrome`. Confirm that each effect is wanted.
@@ -140,7 +140,7 @@ Revit path and Rhino path are different. Do not mix them.
 
 Then check the exported view list:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py audit-views --views views.json --prefix "ENS "`
+`python "<skill dir>/scripts/enscape_prep.py" audit-views --views views.json --prefix "ENS "`
 
 The check flags duplicate names and mixed preset links.
 A linked preset overrides the global settings in Batch Render.
@@ -160,23 +160,23 @@ first. The short form:
 
 Check one preset file for structure:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py preset-validate --preset preset.json`
+`python "<skill dir>/scripts/enscape_prep.py" preset-validate --preset preset.json`
 
 Compare two preset files, key by key:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py preset-compare --a preset-a.json --b preset-b.json`
+`python "<skill dir>/scripts/enscape_prep.py" preset-compare --a preset-a.json --b preset-b.json`
 
 Make a new preset from a sample. Change leaf values only.
 A leaf value is one end value, not a group of values.
 The script refuses a key that the sample does not have:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py preset-make --from sample.json --set <key.path>=<value> --out preset-new.json`
+`python "<skill dir>/scripts/enscape_prep.py" preset-make --from sample.json --set <key.path>=<value> --out preset-new.json`
 Use a real key path from your sample file in place of `<key.path>`.
 
 Distribute a checked preset to target folders.
 It copies the file. It never overwrites a file that is there:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py preset-distribute --preset preset-new.json --to presets-a --to presets-b`
+`python "<skill dir>/scripts/enscape_prep.py" preset-distribute --preset preset-new.json --to presets-a --to presets-b`
 
 After import in Enscape, confirm the settings by eye.
 A structural check cannot prove that Enscape reads the file well.
@@ -198,14 +198,14 @@ A structural check cannot prove that Enscape reads the file well.
 
 Check the exported asset list:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py audit-assets --assets assets.json`
+`python "<skill dir>/scripts/enscape_prep.py" audit-assets --assets assets.json`
 
 ## Steps: checklist before Batch Render
 
 1. Export views, materials and assets from the host.
 2. Export or pick the preset JSON file.
 3. Run the checklist:
-   `python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py checklist --views views.json --materials materials.json --preset preset.json --assets assets.json --texture-root textures`
+   `python "<skill dir>/scripts/enscape_prep.py" checklist --views views.json --materials materials.json --preset preset.json --assets assets.json --texture-root textures`
 4. Show the checklist rows to the user.
    Rows cover views, preset links, texture paths, keyword effects,
    preset structure and asset placeholders.
@@ -246,7 +246,7 @@ Tell the user the path in one line.
 
 - Write to the user in the language set in am-welcome (`language` in `%LOCALAPPDATA%\archi-magic\settings.json`); with no setting, write English. English follows ASD-STE100 Simplified Technical English, and other languages use the same style: short sentences (max 20 words for instructions, 25 for descriptions), active voice, one instruction in each sentence that starts with the verb, one word for one meaning, and each technical term explained the first time, because many users are architects, not programmers. Code, file names, tool names, commands, error text and everything you post to GitHub stay in English (the repository is public).
 - If the user's own instructions (CLAUDE.md or this chat) set a chat language or voice, use it for chat replies. ASD-STE100 still applies to text that archi-magic writes for others: issues, PRs, skills and docs.
-- Before substantial work, check orchestrator mode with `plugins/core/skills/am-welcome/scripts/orchestration.ps1 -Action get` from the repository root. If PowerShell is unavailable, read the Boolean `orchestrator_mode` from `%LOCALAPPDATA%\archi-magic\settings.json` when accessible. This per-user preference defaults to off. Follow explicit user choices first, then trusted project instructions, then this setting.
+- Before substantial work, read the Boolean `orchestrator_mode` in `%LOCALAPPDATA%\archi-magic\settings.json`. No file, no key or no access means off. The user changes it with am-welcome. Follow explicit user choices first, then trusted project instructions, then this setting.
 - With orchestration enabled, use the strongest available model for planning and review. Delegate bounded execution to a lower-cost model when supported. Discover the host's actual capabilities first. Never invent model IDs or assume a worker is cheaper. If model selection is unavailable, use supported default delegation or work locally. Report fallback when a requested tier is unavailable. Check each worker's results before relying on them. If a low-tier model runs the orchestrator, or does design judgment work (layout, modeling, test-fit), warn the user first. Say that output quality can drop. Recommend a high-tier model for planning and design judgment. Recommend orchestrator mode for all substantial work.
 - Run independent tasks in parallel when permitted. Keep dependent steps sequential. Assign only one agent to a Revit session at a time. Give each Rhino worker a separate slot. Delegation never grants approval.
 - When the request is unclear, or there is more than one reasonable way to do it, ask before you act. Use the AskUserQuestion tool so the user can click an answer: ask one decision per question (max 4 questions at a time), give 2 to 4 short options, put your recommended option first with "(Recommended)" in its label, and give each option a one-line description of what it will do. Use this format unless the skill defines its own interview format (for example am-grilling). Do not ask for facts you can find yourself (files, the Revit model through a read-only query, the docs). Never use a question in place of the Keep/Discard approval in Revit.

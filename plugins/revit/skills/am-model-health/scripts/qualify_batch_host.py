@@ -181,8 +181,7 @@ def qualification_command(executable, workspace):
     if manifest["revit_year"] != "2026" or os.path.lexists(work / "host-receipt.json"):
         raise ValueError("Use a fresh, staged Revit 2026 batch workspace.")
     scripts = Path(__file__).resolve().parent
-    sources = (scripts / AUDITS[0], scripts.parents[1] / "am-param-qa" / "scripts" / AUDITS[1],
-               scripts / "read_batch_models.py")
+    sources = (*(scripts / name for name in AUDITS), scripts / "read_batch_models.py")
     pinned = manifest["audit_sha256"]
     if set(pinned) != {source.name for source in sources} or not all(
         digest(work / source.name, max_file=MAX_JSON) == pinned[source.name]

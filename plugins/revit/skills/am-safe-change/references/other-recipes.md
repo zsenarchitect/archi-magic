@@ -7,7 +7,7 @@ This text moved from `SKILL.md` without change. The short rule in `SKILL.md` sti
 Compare model elements across dates, syncs, or milestones to identify added, deleted, modified, and moved elements:
 
 - **Run comparison**:
-  `python plugins/revit/skills/am-safe-change/scripts/model_compare.py <before.json> <after.json> [--out <report.md>] [--json]`
+  `python "<skill dir>/scripts/model_compare.py" <before.json> <after.json> [--out <report.md>] [--json]`
 - **Report structure**:
   - `added`: newly created elements.
   - `deleted`: removed element IDs.
@@ -20,27 +20,27 @@ Compare model elements across dates, syncs, or milestones to identify added, del
 Teams save successful agent runs as reusable, versioned recipes. After a
 kept change, am-safe-change step 8 offers "Save as recipe".
 
-- **Store folder**: `python plugins/revit/skills/am-safe-change/scripts/recipe_library.py dir`
+- **Store folder**: `python "<skill dir>/scripts/recipe_library.py" dir`
   prints it. `set-dir <folder>` saves the choice as `recipe_dir` in
   `%LOCALAPPDATA%\archi-magic\settings.json`. Point it at a shared team
   folder (repo or project folder) so the team shares one library. With no
   setting, recipes go to `%LOCALAPPDATA%\archi-magic\recipes`, never inside
   the installed skill folder.
 - **Save a recipe**:
-  `python plugins/revit/skills/am-safe-change/scripts/recipe_library.py save --name "<name>" --desc "<description>" --script <path> --author <owner> --years <years it ran on> --inputs-schema <json|@file> --preview-format "<preview shape>" --stale-guard "<guard>" --run-id <id> --matched`
+  `python "<skill dir>/scripts/recipe_library.py" save --name "<name>" --desc "<description>" --script <path> --author <owner> --years <years it ran on> --inputs-schema <json|@file> --preview-format "<preview shape>" --stale-guard "<guard>" --run-id <id> --matched`
   Add `--matched` only when the dry run matched the preview; a run id alone
   does not count as a clean run. Name only the years the recipe ran on. An
   update bumps the version (1.0.0, then 1.0.1).
 - **List team recipes** (keyword search in chat):
-  `python plugins/revit/skills/am-safe-change/scripts/recipe_library.py list [--keyword <text>]`
+  `python "<skill dir>/scripts/recipe_library.py" list [--keyword <text>]`
 - **Run a recipe in a new session**:
-  `python plugins/revit/skills/am-safe-change/scripts/recipe_library.py run "<name>" --inputs <json|@file> --baseline-hash <h> --current-hash <h> --out <work folder>`
+  `python "<skill dir>/scripts/recipe_library.py" run "<name>" --inputs <json|@file> --baseline-hash <h> --current-hash <h> --out <work folder>`
   The runner checks the inputs against the schema and the stale guard, then
   writes the script and `recipe-run.json`. Run that plan through this skill's
   gate: preview, dry run, Keep/Discard. A hash mismatch stops with "Model
   changed since the preview".
 - **Record the run** after the gate:
-  `python plugins/revit/skills/am-safe-change/scripts/recipe_library.py record "<name>" --run-id <id> --matched|--mismatch [--warnings-differ] [--baseline-hash <h> --current-hash <h>]`
+  `python "<skill dir>/scripts/recipe_library.py" record "<name>" --run-id <id> --matched|--mismatch [--warnings-differ] [--baseline-hash <h> --current-hash <h>]`
 - **Fast path for proven recipes**:
   - A recipe earns `[PROVEN]` status after 3 consecutive clean runs where the dry run matches the preview, with no new warnings and the stale guard held.
   - `check-fast-path "<name>" --baseline-hash <h> --current-hash <h>` says if the fast path is open.
@@ -84,7 +84,7 @@ Transfer project standards (view templates, wall types, filters, materials) betw
 
 Use this workflow to check area scheme dependents before deleting a scheme, or to restore deleted areas and their tags from an earlier model version:
 
-1. **Pre-delete cross-scheme check and backup**: run `plugins/revit/skills/am-area-report/scripts/area_scheme_dependents.py` with `--export-restore` to record each area's scheme, level, location point, area, perimeter, workset, name, filled parameters, and each tag's owner view (by `UniqueId`, not name), tag type, head position, and leader state.
+1. **Pre-delete cross-scheme check and backup**: run `scripts/area_scheme_dependents.py` in am-area-report with `--export-restore` to record each area's scheme, level, location point, area, perimeter, workset, name, filled parameters, and each tag's owner view (by `UniqueId`, not name), tag type, head position, and leader state.
 2. **Even-odd boundary hole test**: when testing if a target point is already covered by an existing area (`GetBoundarySegments`), count how many loops of that area contain the point (`point_in_area_loops` in `area_scheme_dependents.py`). A point inside an outer loop and inside an interior courtyard/hole loop is inside 2 loops (even) and is not covered.
 3. **Re-place areas**: call `doc.Create.NewArea(view, UV)` in one non-dependent area plan per level, then restore number, name, workset, and parameters.
 4. **Re-place area tags (Revit 2026 rules)**:

@@ -166,8 +166,16 @@ try {
     Expect 'legitimate: sync writes a shared part' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'updated   .*_shared/apps/demo/card\.md'
     Expect 'legitimate: shared part synced -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
 
+    $src = Join-Path $t 'shared\apps\demo\card.md'
+    [IO.File]::WriteAllBytes($copy, ([byte[]](0xEF, 0xBB, 0xBF) + [IO.File]::ReadAllBytes($src)))
+    Expect 'break: part copy gets a BOM -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : differs'
+    Set-Text $copy "# Demo card`n"
+    Expect 'break: part copy changes only the case of a letter -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : differs'
+    Set-Text $copy "# demo card`r`n"
+    Expect 'legitimate: part copy with other line endings -> green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+
     Add-Content -LiteralPath $copy -Value 'drift'
-    Expect 'break: part copy changed -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : differs from shared/apps/demo/card\.md'
+    Expect 'break: part copy changed -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : differs from shared/apps/demo/card\.md \(edit shared/apps/demo/card\.md, then run scripts/sync-shared-files\.ps1\)'
     Remove-Item -LiteralPath $copy
     Expect 'break: part copy removed -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : shared-file copy is missing'
 
@@ -177,7 +185,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $t 'shared\apps\demo\card.md') -Destination $copy   # a cache beside a listed file stays
     Set-Text (Join-Path $sd '_shared\apps\demo\__pycache__\x.pyc') 'cache'
     $mdBefore = [IO.File]::ReadAllText((Join-Path $sd 'SKILL.md'))
-    Expect 'break: file added to _shared by hand -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/old\.md : not on the shared parts list'
+    Expect 'break: file added to _shared by hand -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/old\.md : not on the shared parts list \(add it to \$AmSharedParts in scripts/lib/shared-files\.ps1, or run scripts/sync-shared-files\.ps1 to remove it\)'
     Expect 'legitimate: sync removes the file added by hand' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'removed   .*_shared/old\.md'
     Expect-Part 'old file and empty folders are gone, the listed copy stays' ((-not (Test-Path -LiteralPath $old)) -and (-not (Test-Path -LiteralPath (Join-Path $sd '_shared\gone'))) -and (Test-Path -LiteralPath $copy))
     Expect-Part 'SKILL.md is unchanged' ([IO.File]::ReadAllText((Join-Path $sd 'SKILL.md')) -ceq $mdBefore)
@@ -251,6 +259,9 @@ try {
         Expect-Part "bad entry $label : sync changes no file" ((Get-TreeState $t) -ceq $before)
         Expect "break: bad entry $label -> check red" (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true $want
     }
+
+    Set-Text $lib ($libText + "`r`n`$AmSharedFiles += @{ Source = 'README.md'; Copy = '$other/_shared/x.md' }`r`n")
+    Expect 'break: list entry that writes into _shared -> check red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'shared-files\.ps1 : bad entry in \$AmSharedFiles'
 
     # A part spelled with another case is missing, as on the file system of CI.
     Set-Text $lib ($libText + "`r`n`$AmSharedParts['$other'] = @('apps/Demo')`r`n")
@@ -337,6 +348,7 @@ try {
     # [ ] in the folder name: the sibling that the wildcard matches stays as it is.
     $br = New-SmallTree (Join-Path $Base 'r2/repo[1]')
     $sib = New-SmallTree (Join-Path $Base 'r2/repo1')
+    Add-Content -LiteralPath (Join-Path $sib 'scripts/lib/shared-files.ps1') -Value "`$AmSharedFiles += @{ Source = 'shared/apps/demo/card.md'; Copy = '$skill/references/two.md' }"
     $sibEmpty = Join-Path $sib "$skill/_shared/empty"
     [IO.Directory]::CreateDirectory($sibEmpty) | Out-Null
     Set-Small (Join-Path $br "$skill/_shared/gone/x.md") 'old'
@@ -344,6 +356,7 @@ try {
     Expect 'legitimate: sync in a folder with [ ]' (Invoke-Sync $br) $false 'removed   [^\r\n]*_shared/gone/x\.md'
     Expect-Part '[ ]: the own empty folder is gone and the own copy has the own text' ((-not [IO.Directory]::Exists((Join-Path $br "$skill/_shared/gone"))) -and [IO.File]::ReadAllText((Join-Path $br "$skill/references/one.md")) -ceq 'card br')
     Expect-Part '[ ]: the sibling folder is untouched' ([IO.Directory]::Exists($sibEmpty))
+    Expect-Part '[ ]: the own list is used, not the list of the sibling' (-not [IO.File]::Exists((Join-Path $br "$skill/references/two.md")))
 
     # A Python cache must not keep an old folder: after a case-only rename, or when a folder became a file.
     $t = New-SmallTree (Join-Path $Base 'r3')
@@ -397,6 +410,62 @@ try {
     Expect-Part 'failures: the other old file is gone and the other copy is written' ((-not [IO.File]::Exists((Join-Path $t "$skill/_shared/old.md"))) -and [IO.File]::Exists((Join-Path $t "$skill/_shared/apps/demo/card.md")))
     Expect-Part 'failures: the link keeps its attribute and its target' ([IO.Directory]::Exists($locked) -and ([IO.File]::GetAttributes($locked) -band [IO.FileAttributes]::ReadOnly) -and [IO.File]::Exists((Join-Path $outside 'keep.md')))
     if ([IO.Directory]::Exists($locked)) { [IO.File]::SetAttributes($locked, [IO.FileAttributes]::Directory); [IO.Directory]::Delete($locked) }
+
+    # A bad file entry, or an entry that is not ASCII, stops the sync before any file changes.
+    $t = New-SmallTree (Join-Path $Base 'r7')
+    Invoke-Sync $t | Out-Null
+    $lib = Join-Path $t 'scripts/lib/shared-files.ps1'
+    $libText = [IO.File]::ReadAllText($lib)
+    Set-Small (Join-Path $t "$skill/references/one.md") 'drift'
+    Set-Small (Join-Path $t "$skill/_shared/old.md") 'old'
+    $good = 'shared/apps/demo/card.md'; $to = "$skill/references/two.md"
+    foreach ($e in @(
+            @("./$good", $to), @('shared\apps\demo\card.md', $to), @('../card.md', $to), @('C:/card.md', $to), @('/card.md', $to),
+            @($good, "$skill/references/../two.md"), @($good, "$skill/_shared/two.md"), @($good, '//server/share/two.md'),
+            @($good, "$skill/_shared./apps/demo/card.md"), @($good, "$skill/_shared"))) {
+        Set-Small $lib ($libText + "`r`n`$AmSharedFiles += @{ Source = '$($e[0])'; Copy = '$($e[1])' }`r`n")
+        $before = Get-FileText $t
+        Expect "break: bad file entry '$($e[0])' to '$($e[1])' -> sync exits 1" (Invoke-Sync $t) $true 'bad entry in \$AmSharedFiles'
+        Expect-Part "bad file entry '$($e[0])' to '$($e[1])': no file changed" ((Get-FileText $t) -ceq $before)
+    }
+    # UTF-8 without a BOM, as an editor writes it: Windows PowerShell 5.1 reads it as other letters.
+    $accent = [string][char]0xE9
+    foreach ($add in @("`$AmSharedParts['$skill'] = @('apps/d${accent}mo')", "`$AmSharedFiles += @{ Source = '$good'; Copy = '$skill/references/${accent}.md' }")) {
+        Set-Small $lib ($libText + "`r`n$add`r`n")
+        $before = Get-FileText $t
+        Expect 'break: list entry that is not ASCII -> sync exits 1' (Invoke-Sync $t) $true 'bad entry.*not ASCII'
+        Expect-Part 'not ASCII: no file changed, the old copy stays' ((Get-FileText $t) -ceq $before)
+    }
+
+    # A folder in _shared that cannot be listed: one line, and the other work is done.
+    $t = New-SmallTree (Join-Path $Base 'r8')
+    Invoke-Sync $t | Out-Null
+    $denied = Join-Path $t "$skill/_shared/denied"
+    Set-Small (Join-Path $denied 'x.md') 'x'
+    Set-Small (Join-Path $t "$skill/_shared/old.md") 'old'
+    Set-Small (Join-Path $t "$skill/references/one.md") 'drift'
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    try {
+        & icacls.exe $denied /deny "*${sid}:(RD)" | Out-Null
+        $r = Invoke-Sync $t
+    } finally { & icacls.exe $denied /remove:d "*$sid" | Out-Null }
+    Expect 'break: folder that cannot be listed -> exit 1' $r $true '(?m)^FAILED [^\r\n]*_shared/denied : \S'
+    Expect-Part 'denied folder: one FAILED line only' ([regex]::Matches($r.Out, '(?m)^FAILED ').Count -eq 1)
+    Expect-Part 'denied folder: the old file is gone, the copy is written, the folder stays' ((-not [IO.File]::Exists((Join-Path $t "$skill/_shared/old.md"))) -and [IO.File]::ReadAllText((Join-Path $t "$skill/references/one.md")) -ceq 'card' -and [IO.File]::Exists((Join-Path $denied 'x.md')))
+
+    # A skills folder that cannot be listed: one line, and the other work is done.
+    $t = New-SmallTree (Join-Path $Base 'r9')
+    Invoke-Sync $t | Out-Null
+    $denied = Join-Path $t 'plugins/revit/skills'
+    Set-Small (Join-Path $denied 'am-x/_shared/old.md') 'old'
+    Set-Small (Join-Path $t "$skill/references/one.md") 'drift'
+    try {
+        & icacls.exe $denied /deny "*${sid}:(RD)" | Out-Null
+        $r = Invoke-Sync $t
+    } finally { & icacls.exe $denied /remove:d "*$sid" | Out-Null }
+    Expect 'break: skills folder that cannot be listed -> exit 1' $r $true '(?m)^FAILED plugins/revit/skills : \S'
+    Expect-Part 'denied skills folder: one FAILED line only' ([regex]::Matches($r.Out, '(?m)^FAILED ').Count -eq 1)
+    Expect-Part 'denied skills folder: the other copy is written' ([IO.File]::ReadAllText((Join-Path $t "$skill/references/one.md")) -ceq 'card')
 
     # 3. Break: a skill names another with the old namespace.
     $t = New-Tree 'm3'
@@ -646,6 +715,70 @@ try {
     $mp = Join-Path $t '.claude-plugin\marketplace.json'
     Set-Text $mp (([IO.File]::ReadAllText($mp)) -replace 'Also installs superpowers and frontend-design\.', 'Also installs superpowers and frontend-design. Pinned to v1.0.0.')
     Expect 'break: local plugin has Pinned to label -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true "local plugin must not say 'Pinned to"
+
+    # x1. Break: a path that leaves the skill folder (an installed skill cannot read above it). One tree;
+    # each case has its own file or line, so one run of the check proves every rule.
+    $t = New-Tree 'mx1'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    Set-Text (Join-Path $t 'plugins\core\skills\am-grilling\x-link.md') "[x](../am-research/SKILL.md)`n"
+    Set-Text (Join-Path $sd 'x-missing.md') "[x](references/none.md)`n"
+    Set-Text (Join-Path $sd 'x-repo.md') "Run plugins/core/skills/am-doctor/scripts/time_log.py now.`n"
+    Set-Text (Join-Path $sd 'x-sibling.md') "Run `"<skill dir>\..\am-doctor\scripts\x.ps1`".`n"
+    Set-Text (Join-Path $sd 'scripts\lib\x.py') ("a = Path(__file__).parents[2] / `"am-doctor`" / `"scripts`"`n" + "b = os.path.join(root, `"am-doctor`", `"scripts`")`n")
+    Set-Text (Join-Path $sd 'x-back.md') "Run plugins\core\skills\am-doctor\scripts\time_log.py now.`n"
+    Set-Text (Join-Path $sd 'x-bad.md') "[x](a|b)`n"
+    Set-Text (Join-Path $sd 'x-part.md') "text`nRead ``_shared/apps/none/card.md`` first.`n"
+    Set-Text (Join-Path $sd 'scripts\lib\y.py') (@(
+        'a = os.path.join(root, "am-doctor", "assets")', 'b = os.path.join(root, "am-doctor", "lib")',
+        'c = os.path.join(root, "am-doctor", "data")', 'd = root + "am-doctor/scripts/x.py"',
+        'e = "../x/am-doctor\\scripts\\x.py"', 'f = os.path.join(here, "..", "am-doctor")') -join "`n")
+    Set-Text (Join-Path $sd 'x-after.md') "``````text`n[x](y)`n```````n``a[0](b)`` then [x](references/none.md)`n"
+    Set-Text (Join-Path $sd 'scripts\lib\z.py') "a = `"am-research: run am-doctor/scripts/x.py`"`n"
+    Set-Text (Join-Path $sd 'scripts\rhino\x_rhino.py') "doc = __rhino_doc__`nprint(1)`n"
+    $r = Invoke-Check 'check-skills.ps1' $t @('-Root', $t)
+    Expect 'break: link to another skill folder -> red' $r $true 'x-link\.md line 1 : link leaves the skill folder'
+    Expect 'break: link target does not exist -> red' $r $true 'x-missing\.md line 1 : link target is missing'
+    Expect 'break: repository path in a skill page -> red' $r $true 'x-repo\.md line 1 : names a repository path'
+    Expect 'break: Path() into another skill -> red' $r $true 'scripts/lib/x\.py line 1 : reads the folder of another skill'
+    Expect 'break: os.path.join into another skill -> red' $r $true 'scripts/lib/x\.py line 2 : reads the folder of another skill'
+    Expect 'break: sibling folder in the text -> red' $r $true 'x-sibling\.md line 1 : reads the folder of another skill'
+    Expect 'break: link after a fenced block and a code span -> red, same line number' $r $true 'x-after\.md line 4 : link target is missing: references/none\.md'
+    Expect-Part 'code: the link text in a fence or a span is not a link' ($r.Out -notmatch 'x-after\.md line 2|x-after\.md line 4 : link target is missing: b\b')
+    Expect 'break: own name first, then another skill in one string -> red' $r $true 'scripts/lib/z\.py line 1 : reads the folder of another skill'
+    Expect 'break: repository path with backslashes -> red' $r $true 'x-back\.md line 1 : names a repository path'
+    Expect 'break: _shared path in code text that is not in the skill -> red' $r $true 'x-part\.md line 2 : names a file that is not in the skill: _shared/apps/none/card\.md'
+    Expect 'break: link target that is not a path -> one problem line' $r $true 'x-bad\.md line 1 : link target is not a path'
+    $line = 0
+    foreach ($form in 'assets folder', 'lib folder', 'data folder', 'string with /scripts', 'string with \scripts', '".." and a skill name') {
+        $line++
+        Expect "break: $form of another skill in code -> red" $r $true "scripts/lib/y\.py line $line : reads the folder of another skill"
+    }
+    Expect 'break: Rhino print in a scripts subfolder -> red' $r $true 'scripts/rhino/x_rhino\.py : Rhino script prints without RESULT_PREFIX'
+
+    # x2. Legitimate: text that looks like a path but stays inside, and a test folder, which is not scanned.
+    $t = New-Tree 'mx2'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    Set-Text (Join-Path $sd 'x-ok.md') "[x](https://example.com) [x](#part) Use am-doctor. The folders are plugins/*/skills/.`n"
+    Set-Text (Join-Path $sd 'scripts\lib\x.py') "`"`"`"See am-doctor/scripts/time_log.py for the reason.`"`"`"`na = os.path.join(tempdir, `"am-doctor`")`n"
+    Set-Text (Join-Path $sd 'x y.md') "text`n"
+    Set-Text (Join-Path $sd 'x-space.md') "[x](x%20y.md)`n"
+    # The own name and a name that is not a skill are not the folder of another skill.
+    Set-Text (Join-Path $sd 'scripts\lib\own.py') (@('a = Path(tempfile.gettempdir()) / "am-research" / "out.html"',
+        'b = Path(tempfile.gettempdir()) / "am-research-cache" / name', 'p = argparse.ArgumentParser(prog="am-research/scripts/x.py")') -join "`n")
+    Set-Text (Join-Path $sd 'x-code.md') (@('Call ``handlers[key](doc)`` with ``[A-Z](-\d+)``.', '``````text', '[x](y)', '``````', '~~~', '[x](z)', '~~~') -join "`n")
+    Set-Text (Join-Path $t 'plugins\revit\skills\am-safe-change\x-anchor.md') "See ``_shared/thinking/scope.md#one-place`` and ``_shared/apps/revit/card.md, then stop``.`n"
+    Set-Text (Join-Path $t 'plugins\revit\skills\am-safe-change\x-part.md') "Read ``_shared/apps/revit/card.md``. Then ``<skill dir>\_shared\apps\revit\card.md``.`n"
+    Set-Text (Join-Path $sd 'tests\x.md') "[x](../am-research/SKILL.md) plugins/core/skills/am-doctor`n"
+    Expect 'legitimate: paths inside the skill folder -> green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+
+    # A relative -Root means the PowerShell location, also when the process started somewhere else.
+    Push-Location -LiteralPath $Base
+    $ErrorActionPreference = 'Continue'
+    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Set-Location -LiteralPath '$t'; & '.\scripts\check-skills.ps1' -Root .; exit `$LASTEXITCODE" 2>&1 | Out-String
+    $r = @{ Code = $LASTEXITCODE; Out = $out }
+    $ErrorActionPreference = 'Stop'
+    Pop-Location
+    Expect 'legitimate: check-skills with a relative -Root -> green' $r $false 'PASS'
 } finally {
     $env:ARCHI_MAGIC_PRIVATE_TERMS = $savedTermsEnv
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Base

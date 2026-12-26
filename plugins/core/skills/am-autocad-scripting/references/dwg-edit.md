@@ -18,7 +18,7 @@ Work on a copy of the drawing. For a different AutoCAD version, run `qualify-dwg
 
 ## Get the plug-in
 
-The plug-in is C# source in `plugins/revit/skills/am-model-health/autocad`. There are two ways to get the DLL:
+The plug-in is C# source in the `autocad` folder of am-model-health. There are two ways to get the DLL:
 
 - Download the artifact `autocad-plugin` from a green `check-skills` run on GitHub.
 - Build it with the .NET 10 SDK: `dotnet build -c Release -p:AutoCadNetVersion=26.0.0`. Use `26.0.0` for AutoCAD 2027 and `25.1.1` for AutoCAD 2026 Update 1.2.
@@ -53,7 +53,7 @@ To apply one more request, save the drawing or open it again first.
 
 Run this on a PC with AutoCAD. It uses Core Console, not the AutoCAD window:
 
-`powershell -NoProfile -ExecutionPolicy Bypass -File plugins/core/skills/am-autocad-scripting/scripts/qualify-dwg-edit.ps1 -PluginDll <ArchiMagic.AutoCAD.dll> -AcadYear 2027`
+`powershell -NoProfile -ExecutionPolicy Bypass -File "<skill dir>/scripts/qualify-dwg-edit.ps1" -PluginDll <ArchiMagic.AutoCAD.dll> -AcadYear 2027`
 
 It makes its own small drawing in `%TEMP%` with one target for each of the eight kinds of edit. It checks Discard, Keep, Undo, Cancel and four refusals.
 It checks that the command never saves the file. It reads the kept result with a second program, `ezdxf`.

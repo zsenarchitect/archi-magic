@@ -45,21 +45,21 @@ each object, its size in metres, and its materials.
    Skip the questions when the user gives a spec file instead.
 2. Write the spec as one JSON file. Use the format below.
 3. Show the plan first. It checks the spec and lists each part:
-   `python plugins/core/skills/am-blender-model/scripts/blender_model.py plan --spec model.json`
+   `python "<skill dir>/scripts/blender_model.py" plan --spec model.json`
 4. Build and export. Repeat `--out` for more formats, one file each:
-   `python plugins/core/skills/am-blender-model/scripts/blender_model.py build --spec model.json --out model.glb --out model.blend`
+   `python "<skill dir>/scripts/blender_model.py" build --spec model.json --out model.glb --out model.blend`
 5. Show the report. It lists the parts, the overall size, and each
    verified file. When it is wrong, fix the spec. Then build again
    with new file names. Never patch the old file.
 
 To read the Blender script before it runs, add `--dry-run`:
-`python plugins/core/skills/am-blender-model/scripts/blender_model.py build --spec model.json --out model.glb --dry-run --script-out build_model.py`
+`python "<skill dir>/scripts/blender_model.py" build --spec model.json --out model.glb --dry-run --script-out build_model.py`
 A dry run writes only the script. Blender does not start.
 
 ## Steps: inspect a model file
 
 1. Ask which file to inspect. Never guess the path.
-2. Run: `python plugins/core/skills/am-blender-model/scripts/blender_model.py inspect --file model.obj`
+2. Run: `python "<skill dir>/scripts/blender_model.py" inspect --file model.obj`
    Add `--report report.json` to keep the report as a new file.
 3. Show the object list, the sizes, and the materials. Say in one line
    when a part has no material.
@@ -172,7 +172,7 @@ first. Tell the user the path in one line.
 
 - Write to the user in the language set in am-welcome (`language` in `%LOCALAPPDATA%\archi-magic\settings.json`); with no setting, write English. English follows ASD-STE100 Simplified Technical English, and other languages use the same style: short sentences (max 20 words for instructions, 25 for descriptions), active voice, one instruction in each sentence that starts with the verb, one word for one meaning, and each technical term explained the first time, because many users are architects, not programmers. Code, file names, tool names, commands, error text and everything you post to GitHub stay in English (the repository is public).
 - If the user's own instructions (CLAUDE.md or this chat) set a chat language or voice, use it for chat replies. ASD-STE100 still applies to text that archi-magic writes for others: issues, PRs, skills and docs.
-- Before substantial work, check orchestrator mode with `plugins/core/skills/am-welcome/scripts/orchestration.ps1 -Action get` from the repository root. If PowerShell is unavailable, read the Boolean `orchestrator_mode` from `%LOCALAPPDATA%\archi-magic\settings.json` when accessible. This per-user preference defaults to off. Follow explicit user choices first, then trusted project instructions, then this setting.
+- Before substantial work, read the Boolean `orchestrator_mode` in `%LOCALAPPDATA%\archi-magic\settings.json`. No file, no key or no access means off. The user changes it with am-welcome. Follow explicit user choices first, then trusted project instructions, then this setting.
 - With orchestration enabled, use the strongest available model for planning and review. Delegate bounded execution to a lower-cost model when supported. Discover the host's actual capabilities first. Never invent model IDs or assume a worker is cheaper. If model selection is unavailable, use supported default delegation or work locally. Report fallback when a requested tier is unavailable. Check each worker's results before relying on them. If a low-tier model runs the orchestrator, or does design judgment work (layout, modeling, test-fit), warn the user first. Say that output quality can drop. Recommend a high-tier model for planning and design judgment. Recommend orchestrator mode for all substantial work.
 - Run independent tasks in parallel when permitted. Keep dependent steps sequential. Assign only one agent to a Revit session at a time. Give each Rhino worker a separate slot. Delegation never grants approval.
 - When the request is unclear, or there is more than one reasonable way to do it, ask before you act. Use the AskUserQuestion tool so the user can click an answer: ask one decision per question (max 4 questions at a time), give 2 to 4 short options, put your recommended option first with "(Recommended)" in its label, and give each option a one-line description of what it will do. Use this format unless the skill defines its own interview format (for example am-grilling). Do not ask for facts you can find yourself (files, the Revit model through a read-only query, the docs). Never use a question in place of the Keep/Discard approval in Revit.

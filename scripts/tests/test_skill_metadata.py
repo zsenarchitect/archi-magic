@@ -208,3 +208,38 @@ def test_every_producing_or_consuming_skill_has_handoff_files():
             missing.append("%s: missing references/handoff.md" % s["name"])
     assert checked > 0
     assert missing == [], "\n".join(missing)
+
+
+def test_app_may_name_two_hosts(repo, capsys):
+    write_skill(repo, "am-three", meta_block(app="revit rhino"))
+    build_all(repo)
+    code, out = run_check(repo, capsys)
+    assert code == 0, out
+
+
+def test_check_names_the_app_word_outside_the_allowed_set(repo, capsys):
+    write_skill(repo, "am-three", meta_block(app="revit cad"))
+    build_all(repo)
+    code, out = run_check(repo, capsys)
+    assert code == 1
+    assert len(out) == 1 and out[0].startswith("am-three : app 'cad' is not one of")
+
+
+def test_check_fails_when_apps_pages_differ_from_app(repo, capsys):
+    write_skill(repo, "am-three", meta_block(app="revit rhino"))
+    pages = repo / "skills" / "am-three" / "apps"
+    pages.mkdir()
+    (pages / "revit.md").write_bytes(b"Revit page.\n")
+    build_all(repo)
+    code, out = run_check(repo, capsys)
+    assert code == 1
+    assert out == ["am-three : apps/ has revit, metadata app says revit rhino"]
+
+
+def test_check_reads_no_apps_pages_without_an_apps_folder(repo, capsys):
+    write_skill(repo, "am-three", meta_block(app="revit rhino"))
+    build_all(repo)
+    assert bsi.find_skills(repo)[1]["name"] == "am-three"
+    assert bsi.find_skills(repo)[1]["pages"] is None
+    code, out = run_check(repo, capsys)
+    assert code == 0, out

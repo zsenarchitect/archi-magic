@@ -4,7 +4,7 @@ This text moved from `SKILL.md` without change. The short rule in `SKILL.md` sti
 
 ## Preview wall, column and floor splits
 
-Use `python scripts/element_split_preview.py evidence.json > split-preview.json` for geometry review from prepared local evidence. Open the result with the existing change-preview renderer. The preview includes the input SHA-256 and reports proposed extents and exact-source cut identities. Keep the prepared evidence private. [Native qualification plan](../../../../../docs/plans/2026-11-12-split-walls-columns-floors.md)
+Use `python scripts/element_split_preview.py evidence.json > split-preview.json` for geometry review from prepared local evidence. Open the result with the existing change-preview renderer. The preview includes the input SHA-256 and reports proposed extents and exact-source cut identities. Keep the prepared evidence private. [Native qualification plan](https://github.com/zsenarchitect/archi-magic/blob/main/docs/plans/2026-11-12-split-walls-columns-floors.md)
 
 For a disposable Revit 2026 qualification project, run `scripts/read_element_split_evidence.py` using the CPython bridge in query mode. Call it with `{"describe": true}` first. Pass the returned `host_identity` and a `scope` array. Each scope item has `source` with an `id` and `uid`, and `cuts` with one or more objects with those same identity fields. Use the exact reviewed host model element and native Level, Grid, ModelLine, or DetailLine IDs. The query requires a saved, unchanged, non-workshared project.
 

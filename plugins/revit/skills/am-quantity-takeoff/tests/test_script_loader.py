@@ -6,13 +6,13 @@ import textwrap
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
-DOCS = [SKILL / "SKILL.md"] + sorted((SKILL / "recipes").glob("*.md"))
+DOCS = [SKILL / "SKILL.md"] + sorted((SKILL / "recipes").glob("*.md")) + sorted((SKILL / "apps").glob("*.md"))
 def _versioned_scripts():
     found = []
-    for p in sorted((SKILL / "scripts").glob("*.py")):
+    for p in sorted((SKILL / "scripts").rglob("*.py")):
         src = p.read_text(encoding="ascii", errors="replace")
         if re.search(r'^SCRIPT_VERSION = "[0-9-]+"\r?$', src, re.M):
-            found.append(p.name)
+            found.append(p.relative_to(SKILL / "scripts").as_posix())
     return found
 
 
@@ -37,7 +37,7 @@ def test_the_docs_have_a_loader():
 
 def test_each_loader_names_an_existing_file_or_a_placeholder():
     for doc, code in loader_blocks():
-        name = re.search(r'r"<skill dir>.scripts.([^"]+)"', code).group(1)
+        name = re.search(r'r"<skill dir>.scripts.([^"]+)"', code).group(1).replace("\\", "/")
         if not name.startswith("<script>"):
             assert (SKILL / "scripts" / name).is_file(), (doc.name, name)
 

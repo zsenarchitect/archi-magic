@@ -18,7 +18,7 @@ TRANSACTION_NAME = "Test reviewed MEP route"
 
 
 def installed_reader():
-    scripts = Path(route_preview.__file__).resolve().parents[2] / "am-issue-board" / "scripts"
+    scripts = Path(route_preview.__file__).resolve().parent
     sys.path.insert(0, str(scripts))
     try:
         reader = importlib.import_module("read_mep")
@@ -26,7 +26,8 @@ def installed_reader():
         sys.path.pop(0)
     if (Path(reader.__file__).resolve() != scripts / "read_mep.py"
             or Path(reader.ib.__file__).resolve() != scripts / "issue_board.py"):
-        raise ValueError("Use the matching installed issue-board scripts for trial preflight.")
+        raise ValueError(f"read_mep and issue_board must come from this skill's own scripts folder ({scripts}). "
+                         "Restart the Python engine, then run the trial preflight again.")
     return reader
 
 

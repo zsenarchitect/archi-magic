@@ -39,7 +39,7 @@ Related skills: `am-autocad-draw` draws a new DXF with no AutoCAD. `am-model-hea
 
 1. Check Core Console: `Test-Path "C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe"`. The script picks the newest year. Stop if none exists.
 2. Ask the user for the input DWGs and a NEW output folder (AskUserQuestion). Never choose the folder yourself.
-3. Inventory: `powershell -NoProfile -ExecutionPolicy Bypass -File plugins/core/skills/am-autocad-scripting/scripts/acad-batch.ps1 -InputFolder <dir> -OutputFolder <new> -Inventory`
+3. Inventory: `powershell -NoProfile -ExecutionPolicy Bypass -File "<skill dir>/scripts/acad-batch.ps1" -InputFolder <dir> -OutputFolder <new> -Inventory`
 4. Show the table: layers, blocks with counts, xrefs (found or missing), layouts, units, extents.
 5. For a write, state the plan (mode, files, output folder). Wait for "yes". Add `-Approved`. Add `-TimeoutSec` for big files (default 300).
 6. Read `acad-batch-summary.json` in the output folder. Check each item `status`, `source_unchanged` and `log_problems`. Show the read-back to the user.
@@ -53,7 +53,7 @@ After `-ToDxf` or `-AuditPurge` finishes, write one `geometry` hand-off for `am-
 
 Run one command on a PC with AutoCAD. It proves the read-only audit on real DWG files.
 
-`powershell -NoProfile -ExecutionPolicy Bypass -File plugins/core/skills/am-autocad-scripting/scripts/qualify-dwg-audit.ps1 -AcadYear 2027`
+`powershell -NoProfile -ExecutionPolicy Bypass -File "<skill dir>/scripts/qualify-dwg-audit.ps1" -AcadYear 2027`
 
 Before the run:
 
@@ -108,7 +108,7 @@ Exit codes: 0 all ok, 1 an item failed, 2 bad input or no mode, 4 timeout.
 
 - Write to the user in the language set in am-welcome (`language` in `%LOCALAPPDATA%\archi-magic\settings.json`); with no setting, write English. English follows ASD-STE100 Simplified Technical English, and other languages use the same style: short sentences (max 20 words for instructions, 25 for descriptions), active voice, one instruction in each sentence that starts with the verb, one word for one meaning, and each technical term explained the first time, because many users are architects, not programmers. Code, file names, tool names, commands, error text and everything you post to GitHub stay in English (the repository is public).
 - If the user's own instructions (CLAUDE.md or this chat) set a chat language or voice, use it for chat replies. ASD-STE100 still applies to text that archi-magic writes for others: issues, PRs, skills and docs.
-- Before substantial work, check orchestrator mode with `plugins/core/skills/am-welcome/scripts/orchestration.ps1 -Action get` from the repository root. If PowerShell is unavailable, read the Boolean `orchestrator_mode` from `%LOCALAPPDATA%\archi-magic\settings.json` when accessible. This per-user preference defaults to off. Follow explicit user choices first, then trusted project instructions, then this setting.
+- Before substantial work, read the Boolean `orchestrator_mode` in `%LOCALAPPDATA%\archi-magic\settings.json`. No file, no key or no access means off. The user changes it with am-welcome. Follow explicit user choices first, then trusted project instructions, then this setting.
 - With orchestration enabled, use the strongest available model for planning and review. Delegate bounded execution to a lower-cost model when supported. Discover the host's actual capabilities first. Never invent model IDs or assume a worker is cheaper. If model selection is unavailable, use supported default delegation or work locally. Report fallback when a requested tier is unavailable. Check each worker's results before relying on them. If a low-tier model runs the orchestrator, or does design judgment work (layout, modeling, test-fit), warn the user first. Say that output quality can drop. Recommend a high-tier model for planning and design judgment. Recommend orchestrator mode for all substantial work.
 - Run independent tasks in parallel when permitted. Keep dependent steps sequential. Assign only one agent to a Revit session at a time. Give each Rhino worker a separate slot. Delegation never grants approval.
 - When the request is unclear, or there is more than one reasonable way to do it, ask before you act. Use the AskUserQuestion tool so the user can click an answer: ask one decision per question (max 4 questions at a time), give 2 to 4 short options, put your recommended option first with "(Recommended)" in its label, and give each option a one-line description of what it will do. Use this format unless the skill defines its own interview format (for example am-grilling). Do not ask for facts you can find yourself (files, the Revit model through a read-only query, the docs). Never use a question in place of the Keep/Discard approval in Revit.

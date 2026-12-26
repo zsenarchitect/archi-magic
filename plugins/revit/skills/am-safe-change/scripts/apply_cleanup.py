@@ -3,7 +3,7 @@
 
 Deletes unused views, view templates, filters, scope boxes and CAD imports that the
 user selected. The preview comes from
-`python am-model-health/scripts/cleanup_preview.py inventory.json <id> ... --delete-plan`.
+`scripts/cleanup_preview.py inventory.json <id> ... --delete-plan` in am-model-health.
 
 inputs: {"preview_path": "C:/.../cleanup.preview.json"}   (or "preview": {...})
         optional "receipt_path": "C:/.../cleanup.receipt.json" (absolute)

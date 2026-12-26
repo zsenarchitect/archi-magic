@@ -276,19 +276,23 @@ $sharedOk = 0
 # Escaped: dot-source reads [ ] as a wildcard and can load the file of another folder.
 . ([Management.Automation.WildcardPattern]::Escape((Join-Path $Root 'scripts/lib/shared-files.ps1')))
 if (@($AmSharedFiles).Count -eq 0) { $problems.Add('scripts/lib/shared-files.ps1 lists no files') }
-$sharedParts = @(); $sharedOrphans = @()
-try { $sharedParts = @(Get-AmSharedPartFiles $Root); $sharedOrphans = @(Get-AmSharedOrphans $Root) }
-catch { $problems.Add($_.Exception.Message) }   # a bad list entry
-$sharedAll = @($AmSharedFiles) + $sharedParts
+$sharedParts = @(); $sharedOrphans = @(); $sharedAll = @()
+try {
+    $sharedParts = @(Get-AmSharedPartFiles $Root); $sharedOrphans = @(Get-AmSharedOrphans $Root)
+    $sharedAll = @($AmSharedFiles) + $sharedParts
+} catch { $problems.Add($_.Exception.Message) }   # a bad list entry: no copy is compared
+$bytesAsText = [Text.Encoding]::GetEncoding(28591)   # one character for each byte
 foreach ($f in $sharedAll) {
     $src = Join-Path $Root $f.Source; $dst = Join-Path $Root $f.Copy
     if ((Test-AmSharedLinkPath $Root $f.Source) -or (Test-AmSharedLinkPath $Root $f.Copy)) { $problems.Add("$($f.Copy) : a link or junction is in the path of the copy or of $($f.Source)"); continue }
     if ($f.Missing -or -not (Test-Path -LiteralPath $src -PathType Leaf)) { $problems.Add("$($f.Source) : shared-file source is missing"); continue }
     if (-not (Test-Path -LiteralPath $dst)) { $problems.Add("$($f.Copy) : shared-file copy is missing (run scripts/sync-shared-files.ps1)"); continue }
-    $a = [IO.File]::ReadAllText($src) -replace "`r`n", "`n"; $b = [IO.File]::ReadAllText($dst) -replace "`r`n", "`n"
-    if ($a -ne $b) { $problems.Add("$($f.Copy) : differs from $($f.Source) (run scripts/sync-shared-files.ps1)") } else { $sharedOk++ }
+    # Byte for byte after CR LF becomes LF, so a BOM or a change of case also differs.
+    $a = $bytesAsText.GetString([IO.File]::ReadAllBytes($src)) -replace "`r`n", "`n"
+    $b = $bytesAsText.GetString([IO.File]::ReadAllBytes($dst)) -replace "`r`n", "`n"
+    if (-not [string]::Equals($a, $b, [StringComparison]::Ordinal)) { $problems.Add("$($f.Copy) : differs from $($f.Source) (edit $($f.Source), then run scripts/sync-shared-files.ps1)") } else { $sharedOk++ }
 }
-foreach ($o in $sharedOrphans) { $problems.Add("$o : not on the shared parts list (run scripts/sync-shared-files.ps1)") }
+foreach ($o in $sharedOrphans) { $problems.Add("$o : not on the shared parts list (add it to `$AmSharedParts in scripts/lib/shared-files.ps1, or run scripts/sync-shared-files.ps1 to remove it)") }
 
 # Split plugins (A6) and mods: each plugins/<x>/ and mods/<x>/.claude-plugin/plugin.json "name" must
 # equal the name of the marketplace.json entry whose source is ./plugins/<x> or ./mods/<x>. Skills
@@ -392,9 +396,10 @@ foreach ($e in @($market.plugins)) {
 #    the locked file blocked "git pull" on the user's checkout.
 $pyChecked = 0
 foreach ($d in $dirs) {
-    foreach ($py in @(Get-ChildItem (Join-Path $d.FullName 'scripts') -Filter *.py -File -ErrorAction SilentlyContinue)) {
+    foreach ($py in @(Get-ChildItem (Join-Path $d.FullName 'scripts') -Filter *.py -File -Recurse -ErrorAction SilentlyContinue |
+                      Where-Object { $_.FullName.Substring($d.FullName.Length) -notmatch '[\\/](tests|node_modules)[\\/]' })) {
         $pyChecked++
-        $rel = "$($d.Name)/scripts/$($py.Name)"
+        $rel = $d.Name + ($py.FullName.Substring($d.FullName.Length) -replace '\\', '/')
         $lines = @([IO.File]::ReadAllLines($py.FullName) | Where-Object { $_ -notmatch '^\s*#' })
         if (@($lines | Where-Object { $_ -match '__rhino_doc__' }).Count -gt 0) {
             if (@($lines | Where-Object { $_ -match '^RESULT_PREFIX = "AM_RESULT "\s*$' }).Count -ne 1) {
@@ -406,6 +411,91 @@ foreach ($d in $dirs) {
         }
         foreach ($l in @($lines | Where-Object { $_ -match '(^|[^\w.])((io|codecs)\.)?open\(' -and $_ -notmatch '^\s*with\s' })) {
             $problems.Add("$rel : open() without 'with' (an unclosed handle locks the file in Revit): $($l.Trim())")
+        }
+    }
+}
+
+# Paths that leave a skill folder. An installed skill cannot read a file above its own folder, so such
+# a link or path is broken for the user. Read: every *.md and scripts/**/*.py of each skill. Not read:
+# tests, node_modules and .ps1 files (doctor.ps1 looks for an installed plugin on purpose).
+# Each pattern runs on the full text of a file, so a path that a script splits over lines is found.
+$linkRx = [regex]'\]\(([^)\s]+)\)'
+# Folders of a skill, as code names them after the name of another skill.
+$skillParts = '(scripts|recipes|references|assets|lib|data)'
+$pathRules = @(
+    @{ Rx = [regex]'plugins[\\/]+(core|revit|rhino)[\\/]+skills[\\/]+am-[a-z0-9-]+'; CodeOnly = $false; Message = 'names a repository path' }
+    @{ Rx = [regex]'\.\.[\\/]+am-[a-z0-9-]+'; CodeOnly = $false; Message = 'reads the folder of another skill' }
+    # "am-x" / part, or os.path.join(root, "am-x", "part"). A folder of this name in the temporary folder is good.
+    @{ Rx = [regex]"[`"']am-[a-z0-9-]+[`"']\s*(/|,\s*[`"']$skillParts[`"'])"; CodeOnly = $true; Message = 'reads the folder of another skill' }
+    # One quoted string that holds am-x/part. A docstring and a comment have no quote before it on the line.
+    @{ Rx = [regex]"(?<![`"'])[`"'][^`"'\r\n]*?am-[a-z0-9-]+(/|\\{1,2})$skillParts\b"; CodeOnly = $true; Message = 'reads the folder of another skill' }
+    @{ Rx = [regex]'["'']\.\.["'']\s*,\s*["'']am-[a-z0-9-]+["'']'; CodeOnly = $true; Message = 'reads the folder of another skill' }
+)
+# A fenced block, then a code span. A link in them is code, for example handlers[key](doc).
+$fenceRx = [regex]'(?m)^[ \t]*(?<f>`{3,}|~{3,})[^`\r\n]*\r?$(?s:.*?)(?:^[ \t]*\k<f>[`~]*[ \t]*\r?$|\z)'
+$inlineRx = [regex]'(?<!`)(?<q>`+)(?!`)[^\r\n]+?(?<!`)\k<q>(?!`)'
+# Spaces of the same length, so that each index and line number stays.
+$blank = [Text.RegularExpressions.MatchEvaluator] { param($m) $m.Value -replace '[^\r\n]', ' ' }
+# A path into _shared/ that a page names between backquotes.
+$codeSpanRx = [regex]'`[^`\r\n]+`'
+$sharedPathRx = [regex]'(?<![A-Za-z0-9_-])_shared[\\/][^\s`"'']*'
+function Add-PathProblem([string]$where, [string]$text, [int]$index, [string]$message) {
+    $problems.Add("$where line $($text.Substring(0, $index).Split([char]10).Count) : $message")
+}
+$pathFiles = 0
+foreach ($d in $dirs) {
+    $skillFull = [IO.Path]::GetFullPath($d.FullName)
+    $inside = $skillFull + [IO.Path]::DirectorySeparatorChar
+    $files = @(Get-ChildItem -LiteralPath $d.FullName -Filter *.md -File -Recurse) +
+             @(Get-ChildItem -LiteralPath (Join-Path $d.FullName 'scripts') -Filter *.py -File -Recurse -ErrorAction SilentlyContinue)
+    foreach ($f in $files) {
+        $rel = $f.FullName.Substring($d.FullName.Length).TrimStart('\', '/') -replace '\\', '/'
+        if ($rel -match '(^|/)(tests|node_modules)/') { continue }
+        $pathFiles++
+        $where = "$($d.Name) : $rel"
+        $c = [IO.File]::ReadAllText($f.FullName)
+        $isPage = $f.Extension -eq '.md'
+        $prose = if ($isPage) { $inlineRx.Replace($fenceRx.Replace($c, $blank), $blank) }
+        $targets = @(if ($isPage) { $linkRx.Matches($prose) | ForEach-Object { $_.Groups[1] } })
+        foreach ($g in $targets) {
+            $target = $g.Value
+            # A URL, a part of the same page, or a placeholder is not a file.
+            if ($target -match '^[A-Za-z][A-Za-z0-9+.-]+:' -or $target.StartsWith('#') -or $target.Contains('<')) { continue }
+            $path = [Uri]::UnescapeDataString($target.Split('#')[0])
+            $full = $null
+            # PowerShell 7 accepts these characters in a path, so the test is here and not only in .NET.
+            if ($path -notmatch '[|<>"*?]') { try { $full = [IO.Path]::GetFullPath([IO.Path]::Combine($f.DirectoryName, $path)) } catch { } }
+            if (-not $full) {
+                Add-PathProblem $where $c $g.Index "link target is not a path: $target"
+            } elseif (-not ($full -eq $skillFull -or $full.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase))) {
+                Add-PathProblem $where $c $g.Index "link leaves the skill folder: $target"
+            } elseif (-not (Test-Path -LiteralPath $full)) {
+                Add-PathProblem $where $c $g.Index "link target is missing: $target"
+            }
+        }
+        $spans = @(if ($isPage) { $codeSpanRx.Matches($c) })
+        foreach ($span in $spans) {
+            foreach ($m in $sharedPathRx.Matches($span.Value)) {
+                $named = $m.Value.Split('#')[0].TrimEnd('.', ',', ';', ':')
+                $path = $named -replace '\\', '/'
+                if ($path -match '[<>*?|]') { continue }   # a placeholder or a pattern
+                if (-not (Test-Path -LiteralPath (Join-Path $skillFull $path))) {
+                    Add-PathProblem $where $c ($span.Index + $m.Index) "names a file that is not in the skill: $named"
+                }
+            }
+        }
+        foreach ($rule in $pathRules) {
+            if ($rule.CodeOnly -and $isPage) { continue }
+            foreach ($m in $rule.Rx.Matches($c)) {
+                # The link rule above reads link targets.
+                if (@($targets | Where-Object { $m.Index -ge $_.Index -and $m.Index -lt ($_.Index + $_.Length) }).Count) { continue }
+                if ($rule.CodeOnly) {
+                    # The last name in the match is the folder. The own name and a name that is not a skill are good.
+                    $other = [regex]::Matches($m.Value, 'am-[a-z0-9-]+') | Select-Object -Last 1 -ExpandProperty Value
+                    if ($other -eq $d.Name -or -not $seenSkills.ContainsKey($other)) { continue }
+                }
+                Add-PathProblem $where $c $m.Index "$($rule.Message): $($m.Value)"
+            }
         }
     }
 }
@@ -455,6 +545,7 @@ Write-Host ("Checked {0} skill folder(s): {1}" -f $dirs.Count, (($dirs | ForEach
 Write-Host ("Checked trigger phrases: {0} unique, {1} shared by two or more skills" -f $triggerOwners.Count, $dupTriggers)
 Write-Host ("Checked design tokens: {0} page template(s) in sync" -f $designOk)
 Write-Host ("Checked skill Python scripts: {0}" -f $pyChecked)
+Write-Host ("Checked paths that leave a skill folder: {0} file(s)" -f $pathFiles)
 Write-Host ("Checked private terms: {0}" -f $(if (-not $denyFound) { 'no local deny list' } else { "$($denyTerms.Count) pattern(s) from the local deny list in $denyScanned skill file(s)" }))
 Write-Host ("Checked provider layer: {0} ARCHI-MAGIC.md block(s) in sync; skills index {1}" -f $providerChecked, $indexNote)
 Write-Host ("Checked shared files: {0} of {1} copies in sync" -f $sharedOk, $sharedAll.Count)

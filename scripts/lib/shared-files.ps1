@@ -106,10 +106,13 @@ $AmSharedFiles = @(
     @{ Source = 'scripts/lib/am-log.ps1'; Copy = 'plugins/revit/scripts/lib/am-log.ps1' },
     @{ Source = 'scripts/lib/am-plugins.ps1'; Copy = 'plugins/core/scripts/lib/am-plugins.ps1' },
     @{ Source = 'scripts/lib/am-standards-state.ps1'; Copy = 'plugins/core/scripts/lib/am-standards-state.ps1' },
+    @{ Source = 'scripts/lib/am-standards-state.ps1'; Copy = 'plugins/revit/scripts/lib/am-standards-state.ps1' },
     # am-doctor (core) reads the add-in trust helper at the plugin root the same way.
     @{ Source = 'scripts/lib/revit-addin-trust.ps1'; Copy = 'plugins/core/scripts/lib/revit-addin-trust.ps1' },
     @{ Source = 'scripts/lib/revit-bridge-diagnostic.ps1'; Copy = 'plugins/core/scripts/lib/revit-bridge-diagnostic.ps1' },
     @{ Source = 'scripts/record-standards-check.ps1'; Copy = 'plugins/core/scripts/record-standards-check.ps1' },
+    # am-issue-board and am-naming-standards (plugin revit) record a standards recheck from their own plugin.
+    @{ Source = 'scripts/record-standards-check.ps1'; Copy = 'plugins/revit/scripts/record-standards-check.ps1' },
     # Cross-plugin skill files (plan section A.5): the reader skill holds a checked copy.
     @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/render-table.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/render-table.ps1' },
     @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/lib/am-json.ps1' },
@@ -118,6 +121,27 @@ $AmSharedFiles = @(
     @{ Source = 'plugins/core/skills/am-model-viewer/scripts/project_page.py'; Copy = 'plugins/revit/skills/am-issue-board/scripts/project_page.py' },
     @{ Source = 'plugins/core/skills/am-markup-intake/scripts/document_tables.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/document_tables.py' },
     @{ Source = 'plugins/revit/skills/am-issue-board/scripts/issue_board.py'; Copy = 'plugins/core/skills/am-model-viewer/scripts/issue_board.py' }
+    # am-safe-change runs the preview page and the texture recipe from its own folder (an installed
+    # skill cannot read the folder of another skill).
+    @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/render-table.ps1'; Copy = 'plugins/revit/skills/am-safe-change/scripts/render-table.ps1' },
+    @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/screenshot-html.ps1'; Copy = 'plugins/revit/skills/am-safe-change/scripts/screenshot-html.ps1' },
+    @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/revit/skills/am-safe-change/scripts/lib/am-json.ps1' },
+    @{ Source = 'plugins/revit/skills/am-schedule-view/assets/viewer-template.html'; Copy = 'plugins/revit/skills/am-safe-change/assets/viewer-template.html' },
+    @{ Source = 'plugins/revit/skills/am-material-audit/scripts/read_texture_paths.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/read_texture_paths.py' },
+    @{ Source = 'plugins/revit/skills/am-material-audit/scripts/texture_report.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/texture_report.py' },
+    @{ Source = 'plugins/revit/skills/am-material-audit/scripts/lib/texture_paths.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/lib/texture_paths.py' }
+    # Modules that a script imports from its own folder: the family thumbnail writer and the batch audit
+    # (am-model-health), and the MEP route trial preflight (am-safe-change).
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/family_preview_plan.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/family_preview_plan.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/focus_view_preview.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/focus_view_preview.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/view_side_elements.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/view_side_elements.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/lib/run_record.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/lib/run_record.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/lib/side_effects.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/lib/side_effects.py' },
+    @{ Source = 'plugins/revit/skills/am-param-qa/scripts/param_qa.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/param_qa.py' },
+    @{ Source = 'plugins/revit/skills/am-issue-board/scripts/read_mep.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/read_mep.py' },
+    @{ Source = 'plugins/revit/skills/am-issue-board/scripts/issue_board.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/issue_board.py' },
+    # The copy of render-table.ps1 in am-markup-intake reads this page from its own assets folder.
+    @{ Source = 'plugins/revit/skills/am-schedule-view/assets/viewer-template.html'; Copy = 'plugins/core/skills/am-markup-intake/assets/viewer-template.html' }
 )
 
 # Shared parts (shared/README.md). Key: skill folder. Value: files or folders below shared/. A part
@@ -152,12 +176,19 @@ function Test-AmSharedLinkPath([string]$Root, [string]$Rel) {
 
 # Files and links below $Dir, as $Rel/<path>. A link is listed and never entered. Python caches are
 # not listed: a script that runs from _shared/ makes them.
-function Get-AmSharedTree([string]$Dir, [string]$Rel) {
-    foreach ($i in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+# $Failed: a list that takes @{ Path; Failure } for each folder that cannot be listed. Without it,
+# such a folder is an error.
+function Get-AmSharedTree([string]$Dir, [string]$Rel, $Failed = $null) {
+    try { $items = @(Get-ChildItem -LiteralPath $Dir -Force -ErrorAction Stop) }
+    catch {
+        if ($null -eq $Failed) { throw }
+        $Failed.Add(@{ Path = $Rel; Failure = $_ }); return
+    }
+    foreach ($i in $items) {
         $r = "$Rel/$($i.Name)"
         if (Test-AmSharedLink $i) { $r }
         elseif (-not $i.PSIsContainer) { $r }
-        elseif ($i.Name -ne '__pycache__') { Get-AmSharedTree $i.FullName $r }
+        elseif ($i.Name -ne '__pycache__') { Get-AmSharedTree $i.FullName $r $Failed }
     }
 }
 
@@ -172,11 +203,32 @@ function Test-AmSharedExactPath([string]$Root, [string]$Rel) {
     return $true
 }
 
+# Throw when a name has a character that is not ASCII: Windows PowerShell 5.1 reads this file without
+# a BOM as other letters, and the sync then removes the old copies.
+function Assert-AmSharedAscii([string]$List, [string[]]$Names) {
+    foreach ($n in $Names) {
+        if ($n -match '[^\x00-\x7F]') { throw "scripts/lib/shared-files.ps1 : bad entry in `$$List : '$n' is not ASCII" }
+    }
+}
+
+# Throw unless both paths of a file entry are repo-relative with / between names. The sync owns
+# _shared/, so a file entry cannot write there.
+function Assert-AmSharedFile([string]$Source, [string]$Copy) {
+    Assert-AmSharedAscii 'AmSharedFiles' $Source, $Copy
+    foreach ($p in $Source, $Copy) {
+        if ($p -notmatch '^[^/\\:]+(/[^/\\:]+)*$' -or $p -match '(^|/)\.\.?(/|$)') {
+            throw "scripts/lib/shared-files.ps1 : bad entry in `$AmSharedFiles : '$p' must be a path from the repository root with / between names, and no '.' or '..'"
+        }
+    }
+    if ($Copy -match '/_shared[. ]*(/|$)') { throw "scripts/lib/shared-files.ps1 : bad entry in `$AmSharedFiles : '$Copy' is below _shared/, which only `$AmSharedParts writes" }
+}
+
 # Throw unless the entry has the one permitted spelling and the skill folder exists. A different
 # spelling would write outside _shared/, or remove a copy that the same run wrote.
 function Assert-AmSharedEntry([string]$Root, [string]$Skill, [string]$Part) {
     $where = "scripts/lib/shared-files.ps1 : bad entry in `$AmSharedParts"
     $dots = '(^|/)\.\.?(/|$)'
+    Assert-AmSharedAscii 'AmSharedParts' $Skill, $Part
     if ($Skill -cnotmatch '^plugins/[^/\\]+/skills/[^/\\]+$' -or $Skill -match $dots -or
         -not (Test-AmSharedExactPath $Root $Skill) -or -not (Test-Path -LiteralPath (Join-Path $Root $Skill) -PathType Container)) {
         throw "$where : skill '$Skill' must be an existing folder, written as plugins/<plugin>/skills/<skill>"
@@ -189,6 +241,7 @@ function Assert-AmSharedEntry([string]$Root, [string]$Skill, [string]$Part) {
 # One @{ Source; Copy; Missing } for each file of each part. A part that is missing or has no files
 # stays as one entry with Missing set. All entries are checked before the first one is returned.
 function Get-AmSharedPartFiles([string]$Root) {
+    foreach ($f in @($AmSharedFiles)) { Assert-AmSharedFile $f.Source $f.Copy }
     foreach ($skill in $AmSharedParts.Keys) {
         foreach ($part in @($AmSharedParts[$skill])) { Assert-AmSharedEntry $Root $skill $part }
     }
@@ -213,9 +266,16 @@ function Get-AmSharedPartFiles([string]$Root) {
 
 # The _shared folders of the skills, repo-relative. A folder that is reached through a link is not
 # listed. -LiteralPath: [ ] in the path of the repo is part of the name, not a wildcard.
-function Get-AmSharedFolders([string]$Root) {
+function Get-AmSharedFolders([string]$Root, $Failed = $null) {
     foreach ($plugin in @(Get-ChildItem -LiteralPath (Join-Path $Root 'plugins') -Directory -Force)) {
-        foreach ($skill in @(Get-ChildItem -LiteralPath (Join-Path $plugin.FullName 'skills') -Directory -Force -ErrorAction SilentlyContinue)) {
+        $skills = Join-Path $plugin.FullName 'skills'
+        if (-not (Test-Path -LiteralPath $skills -PathType Container)) { continue }
+        try { $items = @(Get-ChildItem -LiteralPath $skills -Directory -Force -ErrorAction Stop) }
+        catch {
+            if ($null -eq $Failed) { throw }
+            $Failed.Add(@{ Path = "plugins/$($plugin.Name)/skills"; Failure = $_ }); continue
+        }
+        foreach ($skill in $items) {
             $rel = "plugins/$($plugin.Name)/skills/$($skill.Name)/_shared"
             if (-not (Test-Path -LiteralPath (Join-Path $Root $rel) -PathType Container)) { continue }
             if (-not (Test-AmSharedLinkPath $Root $rel)) { $rel }
@@ -225,7 +285,7 @@ function Get-AmSharedFolders([string]$Root) {
 
 # Repo-relative paths below plugins/*/skills/*/_shared that no part explains. A link is never
 # explained.
-function Get-AmSharedOrphans([string]$Root) {
+function Get-AmSharedOrphans([string]$Root, $Failed = $null) {
     # Case matters for a listed file, as on the file system of CI.
     $known = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::Ordinal)
     $missing = @()
@@ -233,8 +293,8 @@ function Get-AmSharedOrphans([string]$Root) {
         if ($f.Missing) { $missing += $f.Copy }   # keep the old copies of a missing part
         else { [void]$known.Add($f.Copy) }
     }
-    foreach ($rel in @(Get-AmSharedFolders $Root)) {
-        foreach ($path in @(Get-AmSharedTree (Join-Path $Root $rel) $rel)) {
+    foreach ($rel in @(Get-AmSharedFolders $Root $Failed)) {
+        foreach ($path in @(Get-AmSharedTree (Join-Path $Root $rel) $rel $Failed)) {
             if (-not (Test-AmSharedLinkPath $Root $path)) {
                 if ($known.Contains($path)) { continue }
                 # Without case: a part with a case error is missing, and its old copies stay.

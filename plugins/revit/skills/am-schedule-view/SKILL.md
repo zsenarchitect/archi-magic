@@ -110,8 +110,8 @@ Use Python 3.8 or later. Use the same snapshot file for both routes.
 ### Edit in the browser
 
 ```sh
-python3 plugins/revit/skills/am-schedule-view/scripts/schedule_roundtrip.py grid --schedule snapshot.json --out grid.html
-python3 plugins/revit/skills/am-schedule-view/scripts/schedule_roundtrip.py preview-grid --original snapshot.json --edited schedule-grid-edits.json --out preview.json
+python "<skill dir>/scripts/schedule_roundtrip.py" grid --schedule snapshot.json --out grid.html
+python "<skill dir>/scripts/schedule_roundtrip.py" preview-grid --original snapshot.json --edited schedule-grid-edits.json --out preview.json
 ```
 
 Open `grid.html` in a browser. Edit the cells and click **Download edits**. Then run the second command. Keep the original snapshot file unchanged so its digest still matches the downloaded edits. The grid runs locally and keeps edits while you filter or move between pages.
@@ -119,8 +119,8 @@ Open `grid.html` in a browser. Edit the cells and click **Download edits**. Then
 ### Edit in Excel
 
 ```sh
-python3 plugins/revit/skills/am-schedule-view/scripts/schedule_roundtrip.py export --schedule snapshot.json --out schedule.csv
-python3 plugins/revit/skills/am-schedule-view/scripts/schedule_roundtrip.py preview --original snapshot.json --edited edited.csv --out preview.json
+python "<skill dir>/scripts/schedule_roundtrip.py" export --schedule snapshot.json --out schedule.csv
+python "<skill dir>/scripts/schedule_roundtrip.py" preview --original snapshot.json --edited edited.csv --out preview.json
 ```
 
 Use Excel's text import with UTF-8 and a comma delimiter. Set every column to **Text** before loading. This preserves long IDs and literal values. Keep the original column order. Save the edited sheet as CSV UTF-8. Keep parameter values at 2,000 characters or fewer. Both routes normalize line endings and disregard leading and trailing whitespace during comparison. Existing unmarked Excel snapshots still produce the legacy report.
@@ -128,17 +128,18 @@ Use Excel's text import with UTF-8 and a comma delimiter. Set every column to **
 ### Review the edits
 
 ```sh
-pwsh -NoProfile -File plugins/revit/skills/am-schedule-view/scripts/render-table.ps1 -Json preview.json -Out preview.html
-python3 plugins/revit/skills/am-safe-change/scripts/ownership.py inputs --preview preview.json --out own-inputs.json
+powershell -NoProfile -ExecutionPolicy Bypass -File "<skill dir>/scripts/render-table.ps1" -Json preview.json -Out preview.html
 ```
 
-Open `preview.html` and check the before and after values. The preview flags edits to read-only fields. Its Element ID column links the warnings to the correct rows. The preview contains review data and has an empty steps list. For any model write, start the [am-safe-change](../am-safe-change/SKILL.md) workflow with an explicit recipe. Recheck the model, parameter identity, value type, and ownership in Revit. Use a dry run and the Keep/Discard approval.
+Then run `scripts/ownership.py` in am-safe-change with `inputs --preview preview.json --out own-inputs.json`.
+
+Open `preview.html` and check the before and after values. The preview flags edits to read-only fields. Its Element ID column links the warnings to the correct rows. The preview contains review data and has an empty steps list. For any model write, start the am-safe-change workflow with an explicit recipe. Recheck the model, parameter identity, value type, and ownership in Revit. Use a dry run and the Keep/Discard approval.
 
 ## House rules (all am-* skills)
 
 - Write to the user in the language set in am-welcome (`language` in `%LOCALAPPDATA%\archi-magic\settings.json`); with no setting, write English. English follows ASD-STE100 Simplified Technical English, and other languages use the same style: short sentences (max 20 words for instructions, 25 for descriptions), active voice, one instruction in each sentence that starts with the verb, one word for one meaning, and each technical term explained the first time, because many users are architects, not programmers. Code, file names, tool names, commands, error text and everything you post to GitHub stay in English (the repository is public).
 - If the user's own instructions (CLAUDE.md or this chat) set a chat language or voice, use it for chat replies. ASD-STE100 still applies to text that archi-magic writes for others: issues, PRs, skills and docs.
-- Before substantial work, check orchestrator mode with `plugins/core/skills/am-welcome/scripts/orchestration.ps1 -Action get` from the repository root. If PowerShell is unavailable, read the Boolean `orchestrator_mode` from `%LOCALAPPDATA%\archi-magic\settings.json` when accessible. This per-user preference defaults to off. Follow explicit user choices first, then trusted project instructions, then this setting.
+- Before substantial work, read the Boolean `orchestrator_mode` in `%LOCALAPPDATA%\archi-magic\settings.json`. No file, no key or no access means off. The user changes it with am-welcome. Follow explicit user choices first, then trusted project instructions, then this setting.
 - With orchestration enabled, use the strongest available model for planning and review. Delegate bounded execution to a lower-cost model when supported. Discover the host's actual capabilities first. Never invent model IDs or assume a worker is cheaper. If model selection is unavailable, use supported default delegation or work locally. Report fallback when a requested tier is unavailable. Check each worker's results before relying on them. If a low-tier model runs the orchestrator, or does design judgment work (layout, modeling, test-fit), warn the user first. Say that output quality can drop. Recommend a high-tier model for planning and design judgment. Recommend orchestrator mode for all substantial work.
 - Run independent tasks in parallel when permitted. Keep dependent steps sequential. Assign only one agent to a Revit session at a time. Give each Rhino worker a separate slot. Delegation never grants approval.
 - When the request is unclear, or there is more than one reasonable way to do it, ask before you act. Use the AskUserQuestion tool so the user can click an answer: ask one decision per question (max 4 questions at a time), give 2 to 4 short options, put your recommended option first with "(Recommended)" in its label, and give each option a one-line description of what it will do. Use this format unless the skill defines its own interview format (for example am-grilling). Do not ask for facts you can find yourself (files, the Revit model through a read-only query, the docs). Never use a question in place of the Keep/Discard approval in Revit.

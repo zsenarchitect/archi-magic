@@ -13,7 +13,7 @@ MEP means mechanical, electrical and plumbing. A *system type* is the Revit type
 | System type of an open, isolated rigid duct or pipe (no connector has a connection) | This recipe. |
 | System type of a connected duct or pipe | Do not use a script. In Revit, select the run and change **System Type** in **Properties**. Then do the read step again. |
 | Add equipment or terminals to a system | Do not use this recipe. In Revit, select the element, click **Duct System** or **Pipe System** (**Add to System** for an existing one). |
-| Name of one system | Make the [system name preview](../../../am-issue-board/references/mep-qa.md). Revit rename by script is not qualified, so the user types the name in Revit. |
+| Name of one system | Make the system name preview: `references/mep-qa.md` in am-issue-board. Revit rename by script is not qualified, so the user types the name in Revit. |
 | Blank text parameter on many instances | The text-fill preview in the same reference. |
 
 Why a connected run is out of scope:

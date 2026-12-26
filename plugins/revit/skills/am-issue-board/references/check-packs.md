@@ -9,6 +9,6 @@ Teams can define custom quality checks as JSON packs without writing code. Each 
   - `packs/room-data.json`: Department, Occupancy load.
   - `packs/sheet-data.json`: Sheet Name, Drawn By, Checked By.
 - **Run evaluation**:
-  `python plugins/revit/skills/am-issue-board/scripts/check_packs.py evaluate --pack door-data.json --data <elements.json>`
+  `python "<skill dir>/scripts/check_packs.py" evaluate --pack door-data.json --data <elements.json>`
 - **Hand-off to issue board**:
   Findings convert directly to issue board items via `to_issue_board_findings()`.
