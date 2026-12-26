@@ -168,7 +168,7 @@ ONE_RES = _rx(
     r"\bhere\s+only\b", r"\bonly\s+here\b",
     r"\bonly\s+at\b(?:\s+(?P<place>(?:the\s+)?(?:" + _NAMED + "|" + _WORD +
     r"(?:\s+" + _WORD + r"){0,2})))?",
-    r"\bonly\s+(?:on|for)\b\s+(?:the\s+)?(?P<place>" + _NAMED + r")",
+    r"(?<!not )\bonly\s+(?:(?:on|for)\b\s+)?(?:the\s+)?(?P<place>" + _NAMED + r")",
     r"\b(?:not\s+(?:an?\s+)?|non-?\s*)typ(?:ical\b|\b\.?)")
 PLACE_RES = _rx(
     r"(?:" + _AT + r"\s*)?(?:(?:the|all|each|every|both)\s+){0,2}(?P<place>" + _NAMED + r")",

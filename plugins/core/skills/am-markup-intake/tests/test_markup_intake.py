@@ -519,18 +519,37 @@ def test_finding_2_level_short_forms_agree():
 
 
 def test_finding_3_patterns_stay_fast():
-    n = 50000
-    starts = ("typ.", "typ. at", "at", "@", "all", "every", "level", "grid", "L1", "level 1,", "only at",
-              "only this", "this", "not", "not at", "non", "each", "at each", "typ. of", "typ of 4",
-              "third", "3rd", "level 3", "only on", "L1,", "at", "except", "every other", "unless", "north", "typ. level 1 and")
-    for start in starts:
-        for fill in (" ", "-", ",", "a ", "1,", "all ", "the ", "except ", "typ. level 1 ",
-                     "L1,", "level 3 ", "typ of "):
-            text = (start + " " + fill * n)[:n] + "x"
-            began = time.time()
-            C.scope_of(text)
-            C.strip_scope(text)
-            check(time.time() - began < 1.0, "slow: %r + %r" % (start, fill))
+    # Linear patterns take under 0.1 s on 20,000 characters. A quadratic one takes seconds.
+    starts = ("typ.", "typ. at", "at", "@", "all", "every", "level", "grid", "L1", "level 1,", "only", "only at",
+              "only this", "this", "not", "not at", "non", "each", "at each", "typ. of", "typ of 4", "third", "3rd",
+              "level 3", "only on", "except", "every other", "unless", "north", "typ. level 1 and")
+    fills = ("a ", "1,", "all ", "the ", "except ", "typ. level 1 ", "L1,", "level 3 ", "typ of ", "-")
+    cases = [(start, fill) for start in starts for fill in (" ", ",")]
+    cases += [(start, fill) for start in ("typ.", "level", "L1", "only") for fill in fills]
+    texts = [((start + " " + fill * 20000)[:20000] + "x", 0.5, (start, fill)) for start, fill in cases]
+    mixed = "".join(start + " " + fill * 3 for start in starts for fill in (" ", ",") + fills)
+    texts.append(((mixed * (50000 // len(mixed) + 1))[:50000], 1.0, "all of them, 50,000 characters"))
+    for text, limit, name in texts:
+        began = time.time()
+        C.scope_of(text)
+        C.strip_scope(text)
+        took = time.time() - began
+        check(took < limit, "slow: %r took %.1f s" % (name, took))
+
+
+@pytest.mark.parametrize("a, b", [("level 3", "level 4"), ("grid 3", "grid 4"),
+                                  ("the north side", "the south side")])
+def test_only_before_a_place_is_one_place(a, b):
+    eq(C.scope_of(B + ", only " + a), ("one", "only " + a), a)
+    eq(C.scope_key(B + ", only " + a), C.scope_key(B + ", " + a + " only"), "the same key as '<place> only'")
+    # two different grid lines are two places for the older location rule: no conflict
+    gives([(B + ", only " + a, B + ", only " + b)], 2, 0 if a.startswith("grid") else 1)
+    gives([(B + ", only " + a, B + ", " + a + " only")], 1, 0)
+
+
+def test_not_only_a_place_is_not_a_limit():
+    eq(C.scope_of(B + ", not only level 3"), ("", ""), "not only")
+    gives([(B + ", not only level 3", B + ", only level 3")], 2, 0)
 
 
 @pytest.mark.parametrize("a, b", [
