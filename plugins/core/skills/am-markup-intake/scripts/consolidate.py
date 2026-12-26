@@ -114,7 +114,7 @@ DIM_RE = re.compile(r"\d+\s*'\s*-?\s*\d+(?:\s*\d+/\d+)?\s*\"?|\d+(?:\.\d+)?\s*(?
 # Scope words. "typ." and "all" say every place, "only" says one place. A named place
 # or an exception says a group. Each pattern must stay fast on a long run of spaces.
 _TYP = r"(?<![\w-])(?<!not )(?<!not a )(?<!not an )(?:typical\b|typ\b\.?)"
-_ALL = r"\b(?P<s0>all|every)\b(?![\w-])(?!\s+times\b)"
+_ALL = r"\b(?P<s0>all|every|each(?!\s+other\b))\b(?![\w-])(?!\s+times\b)"
 _MARKER = re.compile(_TYP + "|" + _ALL, re.I)  # a named place counts only beside one of these
 _NUMBER_ID = r"[A-Z]{0,2}\d{1,3}(?:\.\d{1,2})?[A-Z]?(?![\w'])"
 _LETTER_ID = r"(?:[b-z]|(?-i:A))(?![\w'])"
@@ -123,6 +123,8 @@ _SEP = r"(?:\s*(?:,|&|-)|\s+(?:and|to|thru|through)\b)\s*"
 _NO_UNIT = (r"(?!\.\d)(?![\"'%])(?!\s*(?:/|\d+\s*/|in\.|in\b(?!\s+(?:the|a|an|this|that)\b)|"
             r"inch(?:es)?\b|ft\b|feet\b|foot\b|mm\b|cm\b|m\b))")
 _SIDE = r"(?:side|facade|fa\u00e7ade|elevation)"
+_ORDINALS = ("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth "
+             "fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth").split()
 _NAMED = "(?:%s)" % "|".join([
     # A list that starts with a number goes on with numbers only: "level 3, A new sill".
     r"\b(?:levels?|lvls?\b\.?|floors?|grids?(?:[\s-]*lines?)?)(?:\s+|\s*(?=\d))(?:" +
@@ -131,7 +133,7 @@ _NAMED = "(?:%s)" % "|".join([
     r"\bL\d{1,3}\b(?:" + _SEP + r"L?\d{1,3}\b" + _NO_UNIT + r")*",
     r"\b(?:(?:north|south)[\s-]?(?:east|west)|north|south|east|west|front|rear|back|left|right|"
     r"street|courtyard)\s+" + _SIDE + r"s?\b",
-    r"\b(?:ground|basement|roof|top|first|second|third|fourth|fifth|mezzanine|\d{1,3}(?:st|nd|rd|th))"
+    r"\b(?:ground|basement|roof|top|mezzanine|\d{1,3}(?:st|nd|rd|th)|" + "|".join(_ORDINALS) + r")"
     r"\s+(?:floor|level)s?\b",
     r"\bthis\s+(?:level|floor|grid|" + _SIDE + r")\b"])
 _AT = r"(?:\bat\b|\bon\b|\bfor\b|@)"
@@ -150,7 +152,15 @@ def _rx(*patterns):
 # An exception takes the rest of its clause. A comma goes on only before a number or a letter.
 EXCEPT_RES = _rx(
     r"\b(?:every\s+other|all\s+but|except(?:ion\s+of)?|excluding|other\s+than)\b"
-    r"(?:(?!\btyp)(?:[^.,;()\n\x00]|\.(?=\s*\d)|,(?=\s*(?:\d|[A-Z]\b))))*")
+    r"(?:(?!\btyp)(?:[^.,;()\n\x00]|\.(?=\s*\d)|,(?=\s*(?:\d|[A-Z]\b))))*",
+    # a negated place is an exception: "typ., not at level 3"
+    r"\bnot\s+(?:(?:at|on|for)\b\s*|@\s*)?(?:(?:the|this)\s+)?" + _NAMED)
+# "TYP OF 4" counts the places, so it is a group.
+COUNT_RES = _rx(_TYP + r"\)?\s*of\s+(?P<count>\d+)\b" + _NO_UNIT)
+# "level 3 only". The "only" is looked for after each place, so a long list stays fast.
+_PLACE_RX = re.compile(_NAMED, re.I)
+_ONLY_AFTER = re.compile(r"\s+only\b", re.I)
+_BEFORE_PLACE = re.compile(r"(?:" + _AT + r"\s*)?(?:\bthe\s+)?$", re.I)
 ONE_RES = _rx(
     r"(?:\bonly\s+)?\bat\s+(?P<det>this|these)\s+(?P<noun>locations?)\b(?:\s+only\b)?",
     r"\b(?P<det>this|these)\s+" + _ONE_NOUN + r"\s+only\b",
@@ -158,6 +168,7 @@ ONE_RES = _rx(
     r"\bhere\s+only\b", r"\bonly\s+here\b",
     r"\bonly\s+at\b(?:\s+(?P<place>(?:the\s+)?(?:" + _NAMED + "|" + _WORD +
     r"(?:\s+" + _WORD + r"){0,2})))?",
+    r"\bonly\s+(?:on|for)\b\s+(?:the\s+)?(?P<place>" + _NAMED + r")",
     r"\b(?:not\s+(?:an?\s+)?|non-?\s*)typ(?:ical\b|\b\.?)")
 PLACE_RES = _rx(
     r"(?:" + _AT + r"\s*)?(?:(?:the|all|each|every|both)\s+){0,2}(?P<place>" + _NAMED + r")",
@@ -283,6 +294,11 @@ def norm_sheet(s):
 def _canon(words):
     """One spelling for a place or a noun: singular, "floor" = "level", "facade" = "side"."""
     s = words.lower().replace(u"\u00e7", "c")
+    s = re.sub(r"^not\b", "except", s)
+    # "3rd floor" and "third floor" are "level 3".
+    s = re.sub(r"\b(\d+)(?:st|nd|rd|th)\s+(?:floor|level)s?\b", r"level \1", s)
+    s = re.sub(r"\b(%s)\s+(?:floor|level)s?\b" % "|".join(_ORDINALS),
+               lambda m: "level %d" % (_ORDINALS.index(m.group(1)) + 1), s)
     # A range ("3-5", "A to C") is not the list "3 and 5".
     s = re.sub(r"(?<=\d)\s*-\s*(?=l?\d)|(?<=\b[a-z])\s*-\s*(?=[a-z]\b)|\b(?:to|through)\b",
                " thru ", s)
@@ -333,7 +349,16 @@ def scope_matches(text):
         found.extend(("group", m.span(), _canon(m.group(0)), (m.span(),)) for m in take(rx))
     for rx in ONE_RES:
         found.extend(("one", m.span(), _one_name(m), (m.span(),)) for m in take(rx))
+    for m in list(_PLACE_RX.finditer(rest)):
+        only = _ONLY_AFTER.match(rest, m.end())
+        if only:
+            at = max(0, m.start() - 20)
+            span = (at + _BEFORE_PLACE.search(rest[at:m.start()]).start(), only.end())
+            found.append(("one", span, _canon(m.group(0)), (span,)))
+            rest = rest[:span[0]] + "\x00" * (span[1] - span[0]) + rest[span[1]:]
     marker = _MARKER.search(rest)
+    for rx in COUNT_RES:
+        found.extend(("group", m.span(), "count " + m.group("count"), (m.span(),)) for m in take(rx))
     if marker:
         places = [m for rx in PLACE_RES for m in take(rx)]
         for m in places:
@@ -359,6 +384,17 @@ def scope_of(text):
             start, end = min(spans)
             return scope, text[start:end]
     return "", ""
+
+
+def scope_words(text):
+    """Every scope word of a note, verbatim, in the order of the text."""
+    spans = []
+    for start, end in sorted(span for _, span, _, _ in scope_matches(text)):
+        if spans and start < spans[-1][1]:
+            spans[-1][1] = max(end, spans[-1][1])
+        else:
+            spans.append([start, end])
+    return "; ".join(text[start:end] for start, end in spans)
 
 
 def scope_key(text):
@@ -557,7 +593,7 @@ def conflict_reason(a, b):
         for y in b["members"]:
             tx, ty = x.get("text"), y.get("text")
             if scopes_differ(tx, ty) and similar(tx, ty):  # also for one reviewer
-                return "different scope (%s / %s)" % (scope_of(tx)[1], scope_of(ty)[1])
+                return "different scope (%s / %s)" % (scope_words(tx), scope_words(ty))
     if a["authors"] and b["authors"] and not (set(a["authors"]) ^ set(b["authors"])):
         return ""  # same reviewer(s) on both sides: a revision, not a conflict
     ta, tb = a.get("target", ""), b.get("target", "")
@@ -766,12 +802,13 @@ def flags(it):
                                             "; ".join(it["conflictReason"])))
     if it["scope"]:
         # A mark joined by matchesAnnotation can hold two scopes. Show each one.
-        shown = [(it["scope"], it["scopeWords"])]
         texts = [it["text"]] + it["textVariants"]
         first = next(t for t in texts if scope_of(t)[0])
+        shown = [(it["scope"], scope_words(first))]
         for t in texts:
-            if scopes_differ(first, t) and scope_of(t) not in shown:
-                shown.append(scope_of(t))
+            other = (scope_of(t)[0], scope_words(t))
+            if scopes_differ(first, t) and other not in shown:
+                shown.append(other)
         f.extend('scope: %s ("%s")' % sc for sc in shown)
     if it["confidence"] == "low":
         f.append("LOW CONFIDENCE")

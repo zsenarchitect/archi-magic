@@ -374,7 +374,11 @@ def scoped(*texts, **kw):
     recs = [{"id": "s%d" % i, "sourceFile": "s%d.pdf" % i, "page": 1, "sheet": "A101",
              "location": "Room 106", "text": t, "kind": "change", "author": a}
             for i, (t, a) in enumerate(zip(texts, authors))]
-    return C.consolidate(recs)
+    t = C.consolidate(recs)
+    for reason in (r for it in t["items"] for r in it["conflictReason"] if r.startswith("different scope (")):
+        left, right = reason[len("different scope ("):-1].split(" / ")
+        check(left != right, "two equal quotes: %r" % reason)
+    return t
 
 
 EVERY = "Make bay wider, typ."
@@ -517,9 +521,11 @@ def test_finding_2_level_short_forms_agree():
 def test_finding_3_patterns_stay_fast():
     n = 50000
     starts = ("typ.", "typ. at", "at", "@", "all", "every", "level", "grid", "L1", "level 1,", "only at",
-              "only this", "this", "not", "non", "except", "every other", "unless", "north", "typ. level 1 and")
+              "only this", "this", "not", "not at", "non", "each", "at each", "typ. of", "typ of 4",
+              "third", "3rd", "level 3", "only on", "L1,", "at", "except", "every other", "unless", "north", "typ. level 1 and")
     for start in starts:
-        for fill in (" ", "-", ",", "a ", "1,", "all ", "the ", "except ", "typ. level 1 "):
+        for fill in (" ", "-", ",", "a ", "1,", "all ", "the ", "except ", "typ. level 1 ",
+                     "L1,", "level 3 ", "typ of "):
             text = (start + " " + fill * n)[:n] + "x"
             began = time.time()
             C.scope_of(text)
@@ -596,6 +602,80 @@ def test_the_order_of_two_places_counts():
 
 def test_words_outside_ascii_count():
     gives([(u"\u52a0\u6df1, typ.", u"\u52a0\u5bbd, typ.")], 2, 0)
+
+
+# ------------------------------------------------------------ scope, fix round 2
+def reasons(a, b):
+    """The conflict reason of a pair, in both orders."""
+    return [[c["reason"] for c in scoped(*texts)["conflicts"]] for texts in ((a, b), (b, a))]
+
+
+@pytest.mark.parametrize("a, b", [
+    ("typ. at level 3", "typ. at level 3 except 105"),
+    ("typ. at level 3 except 105", "typ. at level 3 except 107"),
+    ("typ. at level 3 and at level 4", "typ. at level 3 and at level 5")])
+def test_the_reason_quotes_every_scope_span(a, b):
+    gives([(B + ", " + a, B + ", " + b)], 2, 1)
+    for found in reasons(B + ", " + a, B + ", " + b):
+        left, right = found[0][len("different scope ("):-1].split(" / ")
+        check(left != right, "two equal quotes: %r" % found)
+
+
+def test_the_reason_and_the_flags_keep_the_exception():
+    a, b = B + ", typ. at level 3", B + ", typ. at level 3 except 105"
+    eq(reasons(a, b)[0], ["different scope (typ. at level 3 / typ. at level 3; except 105)"], "reason")
+    item = scoped(b)["items"][0]
+    check('scope: group ("typ. at level 3; except 105")' in C.flags(item), "flags: %r" % C.flags(item))
+
+
+@pytest.mark.parametrize("tail, words", [
+    (", TYP OF 4", "TYP OF 4"), (" (typ. of 6)", "typ. of 6"), (", typical of 6", "typical of 6")])
+def test_a_count_is_a_group(tail, words):
+    eq(C.scope_of(B + tail), ("group", words), tail)
+    gives([(B + tail, B + ", typ.")], 2, 1)
+
+
+def test_counts_differ():
+    gives([(B + ", typ. of 4", B + ", typ. of 6"), (B + ", typ. of 4 at level 3", B + ", typ. of 4 at level 5")], 2, 1)
+    gives([(B + ", typ. of 4", B + ", TYP OF 4")], 1, 0)
+    eq(C.scope_of(B + ", typical of this detail")[0], "every", "not a count")
+    eq(C.scope_of(B + ", typ. of 4 in. steel")[0], "every", "a dimension is not a count")
+
+
+@pytest.mark.parametrize("a, b", [
+    ("level 3 only", "level 4 only"), ("north side only", "south side only"), ("grid 3 only", "grid 4 only"),
+    ("at L3 only", "at L4 only"), ("only on level 3", "only on level 4")])
+def test_a_place_with_only_is_one_place(a, b):
+    eq(C.scope_of(B + ", " + a)[0], "one", a)
+    # two different grid lines are two places for the older location rule: no conflict
+    gives([(B + ", " + a, B + ", " + b)], 2, 0 if a.startswith("grid") else 1)
+    gives([(B + ", " + a, B + ", typ.")], 2, 1)
+    gives([(B, B + ", " + a)], 1, 0)
+
+
+def test_a_negated_place_is_an_exception():
+    a = B + ", typ., not at level 3"
+    eq(C.scope_key(a), {"group": {"except level 3"}}, "key")
+    gives([(a, B + ", typ. at level 3"), (a, B + ", typ.")], 2, 1)
+    gives([(a, B + ", typ., except level 3")], 1, 0)
+
+
+def test_ordinal_floors_are_levels():
+    for a in ("3rd floor", "third floor", "Third Level"):
+        eq(C.scope_key("typ. at " + a), {"group": {"level 3"}}, a)
+        gives([(B + ", typ. at " + a, B + ", typ. at level 3")], 1, 0)
+    eq(C.scope_of(B + ", typ. at twentieth floor"), ("group", "typ. at twentieth floor"), "verbatim")
+    eq(C.scope_key("typ. at twelfth floor"), {"group": {"level 12"}}, "twelfth")
+
+
+@pytest.mark.parametrize("tail, noun", [("each bay", "bay"), ("each door", "door"), ("at each window", "window")])
+def test_each_is_every(tail, noun):
+    eq(C.scope_key(B + ", " + tail), {"every": {noun}}, tail)
+    gives([(B + ", " + tail, B + ", this bay only")], 2, 1)
+
+
+def test_each_other_is_not_a_scope():
+    eq(C.scope_of("Align the fins with each other"), ("", ""), "each other")
 
 
 # The expected item counts come from the base commit 67d7d65c.
