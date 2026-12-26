@@ -13,6 +13,9 @@ import json
 import os
 import subprocess
 import sys
+import time
+
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "scripts")
@@ -349,7 +352,7 @@ def test_scope_words_real_markup_text():
             ("Widen only this bay", ("one", "only this bay")),
             ("Widen at this location only", ("one", "at this location only")),
             ("Widen here only", ("one", "here only")), ("Only here", ("one", "Only here")),
-            ("Widen only at grid 3", ("one", "only at")),
+            ("Widen only at grid 3", ("one", "only at grid 3")),
             ("Not typ.", ("one", "Not typ.")), ("Non-typical bay", ("one", "Non-typical")),
             ("Typ. level 3", ("group", "Typ. level 3")),
             ("Typical on the east facade", ("group", "Typical on the east facade")),
@@ -377,13 +380,19 @@ def scoped(*texts, **kw):
 EVERY = "Make bay wider, typ."
 ONE = "Make bay wider, this bay only"
 PLAIN = "Make bay wider"
-SCOPE_REASON = "different scope (typ. / this bay only)"
+SCOPE_REASONS = ("different scope (typ. / this bay only)",
+                 "different scope (this bay only / typ.)")
 
 
 def two_items_in_conflict(t, msg):
     eq(len(t["items"]), 2, msg + ": items")
-    eq([c["reason"] for c in t["conflicts"]], [SCOPE_REASON], msg + ": conflict")
+    eq(len(t["conflicts"]), 1, msg + ": one conflict")
+    check(t["conflicts"][0]["reason"] in SCOPE_REASONS, msg + ": %r" % t["conflicts"])
     check(all(it["conflictWith"] for it in t["items"]), msg + ": on both")
+
+
+def test_the_reason_quotes_the_words():
+    eq(scoped(EVERY, ONE)["conflicts"][0]["reason"], SCOPE_REASONS[0], "reason")
 
 
 def test_every_and_one_do_not_merge():
@@ -451,6 +460,165 @@ def test_overlapping_regions_do_not_override_the_scope():
     base = {"sourceFile": "x.pdf", "page": 1, "sheet": "A101", "region": {"rect": [0.1, 0.1, 0.2, 0.2]}}
     t = C.consolidate([dict(base, id="1", text=EVERY), dict(base, id="2", text=ONE)])
     eq(len(t["items"]), 2, "same spot, different scope")
+
+
+# ------------------------------------------------------------ scope, fix round 1
+B = "Increase the depth of the vertical metal fin at the curtain wall"
+TYPB = B + ", typ."
+
+
+def pair(a, b):
+    """[(item count, conflict count)] for the two orders of a pair."""
+    out = []
+    for texts in ((a, b), (b, a)):
+        t = scoped(*texts)
+        out.append((len(t["items"]), len(t["conflicts"])))
+    return out
+
+
+def gives(cases, items, conflicts):
+    for a, b in cases:
+        eq(pair(a, b), [(items, conflicts)] * 2, "%r / %r" % (a, b))
+
+
+@pytest.mark.parametrize("tail", [
+    ", this level only", ", this side only", ", only this side", ", all but this bay",
+    ", every other bay", ", typ. except 105", ", typ. excluding 105", ", other than 105",
+    ", these bays only", ", this opening only", ", only these locations", ", typ. with the exception of 105"])
+def test_finding_1_a_limit_never_joins_typ(tail):
+    gives([(B + tail, TYPB)], 2, 1)
+
+
+def test_finding_1_other_pairs():
+    gives([(B + " at all bays", B + " at all bays except B")], 2, 1)
+    eq(pair(B, B + ", this level only"), [(1, 0)] * 2, "a plain note joins")
+    eq(scoped(B, B + ", this level only")["items"][0]["scope"], "one", "and keeps the scope")
+    eq(C.scope_of(B + ", not a typical bay")[0], "one", "not a typical")
+    eq(C.scope_of(B + ", typ. except 105"), ("group", "except 105"), "the exception words")
+    eq(pair(B + ", not a typical condition", TYPB)[0][0], 2, "not a typical")
+
+
+@pytest.mark.parametrize("a, b", [
+    (B + ", typ. at L3", B + ", typ. at L4"),
+    ("At level 3, " + B + ", typ.", "At level 4, " + B + ", typ."),
+    ("Level 3: " + TYPB, TYPB),
+    (B + ", typ. this floor", TYPB),
+    (B + ", typ. at LVL 3", B + ", typ. at Lvl. 4")])
+def test_finding_2_a_named_place_counts(a, b):
+    eq([C.scope_of(t)[0] for t in (a, b) if t != TYPB][0], "group", a)
+    gives([(a, b)], 2, 1)
+
+
+def test_finding_2_level_short_forms_agree():
+    gives([(B + ", typ. at L3", B + ", typ. at level 3"),
+           (B + ", typ. at LVL 3", B + ", typ. at Lvl. 3")], 1, 0)
+
+
+def test_finding_3_patterns_stay_fast():
+    n = 50000
+    starts = ("typ.", "typ. at", "at", "@", "all", "every", "level", "grid", "L1", "level 1,", "only at",
+              "only this", "this", "not", "non", "except", "every other", "unless", "north", "typ. level 1 and")
+    for start in starts:
+        for fill in (" ", "-", ",", "a ", "1,", "all ", "the ", "except ", "typ. level 1 "):
+            text = (start + " " + fill * n)[:n] + "x"
+            began = time.time()
+            C.scope_of(text)
+            C.strip_scope(text)
+            check(time.time() - began < 1.0, "slow: %r + %r" % (start, fill))
+
+
+@pytest.mark.parametrize("a, b", [
+    ("typ. at level 3", "typ. at levels 3"),
+    ("typ. at level 3", "typ. at floor 3"),
+    ("typ. on the north side", "typ. on the north facade"),
+    ("typ. except 105", "typ. excluding 105")])
+def test_finding_4_the_same_place_in_other_words(a, b):
+    gives([(B + ", " + a, B + ", " + b)], 1, 0)
+    eq(C.scope_of(B + ", " + b)[1] in B + ", " + b, True, "words stay verbatim")
+
+
+def test_finding_5_only_at_takes_the_place_only():
+    gives([(B + " only at grid 3", B + " only at grid 3 as shown")], 2, 0)
+    gives([(B + " only at grid 3", B + " only at grid 4")], 2, 0)
+    eq(C.scope_key(B + " only at grid 3 as shown"), {"one": {"grid 3"}}, "the place only")
+
+
+def test_finding_6_a_number_with_a_unit_is_not_a_place():
+    for tail in ("3 in. min.", "3 ft clear", '3" min', "3 1/2 in.", "2.5 mm"):
+        eq(C.scope_key(B + ", typ. at floor 2, " + tail), {"group": {"level 2"}}, tail)
+    eq(C.scope_key(B + ", typ. at floor 2, 3"), {"group": {"level 2 3"}}, "a list of floors")
+    gives([(B + ", typ. at floor 2, 3 in. min.", B + ", typ. at level 2, 3 in. min.")], 1, 0)
+
+
+def test_finding_7_the_noun_of_all_counts():
+    a, b = "Add sealant at all windows", "Add sealant at all doors"
+    check(C.scopes_differ(a, b), "windows and doors differ")
+    eq([n for n, _ in pair(a, b)], [2, 2], "two items")
+    check(not C.scopes_differ("Add sealant, typ.", a), "typ. names no noun")
+    gives([(TYPB, B + " all windows")], 2, 0)
+
+
+def test_finding_8_at_all_times_is_not_a_scope():
+    eq(C.scope_of("provide access at all times"), ("", ""), "all times")
+    gives([("Provide access at all times", "Provide access at all times.")], 1, 0)
+
+
+def test_a_scoped_pair_needs_the_same_other_words():
+    gives([(TYPB, B + " panel, typ."), (TYPB, B + " panel")], 2, 0)
+    gives([(B + " bays, typ.", B + " bay")], 1, 0)
+    base = {"sourceFile": "x.pdf", "page": 1, "sheet": "A101", "region": {"rect": [0.1, 0.1, 0.2, 0.2]}}
+    recs = [dict(base, id="1", text=TYPB), dict(base, id="2", text=B + " panel")]
+    for order in (recs, recs[::-1]):
+        eq(len(C.consolidate(order)["items"]), 2, "the region does not join them")
+
+
+@pytest.mark.parametrize("texts, items, conflicts", [
+    ((B, TYPB, B + ", this bay only"), 2, 1),
+    ((B, TYPB, B + ", this bay only", B + ", typ. except 105"), 3, 3)])
+def test_scope_result_does_not_depend_on_the_order(texts, items, conflicts):
+    for order in itertools.permutations(texts):
+        t = scoped(*order)
+        eq((len(t["items"]), len(t["conflicts"])), (items, conflicts), "order %r" % (order,))
+
+
+def test_places_keep_their_meaning():
+    gives([(B + ", typ. at levels 3-5", B + ", typ. at levels 3 and 5")], 2, 1)
+    gives([(B + ", typ. at levels 3-5", B + ", typ. at levels 3 thru 5")], 1, 0)
+    eq(C.scope_key("At level 3, A new sill, typ."), {"group": {"level 3"}}, "a word after a comma is not a grid")
+    eq(C.scope_key("typ. at grids A, B and C"), {"group": {"grid a b c"}}, "a list of grids")
+    eq(C.scope_key("typ. this floor"), {"group": {"this level"}}, "this floor")
+    gives([(B + ", typ. except Rm. 105", B + ", typ. except Rm. 107")], 2, 1)
+
+
+def test_the_order_of_two_places_counts():
+    gives([("Match level 2 to level 3, typ.", "Match level 3 to level 2, typ.")], 2, 0)
+
+
+def test_words_outside_ascii_count():
+    gives([(u"\u52a0\u6df1, typ.", u"\u52a0\u5bbd, typ.")], 2, 0)
+
+
+# The expected item counts come from the base commit 67d7d65c.
+UNSCOPED_PAIRS = [
+    ('Increase the depth of the vertical metal fin at the curtain wall', 'Increase the depth of the vertical metal fin at the curtain wall', [1, 1]),
+    ('Increase the depth of the vertical metal fin at the curtain wall', 'Increase the depth of the vertical metal fin at the curtain wall panel', [1, 1]),
+    ('Increase the depth of the vertical metal fin at the curtain wall', 'Increase the depth of the vertical metal fin at the curtain walls', [1, 1]),
+    ('Increase the depth of the vertical metal fin at the curtain wall', 'Increase the depth of the vertical metal fin at the curtain wall at level 3', [1, 1]),
+    ('Increase the depth of the vertical metal fin at the curtain wall at level 3', 'Increase the depth of the vertical metal fin at the curtain wall at level 4', [1, 1]),
+    ('Increase the depth of the vertical metal fin at the curtain wall', 'Paint the door', [2, 2]),
+    ('Widen door', 'Widen doors', [1, 1]),
+    ("Set at 6'", 'Set at 6"', [1, 1]),
+    ('Add light at grid 3', 'Add light at grid 4', [2, 2]),
+    ('Move the door', 'Move this door', [1, 1]),
+    ('Increase the depth of the vertical metal fin at the curtain wall', '', [2, 2]),
+    ('Provide access at all times', 'Provide access at all time', [1, 1]),
+]
+
+
+def test_notes_without_scope_merge_as_before():
+    for a, b, want in UNSCOPED_PAIRS:
+        check(not C.scope_of(a)[0] and not C.scope_of(b)[0], "no scope: %r / %r" % (a, b))
+        eq([n for n, _ in pair(a, b)], want, "%r / %r" % (a, b))
 
 
 def run_all(verbose=True):
