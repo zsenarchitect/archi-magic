@@ -4,6 +4,8 @@ Recipes that add, change or delete dimensions, tags, notes and detail drawing. R
 
 Protocol pages in [recipes/](../): [check-and-verify](../check-and-verify.md), [plan-graphics](../plan-graphics.md), [rule-from-examples](../rule-from-examples.md).
 
+For a mounting-height dimension in an elevation view, first read "References that worked" in `references/annotation-failures.md` of am-revit-api-docs.
+
 | Recipe | What it does | Main scripts | Live status |
 |---|---|---|---|
 | [plan-dimensions](plan-dimensions.md) | Review and add grid, overall wall and opening dimensions on a plan. | `read_plan_dimensions.py`, `apply_plan_dimensions.py` | Verified live for grid and overall rows (Revit 2026). Other reference forms still need qualification. |

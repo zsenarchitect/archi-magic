@@ -121,6 +121,10 @@ py -3 scripts/vba_project.py dump "<workbook>" --numbers
 8. Remind the user to clear "Trust access to the VBA project object model" again when the work is done.
 9. When the copy works, the user replaces the old file. Do not replace it yourself.
 
+## Cell data in an .xlsx (not macros)
+
+This skill does not write cells. For one new column in a workbook, for example a check mark for each row, use `spec_files.py mark` in am-pdf-set-compile. It writes a new copy and keeps all other parts of the file. Its `references/spec-files.md` has the rules for a workbook that is open in Excel.
+
 ## Troubleshooting
 
 | Symptom | Cause | What to do |

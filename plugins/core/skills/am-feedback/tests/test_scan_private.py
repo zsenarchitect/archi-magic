@@ -987,3 +987,44 @@ def test_powershell_twin_agrees_on_method_drafts(tmp_path):
     assert code == 1 and "email-line" in out, out
     code, out = run_ps(good)
     assert code == 0, out
+
+
+SHORT_CASES = [
+    ("Lee", "a sleeve is present", ""), ("Lee", "leeplan", ""), ("Lee", "LEEPLAN", ""),
+    ("Lee", "Lee", "hit"), ("Lee", "see Lee's plan", "hit"), ("Lee", "the Lees", "hit"),
+    ("Lee", "a.lee", "hit"), ("Lee", "lee_plan", "hit"), ("Lee", "x-LEE-2", "hit"),
+    ("Lee", "LeePlan", "hit"), ("Lee", "planLee", "hit"), ("Lee", "Lee2", "hit"),
+    ("Lee", "sleeve, then Lee", "hit"), ("Lee", "\u8bf7Lee\u770b", "hit"),
+    ("Leeds", "xleedsx", "hit"), ("\u5f20\u4e09", "\u8bf7\u5f20\u4e09\u770b", "hit"),
+    ("A 12", "PA 123", ""), ("A 12", "room A 12.", "hit"), ("Ross", "Ro\u00df", "hit"),
+]
+
+
+def test_short_term_is_a_hit_only_as_its_own_word():
+    for term, line, want in SHORT_CASES:
+        got = sp.match_term(term, line)
+        assert (got if got == "hit" else "") == want, (term, line, got)
+
+
+def test_short_term_inside_a_word_is_a_note_and_the_scan_is_clean(tmp_path):
+    draft = write(tmp_path / "d.md", "The sleeve\nis present\n")
+    terms = write(tmp_path / "t.txt", "Lee\n")
+    code, out = scan("--terms", terms, draft)
+    assert code == 0 and "SCAN CLEAN" in out
+    assert "NOTE %s:1: term file line 1 (t.txt)" % draft in out
+    assert "Lee" not in out  # the output never repeats the term
+
+
+@pytest.mark.skipif(PWSH is None, reason="no PowerShell")
+def test_powershell_twin_agrees_on_short_terms(tmp_path):
+    for i, (term, line, want) in enumerate(SHORT_CASES):
+        if i % 2 and i < 12:  # each run starts one PowerShell: a sample is enough
+            continue
+        draft = write(tmp_path / ("d%d.md" % i), line + "\n")
+        terms = write(tmp_path / ("t%d.txt" % i), term + "\n")
+        run = subprocess.run([PWSH, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", PS1,
+                              "-NoLocalTerms", "-TermsFile", terms, draft],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        code, out = scan("--no-local-terms", "--terms", terms, draft)
+        assert run.returncode == code == (1 if want else 0), (term, line, run.stdout)
+        assert ("NOTE " in run.stdout) == ("NOTE " in out), (term, line)

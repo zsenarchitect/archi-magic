@@ -1,6 +1,6 @@
 ---
 name: am-pdf-set-compile
-description: Combine sheet PDFs into one bookmarked drawing set in the order of an Excel drawing list, or rebuild it after sheets change. Also finds sheets in many folders or inside combined PDFs. Triggers on "compile the PDF set", "combine these sheets into one PDF", "merge the sheet PDFs in drawing list order", "recompile the set", "replace T-005 in the combined PDF", "full package with consultant drawings", "find the PDFs in these folders", "split the consultant set", "which folder did each sheet come from", "take each sheet from the issue in the list", "delete these sheets from this PDF", "compare the list with the built PDF", "which sheets are still missing", "add the sheets from this folder to the set", "swap one sheet in the built PDF", "which files are newer than the set", "fix the bookmarks from a table", "rename the sheet PDFs to the naming rule", "build the package drawing list from several issues". NOT for review markups (am-markup-intake) or renumbering Revit sheets (am-safe-change).
+description: Combine sheet PDFs into one bookmarked drawing set in the order of an Excel drawing list, or rebuild it after sheets change. Also finds sheets in many folders or inside combined PDFs. Triggers on "compile the PDF set", "combine these sheets into one PDF", "merge the sheet PDFs in drawing list order", "recompile the set", "replace T-005 in the combined PDF", "full package with consultant drawings", "find the PDFs in these folders", "split the consultant set", "which folder did each sheet come from", "take each sheet from the issue in the list", "delete these sheets from this PDF", "compare the list with the built PDF", "which sheets are still missing", "add the sheets from this folder to the set", "swap one sheet in the built PDF", "which files are newer than the set", "fix the bookmarks from a table", "rename the sheet PDFs to the naming rule", "build the package drawing list from several issues", "match spec PDFs". NOT for review markups (am-markup-intake) or renumbering Revit sheets (am-safe-change).
 metadata:
   layer: "L4"
   app: "files"
@@ -24,6 +24,7 @@ A "package" is one issue of the set (for example "80% CD, 2026-11-20"). Each pac
 | `scripts/rename_sheet_files.py` | Renames the sheet PDFs of a folder to the naming rule. Dry run by default. `--apply` renames. Older copies of one sheet go to `_superseded`. Writes an undo CSV. |
 | `scripts/build_package_list.py` | Merges the issue columns of one or more Excel lists into one package drawing list. Applies a "which issue wins" rule. Writes a Sheets tab and a Check tab. |
 | `scripts/find_sources.py` | Many-folder mode. Scans many folders and their subfolders, also inside combined PDFs, and writes a page plan for `compile_set.py --plan`. Checks each bookmark of a combined PDF against the title block. `--add-to-plan` adds sheets from more folders to a plan. Keeps a cache, so the next scan is fast. Read only. |
+| `scripts/spec_files.py` | Matches a specification list in Excel to a folder of spec PDFs, renames the files and marks each list row. See [references/spec-files.md](references/spec-files.md). |
 | `scripts/source_chart.py` | Writes an English Excel chart for the team: each sheet, included or missing, source folder and file, last modified time, list name against source name, and a Note column. |
 
 Run these scripts. Do not rewrite them. They need Python 3 with `pypdf` and `openpyxl`. Both modes also use `pdfplumber` to read sheet numbers from title blocks: pages in a combined PDF with no bookmarks, and files that share one sheet number.
@@ -38,6 +39,7 @@ Run these scripts. Do not rewrite them. They need Python 3 with `pypdf` and `ope
 | In many issues, and the drawing list names the issue for each sheet | Many-folder mode with `--source-col` and `--source-map`: see step 3 of "Many folders and combined PDFs". |
 | Already in a built PDF that needs a fix (compare, add folders, remove or replace sheets, change bookmarks) | See "Fix an existing build". |
 | The file names are not on the naming rule | See "Rename source files". |
+| The files are specification sections, not sheets | Read [references/spec-files.md](references/spec-files.md). It does not build a set. |
 | The user needs one drawing list from several issues | See "Build the package list". |
 
 ## Fixed rules

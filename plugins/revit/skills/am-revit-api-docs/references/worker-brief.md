@@ -24,4 +24,5 @@ Copy these lines into the brief too.
 2. Never wait with a foreground sleep. Claude Code blocks it. Use a background command, or the tool's own wait or monitor feature.
 3. If a call returns a spend-limit or rate-limit error, stop. Do not retry. Report what is done and what is left.
 4. Commit or stash your edits before you stop. Leave no half-applied change.
-5. Find a view by id, or by (name, view type, level). Never find it by name alone. Plan views can share a name.
+5. For images and PDF pages, use only `numpy`, `PIL` and `fitz` (PyMuPDF), and check the import first. `scipy` and `cv2` are often missing (issue #692). Install nothing.
+6. Find a view by id, or by (name, view type, level). Never find it by name alone. Plan views can share a name.
