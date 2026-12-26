@@ -152,6 +152,12 @@
   end the session with -Stop or -Restore: the policy is one setting for the
   whole computer.
 
+.PARAMETER HoldMinutes
+  With -HoldPolicy: the longest time that the policy stays "auto" after a run
+  when no next run comes. Default 30. A hidden watch process
+  (scripts\lib\revit-policy-watch.ps1) then sets the old policy back, also when
+  the session that started the test is gone.
+
 .PARAMETER Minimized
   With -Start: starts the Revit window minimized (Start-Process -WindowStyle
   Minimized). Revit restores its own window after the splash, so the helper
@@ -220,6 +226,8 @@ param(
     [switch]$KeepSaveReminder,
     [switch]$NoDocument,
     [switch]$HoldPolicy,
+    [ValidateRange(1, 240)]
+    [int]$HoldMinutes = 30,
     [int[]]$OtherRevitPid = @(),
     [switch]$Stop,
     [switch]$Restore,
@@ -286,6 +294,26 @@ function Restore-Policy([string]$Wanted) {
 function Read-PolicyMarker {
     if (-not (Test-Path -LiteralPath $MarkerFile)) { return $null }
     try { return (Get-Content -LiteralPath $MarkerFile -Raw | ConvertFrom-Json) } catch { return $null }
+}
+
+# The marker file. The watch process reads "token" and "expires_utc".
+function Write-PolicyMarker($Marker, [double]$Minutes) {
+    $Marker['expires_utc'] = [datetime]::UtcNow.AddMinutes($Minutes).ToString('yyyyMMddHHmmss')
+    $Marker | ConvertTo-Json | Set-Content -LiteralPath $MarkerFile -Encoding ASCII
+}
+
+# Starts the watch process for this marker. Returns its pid, or 0.
+function Start-PolicyWatch([string]$Token) {
+    $watch = Join-Path $PSScriptRoot 'lib\revit-policy-watch.ps1'
+    $watchArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $watch, '-MarkerFile', $MarkerFile,
+        '-Token', $Token, '-Helper', $PSCommandPath, '-PyRevit', $script:Exe)
+    $line = (@($watchArgs | ForEach-Object { ConvertTo-ArgString $_ }) -join ' ')
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $line -WindowStyle Hidden -PassThru
+        return [int]$p.Id
+    } catch {
+        return 0
+    }
 }
 
 # True when the marker says that -HoldPolicy keeps "auto" for this Revit pid.
@@ -1214,7 +1242,7 @@ if ($DryRun) {
     Write-Host "  pyrevit.exe : $script:Exe"
     Write-Host "  Revit       : pid $RevitPid, version $($sessions[0].revit_version)"
     Write-Host "  Policy now  : $oldPolicy (would go to auto, then back to $oldPolicy)"
-    if ($HoldPolicy) { Write-Host '  Hold        : the policy stays auto after the run, until -Stop or -Restore' }
+    if ($HoldPolicy) { Write-Host '  Hold        : the policy stays auto after the run, until -Stop or -Restore, or for -HoldMinutes at most' }
     Write-Host "  Out folder  : $OutDir"
     Write-Host "  Test folder : $TestDir"
     Write-Host "  Run timeout : $RunTimeoutSec s per run (watchdog)"
@@ -1239,8 +1267,10 @@ $markerObj = [ordered]@{
     started    = (Get-Date).ToString('o')
     out_dir    = $OutDir
     hold       = [bool]$HoldPolicy
+    token      = [guid]::NewGuid().ToString('N')
 }
-$markerObj | ConvertTo-Json | Set-Content -LiteralPath $MarkerFile -Encoding ASCII
+# Longest time for this call: each script with its preflight, and 10 minutes more.
+Write-PolicyMarker $markerObj ($scriptPaths.Count * ($RunTimeoutSec * 2 / 60) + 10)
 
 $exit = 0
 $summary = @()
@@ -1253,6 +1283,8 @@ try {
         Write-Host "CHECK FAILED: $why" -ForegroundColor Red
         $exit = $(if ($script:SaveReminderBlocker) { 5 } else { 1 })
     } else {
+        $watchPid = Start-PolicyWatch $markerObj['token']
+        if ($watchPid -eq 0) { throw 'Could not start the policy watch process. The policy was not changed.' }
         if (-not $held -or (Get-Policy) -ne 'auto') {
             Set-Policy 'auto'
             Write-Host 'pyRevit can now ask in Revit: "pyRevit Agent policy". The user answers it. This script never does. The run waits until then.' -ForegroundColor Yellow
@@ -1290,6 +1322,8 @@ try {
     $keepHold = Test-KeepHold $HoldPolicy $exit $unexpected
     $restored = $(if ($keepHold) { $true } else { Restore-Policy $oldPolicy })
     if ($keepHold) {
+        Write-PolicyMarker $markerObj $HoldMinutes
+        Write-Host "The policy goes back to '$oldPolicy' by itself after $HoldMinutes minutes with no next run (-HoldMinutes)."
         Write-Host "POLICY HOLD: the policy stays 'auto' for the next -HoldPolicy run in pid $RevitPid. Do not open another Revit. End the session with -Stop or -Restore (back to '$oldPolicy')." -ForegroundColor Yellow
     } elseif ($restored) {
         Remove-Item -LiteralPath $MarkerFile -Force -ErrorAction SilentlyContinue

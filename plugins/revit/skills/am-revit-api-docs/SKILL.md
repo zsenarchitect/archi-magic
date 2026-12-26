@@ -54,7 +54,7 @@ def E(n):
 
 Counted in local session transcripts (49 sessions that used the pyRevit MCP tools, 2026-11-03). The counts include sessions that only discussed an error, so read them as a ranking, not as exact numbers. Rows without a count were seen in later field sessions (issues #24, #251, #255 and #469). They are not counted. In those later sessions, the `IntegerValue` and `Multiple targets` rows still came up in most sessions.
 
-Search these tables for the exact error text. A row that starts with "No error" gives a wrong result and no error message.
+Search these tables for the exact error text. A row that starts with "No error" gives a wrong result and no error message. Before you read or write dimensions, spot dimensions or keynote tags, also read [references/annotation-failures.md](references/annotation-failures.md): more rows, references that work for a mounting height, and extra items in a dry run (issue #689).
 
 ### Tool calls and results
 

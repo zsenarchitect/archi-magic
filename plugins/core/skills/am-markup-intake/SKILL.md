@@ -142,7 +142,8 @@ Give each subagent this task. Fill in the file, the pages, the skill dir and the
 >    - The page image can omit annotations that have no drawn appearance. The annotation list is the source of truth for them. Do not add a record for an annotation that is already in that list. If you see an annotation mark, put its id in `matchesAnnotation`.
 > 3. Write one record for each mark that the annotation list does not have. Add a record with only `matchesAnnotation`, `location` and `interpreted` to give an annotation a location or a meaning.
 > 4. Text rules: copy the words exactly as written, with the same case, spelling and line breaks. If a mark has no words, set `text` to "". Put your reading of the request in `interpreted`, in plain words. If you cannot read a word, write `[illegible]` in `text` and set `confidence` to `low`. Set `handwriting: true` for handwriting.
-> 5. Return only: the file, the pages, the record count, the annotation count, and the pages or images you could not read.
+> 5. Use only `numpy`, `PIL` (Pillow) and `fitz` (PyMuPDF) for images. Check them first with `py -3 -c "import numpy, PIL, fitz"`. Do not use `scipy` or `cv2` unless the same check finds them. Install nothing.
+> 6. Return only: the file, the pages, the record count, the annotation count, and the pages or images you could not read.
 
 Record file format (`kind: "markup-records"`):
 
@@ -171,6 +172,7 @@ A flattened PDF has the reviewer's marks burned into the page. `pdf_annots.py` t
 
 1. Tell the user: "This PDF has no annotation layer. I find the marks by color. Authors and dates are not available."
 2. Ask which color is the reviewer's, unless one color is clearly not in the base drawing (for example red or magenta on a black drawing).
+   Then ask what **each** ink color and symbol means, for example "red = to do, green slash = done". Write the answer as the first line of the tracker and of each report: `Mark convention: <color or symbol> = <meaning>; ...`. Do not count open or done marks before the user answers (issue #692).
 3. Read each page at full size, in parts when the sheet is large. Find every mark of that color: clouds, lines, arrows, text. Count them per page.
 4. Write one record per mark, with `textSource: "visual"` and a `region`. A mark with no words gets `text: ""` and a plain `interpreted`.
 5. Tell the user the count per page, and ask them to confirm it before the hand-off. A mark found by color alone can be part of the base drawing.
@@ -187,6 +189,22 @@ Use this after "Flattened PDF: find marks by color" when the model changed after
 5. Check each item against the live model, read-only (`run_query` only). At the mapped point, a `BoundingBoxIntersectsFilter` on a view collector does not return tags, text notes or dimensions. Test those three separately, or the check reports "not there" for an annotation that is there.
 6. For a judgment item, compare crops side by side: the old print crop and the live view crop of the same area. Export the sheet with `capture_view` at 2400 px. In the field set, that export mapped 1:1 to the PDF page, so the two crops lined up. Check the alignment on the title block frame before you compare details.
 7. Write the CSV with these columns: `page, sheet, text, pen mark, done flag, live-check result, evidence`. The evidence column names what the check saw (the element, the crop, or the mapping error), not only a yes or no.
+
+## Second pass: old markups against the changed model
+
+Use this when the user edited the model and asks what is still open (issue #692). It is read-only.
+
+1. Read the `Mark convention` line of the tracker. If there is none, ask the user first.
+2. Take the marks of the first pass. Do not read the pages again, unless a mark is not clear.
+3. Check each mark in the live model with steps 3 to 6 of "Flattened PDF: map leader tips to the live model". Give it one state:
+   - `done`: the model shows the change. Name the element or the crop.
+   - `open`: the model does not show it.
+   - `changed`: the model shows another solution. Describe it. The user decides if it is done.
+   - `not checked`: say why.
+4. A "done" color on the paper is a claim, not a check. When the paper and the model disagree, list the mark first.
+5. Show the counts of the four states, then the table.
+
+When you apply the open marks of one page in batches, use one checklist for each batch: marks in this batch, dry run, Keep, read back, picture or "not visually checked", state in the tracker.
 
 ## Section marks on plans
 

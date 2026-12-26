@@ -15,7 +15,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $
 Check ($errs.Count -eq 0) 'helper parses'
 # The shared runner (ConvertTo-ArgString, Invoke-CliWatched) lives in scripts/lib/am-run-watched.ps1.
 . (Join-Path $PSScriptRoot '..\lib\am-run-watched.ps1')
-foreach ($name in 'Get-JournalDialogs', 'Write-JournalDialogs', 'Get-RevitYearFromPath', 'Select-LiveRevitSessions', 'Select-TestSessions', 'Test-RevitMainWindow', 'Get-AgentSessions', 'Test-RevitBusyText', 'Get-BusyWindowNames', 'Test-StartedRevitGone', 'Read-PolicyMarker', 'Test-HeldMarker', 'Test-KeepHold', 'Stop-PolicyHold') {
+foreach ($name in 'Get-JournalDialogs', 'Write-JournalDialogs', 'Get-RevitYearFromPath', 'Select-LiveRevitSessions', 'Select-TestSessions', 'Test-RevitMainWindow', 'Get-AgentSessions', 'Test-RevitBusyText', 'Get-BusyWindowNames', 'Test-StartedRevitGone', 'Read-PolicyMarker', 'Test-HeldMarker', 'Test-KeepHold', 'Stop-PolicyHold', 'Write-PolicyMarker') {
     $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) | Select-Object -First 1
     Check ($null -ne $fn) "function $name found"
     if ($fn) { . ([scriptblock]::Create($fn.Extent.Text)) }

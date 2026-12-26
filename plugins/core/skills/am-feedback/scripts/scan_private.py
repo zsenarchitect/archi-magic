@@ -20,8 +20,15 @@ Inputs:
     exists, unless --no-local-terms is given. In all term files, blank lines and
     lines that start with "#" are skipped.
 
+Short fixed terms (issue #700):
+    A fixed term of 1 to 4 plain ASCII characters that starts and ends with a letter or a
+    digit is a hit only as a word of its own: "Lee", "Lee's", "Lees", "a.lee", "lee_plan",
+    "Lee2" and "LeePlan". Inside a longer word ("sleeve", "leeplan") it is a NOTE, not a hit.
+    A longer term, and a term with other characters, is a hit everywhere.
+
 Output and exit code (not the grep convention):
     <file>:<line>: <pattern name>   one line for each hit
+    NOTE <file>:<line>: ...         a short term inside a longer word; read the line
     SCAN CLEAN: ...   exit 0  read every file, self-test passed, no hit
     SCAN HITS: ...    exit 1  at least one hit; fix the draft and scan again
     SCAN ERROR: ...   exit 2  a file, a term file or a pattern could not be used
@@ -274,6 +281,43 @@ def load_regex_terms(path: str, label: str) -> List[Tuple[str, "re.Pattern"]]:
     return out
 
 
+SHORT_TERM = re.compile(r"[A-Za-z0-9](?:[\x20-\x7e]{0,2}[A-Za-z0-9])?\Z")
+
+
+def _is_letter(ch: str) -> bool:
+    """A letter with an upper and a lower case. A Chinese character next to a name is a word limit."""
+    return ch.upper() != ch.lower()
+
+
+def _own_word(text: str, start: int, end: int) -> bool:
+    """True when text[start:end] is a word of its own, also as a plural or as a part of CamelCase."""
+    before = text[start - 1] if start else ""
+    left = not before or not _is_letter(before) or (
+        before == before.lower() and text[start] != text[start].lower())
+    if not left:
+        return False
+    def right(at: int) -> bool:
+        after = text[at] if at < len(text) else ""
+        return not after or not _is_letter(after) or (
+            text[at - 1] == text[at - 1].lower() and after != after.lower())
+    return right(end) or (text[end] in "sS" and right(end + 1))
+
+
+def match_term(term: str, line: str) -> str:
+    """"hit", "inside" (a short term that is only a part of longer words) or ""."""
+    low, key = line.casefold(), term.casefold()
+    if key not in low:
+        return ""
+    if not SHORT_TERM.match(term):
+        return "hit"
+    # The folded line too: casefold() spells the sharp s as "ss".
+    for text in (line, low):
+        for m in re.finditer("(?=(%s))" % re.escape(term), text, re.IGNORECASE):
+            if _own_word(text, m.start(1), m.end(1)):
+                return "hit"
+    return "inside"
+
+
 def scan_line(line: str, patterns: Dict[str, list], fixed: List[Tuple[str, str]], regexes: list) -> List[str]:
     """Return the names of everything that matches one line."""
     hits = []
@@ -283,9 +327,8 @@ def scan_line(line: str, patterns: Dict[str, list], fixed: List[Tuple[str, str]]
     for name, rx, _canary in patterns["deny"]:
         if rx.search(masked):
             hits.append(name)
-    low = line.casefold()
     for label, term in fixed:
-        if term.casefold() in low:
+        if match_term(term, line) == "hit":
             hits.append(label)
     for label, rx in regexes:
         if rx.search(line):
@@ -372,6 +415,10 @@ def self_test(patterns: Dict[str, list], fixed=None, regexes=None) -> None:
     for label, term in fixed:
         if label not in scan_line("x " + term + " x", patterns, fixed, []):
             raise ScanError("self-test: %s does not match itself" % label)
+    for term, line, want in (("Lee", "a sleeve", "inside"), ("Lee", "see Lee's plan", "hit"),
+                             ("Lee", "a.lee and lee_plan", "hit"), ("Leeds", "xleedsx", "hit")):
+        if match_term(term, line) != want:
+            raise ScanError("self-test: the short-term rule is wrong")
 
 
 def default_local_terms() -> Optional[str]:
@@ -467,6 +514,9 @@ def _run(argv, out) -> int:
                 seen.add((n, name))
                 say("%s:%d: %s" % (path, n, name))
                 hits += 1
+            for label, term in fixed:
+                if match_term(term, line) == "inside":
+                    say("NOTE %s:%d: %s is only inside a longer word (not counted)" % (path, n, label))
         # A path split across two lines: the joined text holds it, the lines do not. The hit is
         # reported on the line where the path starts; a path that already hit on its own line is
         # not reported twice.

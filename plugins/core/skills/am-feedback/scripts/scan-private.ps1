@@ -18,10 +18,14 @@
     %LOCALAPPDATA%\archi-magic\private-terms.txt) is read as regexes when it
     exists, unless -NoLocalTerms is given. Blank lines and lines that start
     with "#" are skipped.
+    A fixed term of 1 to 4 plain ASCII characters is a hit only as a word of its own ("Lee",
+    "Lee's", "Lees", "a.lee", "lee_plan", "Lee2", "LeePlan"). Inside a longer word ("sleeve",
+    "leeplan") it is a NOTE, not a hit (issue #700).
     All other arguments are the draft files.
 
   Output and exit code (not the grep convention):
     <file>:<line>: <pattern name>   one line for each hit
+    NOTE <file>:<line>: ...         a short term inside a longer word; read the line
     SCAN CLEAN: ...   exit 0  read every file, self-test passed, no hit
     SCAN HITS: ...    exit 1  at least one hit; fix the draft and scan again
     SCAN ERROR: ...   exit 2  a file, a term file or a pattern could not be used
@@ -212,12 +216,43 @@ function Get-PathMatches([string]$Text) {
     return ,$out
 }
 
+# Short fixed terms: the same rule as match_term() in scan_private.py.
+function Test-CasedLetter([char]$Ch) { return [char]::ToUpperInvariant($Ch) -cne [char]::ToLowerInvariant($Ch) }
+function Test-LowerChar([char]$Ch) { return $Ch -ceq [char]::ToLowerInvariant($Ch) }
+function Test-RightLimit([string]$Text, [int]$At) {
+    if ($At -ge $Text.Length) { return $true }
+    if (-not (Test-CasedLetter $Text[$At])) { return $true }
+    return ((Test-LowerChar $Text[$At - 1]) -and -not (Test-LowerChar $Text[$At]))
+}
+function Test-OwnWord([string]$Text, [int]$Start, [int]$End) {
+    if ($Start -gt 0 -and (Test-CasedLetter $Text[$Start - 1])) {
+        if (-not ((Test-LowerChar $Text[$Start - 1]) -and -not (Test-LowerChar $Text[$Start]))) { return $false }
+    }
+    if (Test-RightLimit $Text $End) { return $true }
+    return (($Text[$End] -ceq [char]'s' -or $Text[$End] -ceq [char]'S') -and (Test-RightLimit $Text ($End + 1)))
+}
+# 'hit', 'inside' (a short term that is only a part of longer words) or ''.
+function Get-TermMatch([string]$Term, [string]$Line) {
+    $folded = Get-TermFolded $Line
+    if ($folded.IndexOf((Get-TermFolded $Term), [StringComparison]::OrdinalIgnoreCase) -lt 0) { return '' }
+    if ($Term -notmatch '\A[A-Za-z0-9](?:[\x20-\x7e]{0,2}[A-Za-z0-9])?\z') { return 'hit' }
+    foreach ($text in $Line, $folded) {
+        $at = $text.IndexOf($Term, [StringComparison]::OrdinalIgnoreCase)
+        while ($at -ge 0) {
+            if (Test-OwnWord $text $at ($at + $Term.Length)) { return 'hit' }
+            if ($at + 1 -ge $text.Length) { break }
+            $at = $text.IndexOf($Term, $at + 1, [StringComparison]::OrdinalIgnoreCase)
+        }
+    }
+    return 'inside'
+}
+
 function Get-Hits([string]$Line) {
     $hits = New-Object System.Collections.ArrayList
     $masked = Get-MaskedText $Line
     foreach ($d in $script:Deny) { if ($d.Rx.IsMatch($masked)) { [void]$hits.Add($d.Name) } }
     foreach ($f in $script:Fixed) {
-        if ((Get-TermFolded $Line).IndexOf((Get-TermFolded $f.Term), [StringComparison]::OrdinalIgnoreCase) -ge 0) { [void]$hits.Add($f.Label) }
+        if ((Get-TermMatch $f.Term $Line) -eq 'hit') { [void]$hits.Add($f.Label) }
     }
     foreach ($r in $script:Regexes) { if ($r.Rx.IsMatch($Line)) { [void]$hits.Add($r.Label) } }
     return ,$hits
@@ -332,6 +367,9 @@ try {
     foreach ($f in $script:Fixed) {
         if (-not ((Get-Hits ('x ' + $f.Term + ' x')) -contains $f.Label)) { Stop-Scan ("self-test: {0} does not match itself" -f $f.Label) }
     }
+    foreach ($c in @(@('Lee', 'a sleeve', 'inside'), @('Lee', "see Lee's plan", 'hit'), @('Lee', 'a.lee and lee_plan', 'hit'), @('Leeds', 'xleedsx', 'hit'))) {
+        if ((Get-TermMatch $c[0] $c[1]) -ne $c[2]) { Stop-Scan 'self-test: the short-term rule is wrong' }
+    }
     if ($SelfTest) {
         Write-Line ("SELF-TEST OK: {0} built-in pattern(s), {1} allow rule(s), {2} multi-line rule(s)" -f $script:Deny.Count, $script:Allow.Count, $script:Multiline.Count)
         exit 0
@@ -397,6 +435,11 @@ try {
                 if (-not $seen.Add($key)) { continue }
                 Write-Line ("{0}:{1}: {2}" -f $t.Path, ($i + 1), $name)
                 $hitCount++
+            }
+            foreach ($f in $script:Fixed) {
+                if ((Get-TermMatch $f.Term $lines[$i]) -eq 'inside') {
+                    Write-Line ("NOTE {0}:{1}: {2} is only inside a longer word (not counted)" -f $t.Path, ($i + 1), $f.Label)
+                }
             }
         }
         # A path split across two lines: the joined text holds it, the lines do not. The hit is

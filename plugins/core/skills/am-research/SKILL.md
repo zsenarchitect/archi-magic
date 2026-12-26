@@ -1,6 +1,6 @@
 ---
 name: am-research
-description: Research a topic online for an architect and keep the result as a dated source table. Use it for product and material research, precedent study, background reading on a code topic, and a resource library for an exam. It asks the scope first, splits the work over parallel subagents, keeps official and community sources in separate sections, and writes a daily note of what was added and removed. It never opens Revit or Rhino. Use when the user asks "research this product", "find precedents for", "background reading on a code topic", "collect study resources", "make a source table", "update the resource library". NOT for a study schedule (use am-study-plan), NOT for reading the Revit model (use am-model-health), NOT for Revit API questions (use am-revit-api-docs), and NOT for reading review markups (use am-markup-intake).
+description: Research a topic online for an architect and keep the result as a dated source table. Use it for product and material research, precedent study, background reading on a code topic, and a resource library for an exam. It asks the scope first, splits the work over parallel subagents, keeps official and community sources in separate sections, and writes a daily note of what was added and removed. It never opens Revit or Rhino. Use when the user asks "research this product", "find precedents for", "background reading on a code topic", "collect study resources", "make a source table", "look up this code clearance", "update the resource library". NOT for a study schedule (use am-study-plan), NOT for reading the Revit model (use am-model-health), NOT for Revit API questions (use am-revit-api-docs), and NOT for reading review markups (use am-markup-intake).
 metadata:
   layer: "L2"
   app: "none"
@@ -70,9 +70,29 @@ When a fetch fails, go to the matching row at once. Do not probe for other tools
 | `maxContentLength size of <n> exceeded` (a PDF over the fetch size limit) | Use the file that the fetch tool saved. Run `py -3 "<skill folder>/scripts/pdf_text.py" <file> -o <text file>`. It uses `pdftotext -layout` if present, else pypdf. Say which one it used. Use `--pages 1-20` for a part. |
 | `pdftoppm is not installed` (Read on a PDF) | Do not use Read on the PDF again. Extract the text as in the row above. If you need page images, use `scripts/render-pdf-pages.ps1` in am-markup-intake (section "PDF pages without poppler" of its `SKILL.md`). |
 | `Claude Code is unable to fetch from <site>` | Do not try again. Use the search result snippet. Set `access` to `not opened`. Say "snippet only" in the summary. |
+| No error, but the text has the title and the notes of a table and no cell values | The table is probably a picture. Find a PDF of the standard that you may read. Make a picture of that page (`scripts/render-pdf-pages.ps1` in am-markup-intake) and read the table from the picture. If you cannot, write "not read". Do not fill the gap from memory. |
 | `Too many redirects` | Do not try again. Add the first address to the table. Set `access` to `not opened`. Move on. |
 
 A `not opened` row stays in the table. Set `last_checked` to the day you tried. Tell the user in the report which rows are `not opened`.
+
+## Look up one code value
+
+Use this when the user needs one value, for example the clear space in front of an item (issue #698). No source library is needed. Skip the steps above.
+
+1. **Write down the item first:** type, mounting (on the wall or on the floor), location, and the sides that people use. Ask the user if you do not know it. Ask which code and which edition apply.
+2. **Find the rule for this item.** Read the scope of the clause and the notes under the table. Do not take the first rule with a similar word. A rule for a wall-mounted item can be wrong for the same item on the floor.
+3. **Record** the standard, edition, clause, value, unit, "must" or "should", and **all** sides that the rule covers.
+4. **Give the value one status:**
+
+| Status | Meaning |
+|---|---|
+| `read in the standard` | You read the clause or the table yourself. Only this status counts as confirmed text. |
+| `read in a secondary source` | A guide or a web page gives the value. Name it. |
+| `from memory` | You did not read it. |
+| `placeholder` | You chose it, so that the work can go on. |
+
+5. **Keep the status with the value.** Each table, drawing or result that uses the value shows its status. When the value changes, compute each result that used it again, and tell the user.
+6. **Say who confirms it.** The engineer or the code consultant confirms that this is the right rule for the item.
 
 ## Privacy
 

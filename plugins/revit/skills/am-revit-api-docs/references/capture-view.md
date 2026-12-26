@@ -19,6 +19,11 @@ Do not give up the image check after one error. In one field session, the agent 
 4. Call `show_elements` with the `ids` to check and `zoom: true`.
 5. Call `capture_view` with the same `view` and `mode="screen"`. This worked every time in that session. It fails with `view_obscured` when another application covers the view.
 
+6. If the screen capture fails too, stop. Do not call `capture_view` again for this view. Read the view back with `run_query`: element counts by category, note texts, dimension values, and the crop region.
+7. Say it in the final report, for each view: "Not visually checked: `capture_view` gave `<error text>`. Read back: `<what you read>`." Ask the user to open the view and look at it. Never leave this out.
+
+This happened again on detail views that were captured after an edit (issue #690): six `internal_error` results in two sessions, and four reports with no picture. For a detail view, go to step 3 after the first `internal_error`.
+
 Steps 3 and 4 change the active view and the selection. Tell the user in one line before you do them.
 
 `mode="viewport"` failed once with `capture_failed: ... could not be cropped to its on-screen region`. Its message tells you to use `export` or `screen`.
