@@ -179,7 +179,9 @@ try {
     $r = Invoke-AutoTest (@('-Stop', '-RevitPid', '1', '-NoDocument', '-PyRevit', ('"' + $stub + '"')))
     Assert-True 'A3: -NoDocument without -Start stops (exit 1)' ($r.Code -eq 1 -and $r.Out -match 'only for -Start') $r.Out
     $src = [IO.File]::ReadAllText($AutoTest)
-    Assert-True 'A3: static: -Start sets the window style (Minimized, never Hidden) and the prompt state in the same start block' ($src -match '\$style = ''Minimized''' -and $src -match '-WindowStyle \$style' -and $src -notmatch '-WindowStyle Hidden' -and $src -match 'New-AddinPromptState -StartedPid \$proc\.Id') $null
+    # Only the policy watch process (powershell.exe) may be hidden. Revit never.
+    $hidden = @($src -split '\r?\n' | Where-Object { $_ -match 'Hidden\b' -and $_ -match 'Start-Process|\$style' -and $_ -notmatch 'Start-Process -FilePath ''powershell\.exe''' })
+    Assert-True 'A3: static: -Start sets the window style (Minimized, never Hidden) and the prompt state in the same start block' ($src -match '\$style = ''Minimized''' -and $src -match '-WindowStyle \$style' -and $hidden.Count -eq 0 -and $src -match 'New-AddinPromptState -StartedPid \$proc\.Id') $null
     # Issue #590: attach mode may answer the save reminder (state-file proof only), but the journal
     # reader still does not skip the security dialog: attach mode never answers that dialog.
     Assert-True 'A3: static: the journal reader of attach mode does not skip the security dialog' (($src -match 'Write-JournalDialogs \$year \$revitStart \$told') -and ($src -notmatch 'Write-JournalDialogs \$year \$revitStart \$told \$true')) $null
