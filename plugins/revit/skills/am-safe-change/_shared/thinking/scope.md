@@ -41,7 +41,7 @@ Use the first row that fits.
 | The markup shows | Asked set |
 |---|---|
 | The same comment on some uses, but not on all of them | Not clear. Ask. |
-| The comment is on a typical detail, a typical bay or a typical floor | The marked place, at each location that the typical drawing stands for. Read its title: on "Typical floor, levels 4 to 12", one marked door is 9 places. |
+| The comment is on a typical detail, a typical bay or a typical floor | The marked place, at each location that the typical drawing stands for. Read its title: on "Typical floor, levels 4 to 12", one marked door is 9 places. If the words name one level, room, grid or door, use that place only. |
 | It says "here" or "this door", or it names one room, grid or door | This place only |
 | A reason that is true at this place only, for example a column, a corner or an entrance | This place only |
 | One cloud on a shared element with more than one use, and no other sign in this table | Not clear. Ask. |

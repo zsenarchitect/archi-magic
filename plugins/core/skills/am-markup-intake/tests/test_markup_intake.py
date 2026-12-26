@@ -531,6 +531,10 @@ def test_finding_2_level_short_forms_agree():
     ("Typ. update drawings", "every"), ("Widen jambs typ. Coordinate drawings", "every"),
     ("Widen the jamb typ. Detail 5 similar", "every"), ("Widen - typ. detail 5 sim.", "every"),
     ("Match head at typ. bay", "every"),
+    # a hyphenated word is no reference word; "see" is no word of a drawing name; "&" is like "and"
+    ("Install built-in typ. detail", "every"), ("Show in typ. detail", ""),
+    ("Widen jambs in typ. see detail 5", "every"), ("See typ. wall detail", ""),
+    ("Match typ. head & detail", ""), ("Match typ. head & jamb detail", "every"),
     ("See the typical sheet", ""), ("See typical sheets", ""), ("See typical plan", ""),
     ("See typical plans", ""), ("Match the typical wall section", ""), ("See the typical floor plan", ""),
     ("MATCH TYPICAL ENLARGED WALL SECTION", ""),
