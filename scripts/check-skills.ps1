@@ -392,9 +392,10 @@ foreach ($e in @($market.plugins)) {
 #    the locked file blocked "git pull" on the user's checkout.
 $pyChecked = 0
 foreach ($d in $dirs) {
-    foreach ($py in @(Get-ChildItem (Join-Path $d.FullName 'scripts') -Filter *.py -File -ErrorAction SilentlyContinue)) {
+    foreach ($py in @(Get-ChildItem (Join-Path $d.FullName 'scripts') -Filter *.py -File -Recurse -ErrorAction SilentlyContinue |
+                      Where-Object { $_.FullName.Substring($d.FullName.Length) -notmatch '[\\/](tests|node_modules)[\\/]' })) {
         $pyChecked++
-        $rel = "$($d.Name)/scripts/$($py.Name)"
+        $rel = $d.Name + ($py.FullName.Substring($d.FullName.Length) -replace '\\', '/')
         $lines = @([IO.File]::ReadAllLines($py.FullName) | Where-Object { $_ -notmatch '^\s*#' })
         if (@($lines | Where-Object { $_ -match '__rhino_doc__' }).Count -gt 0) {
             if (@($lines | Where-Object { $_ -match '^RESULT_PREFIX = "AM_RESULT "\s*$' }).Count -ne 1) {
@@ -406,6 +407,55 @@ foreach ($d in $dirs) {
         }
         foreach ($l in @($lines | Where-Object { $_ -match '(^|[^\w.])((io|codecs)\.)?open\(' -and $_ -notmatch '^\s*with\s' })) {
             $problems.Add("$rel : open() without 'with' (an unclosed handle locks the file in Revit): $($l.Trim())")
+        }
+    }
+}
+
+# Paths that leave a skill folder. An installed skill cannot read a file above its own folder, so such
+# a link or path is broken for the user. Read: every *.md and scripts/**/*.py of each skill. Not read:
+# tests, node_modules and .ps1 files (doctor.ps1 looks for an installed plugin on purpose).
+# Each pattern runs on the full text of a file, so a path that a script splits over lines is found.
+$linkRx = [regex]'\]\(([^)\s]+)\)'
+$pathRules = @(
+    @{ Rx = [regex]'plugins/(core|revit|rhino)/skills/am-[a-z0-9-]+'; CodeOnly = $false; Message = 'names a repository path' }
+    @{ Rx = [regex]'\.\.[\\/]+am-[a-z0-9-]+'; CodeOnly = $false; Message = 'reads the folder of another skill' }
+    @{ Rx = [regex]'["'']am-[a-z0-9-]+["'']\s*(/|,\s*["''](scripts|recipes|references)["''])'; CodeOnly = $true; Message = 'reads the folder of another skill' }
+)
+function Add-PathProblem([string]$where, [string]$text, [int]$index, [string]$message) {
+    $problems.Add("$where line $($text.Substring(0, $index).Split([char]10).Count) : $message")
+}
+$pathFiles = 0
+foreach ($d in $dirs) {
+    $skillFull = [IO.Path]::GetFullPath($d.FullName)
+    $inside = $skillFull + [IO.Path]::DirectorySeparatorChar
+    $files = @(Get-ChildItem -LiteralPath $d.FullName -Filter *.md -File -Recurse) +
+             @(Get-ChildItem -LiteralPath (Join-Path $d.FullName 'scripts') -Filter *.py -File -Recurse -ErrorAction SilentlyContinue)
+    foreach ($f in $files) {
+        $rel = $f.FullName.Substring($d.FullName.Length).TrimStart('\', '/') -replace '\\', '/'
+        if ($rel -match '(^|/)(tests|node_modules)/') { continue }
+        $pathFiles++
+        $where = "$($d.Name) : $rel"
+        $c = [IO.File]::ReadAllText($f.FullName)
+        $isPage = $f.Extension -eq '.md'
+        $targets = @(if ($isPage) { $linkRx.Matches($c) | ForEach-Object { $_.Groups[1] } })
+        foreach ($g in $targets) {
+            $target = $g.Value
+            # A URL, a part of the same page, or a placeholder is not a file.
+            if ($target -match '^[A-Za-z][A-Za-z0-9+.-]+:' -or $target.StartsWith('#') -or $target.Contains('<')) { continue }
+            $full = [IO.Path]::GetFullPath([IO.Path]::Combine($f.DirectoryName, $target.Split('#')[0]))
+            if (-not ($full -eq $skillFull -or $full.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase))) {
+                Add-PathProblem $where $c $g.Index "link leaves the skill folder: $target"
+            } elseif (-not (Test-Path -LiteralPath $full)) {
+                Add-PathProblem $where $c $g.Index "link target is missing: $target"
+            }
+        }
+        foreach ($rule in $pathRules) {
+            if ($rule.CodeOnly -and $isPage) { continue }
+            foreach ($m in $rule.Rx.Matches($c)) {
+                # The link rule above reads link targets.
+                if (@($targets | Where-Object { $m.Index -ge $_.Index -and $m.Index -lt ($_.Index + $_.Length) }).Count) { continue }
+                Add-PathProblem $where $c $m.Index "$($rule.Message): $($m.Value)"
+            }
         }
     }
 }
@@ -455,6 +505,7 @@ Write-Host ("Checked {0} skill folder(s): {1}" -f $dirs.Count, (($dirs | ForEach
 Write-Host ("Checked trigger phrases: {0} unique, {1} shared by two or more skills" -f $triggerOwners.Count, $dupTriggers)
 Write-Host ("Checked design tokens: {0} page template(s) in sync" -f $designOk)
 Write-Host ("Checked skill Python scripts: {0}" -f $pyChecked)
+Write-Host ("Checked paths that leave a skill folder: {0} file(s)" -f $pathFiles)
 Write-Host ("Checked private terms: {0}" -f $(if (-not $denyFound) { 'no local deny list' } else { "$($denyTerms.Count) pattern(s) from the local deny list in $denyScanned skill file(s)" }))
 Write-Host ("Checked provider layer: {0} ARCHI-MAGIC.md block(s) in sync; skills index {1}" -f $providerChecked, $indexNote)
 Write-Host ("Checked shared files: {0} of {1} copies in sync" -f $sharedOk, $sharedAll.Count)

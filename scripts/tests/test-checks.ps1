@@ -646,6 +646,33 @@ try {
     $mp = Join-Path $t '.claude-plugin\marketplace.json'
     Set-Text $mp (([IO.File]::ReadAllText($mp)) -replace 'Also installs superpowers and frontend-design\.', 'Also installs superpowers and frontend-design. Pinned to v1.0.0.')
     Expect 'break: local plugin has Pinned to label -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true "local plugin must not say 'Pinned to"
+
+    # x1. Break: a path that leaves the skill folder (an installed skill cannot read above it). One tree;
+    # each case has its own file or line, so one run of the check proves every rule.
+    $t = New-Tree 'mx1'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    Set-Text (Join-Path $sd 'x-link.md') "[x](../am-research/SKILL.md)`n"
+    Set-Text (Join-Path $sd 'x-missing.md') "[x](references/none.md)`n"
+    Set-Text (Join-Path $sd 'x-repo.md') "Run plugins/core/skills/am-doctor/scripts/time_log.py now.`n"
+    Set-Text (Join-Path $sd 'x-sibling.md') "Run `"<skill dir>\..\am-doctor\scripts\x.ps1`".`n"
+    Set-Text (Join-Path $sd 'scripts\lib\x.py') ("a = Path(__file__).parents[2] / `"am-doctor`" / `"scripts`"`n" + "b = os.path.join(root, `"am-doctor`", `"scripts`")`n")
+    Set-Text (Join-Path $sd 'scripts\rhino\x_rhino.py') "doc = __rhino_doc__`nprint(1)`n"
+    $r = Invoke-Check 'check-skills.ps1' $t @('-Root', $t)
+    Expect 'break: link to another skill folder -> red' $r $true 'x-link\.md line 1 : link leaves the skill folder'
+    Expect 'break: link target does not exist -> red' $r $true 'x-missing\.md line 1 : link target is missing'
+    Expect 'break: repository path in a skill page -> red' $r $true 'x-repo\.md line 1 : names a repository path'
+    Expect 'break: Path() into another skill -> red' $r $true 'scripts/lib/x\.py line 1 : reads the folder of another skill'
+    Expect 'break: os.path.join into another skill -> red' $r $true 'scripts/lib/x\.py line 2 : reads the folder of another skill'
+    Expect 'break: sibling folder in the text -> red' $r $true 'x-sibling\.md line 1 : reads the folder of another skill'
+    Expect 'break: Rhino print in a scripts subfolder -> red' $r $true 'scripts/rhino/x_rhino\.py : Rhino script prints without RESULT_PREFIX'
+
+    # x2. Legitimate: text that looks like a path but stays inside, and a test folder, which is not scanned.
+    $t = New-Tree 'mx2'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    Set-Text (Join-Path $sd 'x-ok.md') "[x](https://example.com) [x](#part) Use am-doctor. The folders are plugins/*/skills/.`n"
+    Set-Text (Join-Path $sd 'scripts\lib\x.py') "a = os.path.join(tempdir, `"am-doctor`")`n"
+    Set-Text (Join-Path $sd 'tests\x.md') "[x](../am-research/SKILL.md) plugins/core/skills/am-doctor`n"
+    Expect 'legitimate: paths inside the skill folder -> green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
 } finally {
     $env:ARCHI_MAGIC_PRIVATE_TERMS = $savedTermsEnv
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Base

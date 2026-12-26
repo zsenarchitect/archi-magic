@@ -111,18 +111,23 @@ def clean_description(desc):
 
 
 def find_skills(root):
-    """Return one dict per skill: name, desc, path, meta (dict or None), text."""
+    """Return one dict per skill: name, desc, path, meta (dict or None), text, pages.
+
+    `pages` is the sorted file stems in the skill's apps/ folder, or None without that folder.
+    """
     files = sorted(root.glob("skills/*/SKILL.md")) + sorted(root.glob("plugins/*/skills/*/SKILL.md"))
     skills = []
     for f in files:
         text = f.read_text(encoding="utf-8")
         fm = parse_frontmatter(text)
+        apps = f.parent / "apps"
         skills.append({
             "name": fm.get("name") or f.parent.name,
             "desc": clean_description(fm.get("description", "")),
             "path": f.relative_to(root).as_posix(),
             "meta": parse_metadata(text),
             "text": text,
+            "pages": sorted(p.stem for p in apps.glob("*.md")) if apps.is_dir() else None,
         })
     skills.sort(key=lambda s: (s["name"], s["path"]))
     return skills
@@ -215,8 +220,11 @@ def check_metadata(skills):
                 problems.append("%s : metadata has no '%s' field" % (n, key))
         if meta.get("layer", "L0") not in LAYERS:
             problems.append("%s : layer '%s' is not one of %s" % (n, meta["layer"], ", ".join(sorted(LAYERS))))
-        if meta.get("app", "none") not in APPS:
-            problems.append("%s : app '%s' is not one of %s" % (n, meta["app"], ", ".join(APPS)))
+        for app in words(meta.get("app", "none")) or [""]:
+            if app not in APPS:
+                problems.append("%s : app '%s' is not one of %s" % (n, app, ", ".join(APPS)))
+        if s["pages"] is not None and set(s["pages"]) != set(words(meta.get("app"))):
+            problems.append("%s : apps/ has %s, metadata app says %s" % (n, " ".join(s["pages"]), meta.get("app", "")))
         if meta.get("mode", "read") not in MODES:
             problems.append("%s : mode '%s' is not one of %s" % (n, meta["mode"], ", ".join(MODES)))
         for key in ("consumes", "produces"):
