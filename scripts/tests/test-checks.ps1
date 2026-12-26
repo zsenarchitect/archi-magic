@@ -651,7 +651,7 @@ try {
     # each case has its own file or line, so one run of the check proves every rule.
     $t = New-Tree 'mx1'
     $sd = Join-Path $t 'plugins\core\skills\am-research'
-    Set-Text (Join-Path $sd 'x-link.md') "[x](../am-research/SKILL.md)`n"
+    Set-Text (Join-Path $t 'plugins\core\skills\am-grilling\x-link.md') "[x](../am-research/SKILL.md)`n"
     Set-Text (Join-Path $sd 'x-missing.md') "[x](references/none.md)`n"
     Set-Text (Join-Path $sd 'x-repo.md') "Run plugins/core/skills/am-doctor/scripts/time_log.py now.`n"
     Set-Text (Join-Path $sd 'x-sibling.md') "Run `"<skill dir>\..\am-doctor\scripts\x.ps1`".`n"
