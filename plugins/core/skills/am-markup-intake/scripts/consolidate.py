@@ -119,7 +119,7 @@ _TYP = r"(?<![\w-])(?<!not )(?<!not a )(?<!not an )(?:typical\b|typ\b\.?)"
 # name. Elsewhere it tells the scope: "typ. raise sill elevation".
 _DRAWING_REF = re.compile(
     r"(?<![\w-])(?:match(?:es|ing)?|see|per|as|like|follow(?:s|ing)?|use|reference|ref\b\.?|to|with|from|in|on)\s+"
-    r"(?:(?:the|a|an)\s+)?(?P<typ>typical\b|typ\b\.?)\s+(?:(?:(?!see(?![\w-]))[a-z/-]+|&)\s+){0,2}?"
+    r"(?:(?:the|a|an)\s+)?(?P<typ>typical\b|typ\b\.?)\s+(?:(?:(?!see(?![\w-]))[a-z/-]+|&)\s+){0,3}?"
     r"(?:detail|dtl|det|section|sect|sec|elevation|elev|drawing|dwg|plan|sheet(?!s?[\s-]*metal))s?\b", re.I)
 _ALL = r"\b(?P<s0>all|every|each(?!\s+other\b))\b(?![\w-])(?!\s+times\b)"
 _MARKER = re.compile(_TYP + "|" + _ALL, re.I)  # a named place counts only beside one of these

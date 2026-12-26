@@ -534,7 +534,8 @@ def test_finding_2_level_short_forms_agree():
     # a hyphenated word is no reference word; "see" is no word of a drawing name; "&" is like "and"
     ("Install built-in typ. detail", "every"), ("Show in typ. detail", ""),
     ("Widen jambs in typ. see detail 5", "every"), ("See typ. wall detail", ""),
-    ("Match typ. head & detail", ""), ("Match typ. head & jamb detail", "every"),
+    ("Match typ. head & detail", ""), ("Match typ. head & jamb detail", ""),
+    ("Match typ. head and jamb detail", ""), ("Widen on typ. floors and move the tag to detail 5", "every"),
     ("See the typical sheet", ""), ("See typical sheets", ""), ("See typical plan", ""),
     ("See typical plans", ""), ("Match the typical wall section", ""), ("See the typical floor plan", ""),
     ("MATCH TYPICAL ENLARGED WALL SECTION", ""),
