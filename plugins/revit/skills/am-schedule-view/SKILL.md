@@ -110,8 +110,8 @@ Use Python 3.8 or later. Use the same snapshot file for both routes.
 ### Edit in the browser
 
 ```sh
-python3 plugins/revit/skills/am-schedule-view/scripts/schedule_roundtrip.py grid --schedule snapshot.json --out grid.html
-python3 plugins/revit/skills/am-schedule-view/scripts/schedule_roundtrip.py preview-grid --original snapshot.json --edited schedule-grid-edits.json --out preview.json
+python3 "<skill dir>/scripts/schedule_roundtrip.py" grid --schedule snapshot.json --out grid.html
+python3 "<skill dir>/scripts/schedule_roundtrip.py" preview-grid --original snapshot.json --edited schedule-grid-edits.json --out preview.json
 ```
 
 Open `grid.html` in a browser. Edit the cells and click **Download edits**. Then run the second command. Keep the original snapshot file unchanged so its digest still matches the downloaded edits. The grid runs locally and keeps edits while you filter or move between pages.
@@ -119,8 +119,8 @@ Open `grid.html` in a browser. Edit the cells and click **Download edits**. Then
 ### Edit in Excel
 
 ```sh
-python3 plugins/revit/skills/am-schedule-view/scripts/schedule_roundtrip.py export --schedule snapshot.json --out schedule.csv
-python3 plugins/revit/skills/am-schedule-view/scripts/schedule_roundtrip.py preview --original snapshot.json --edited edited.csv --out preview.json
+python3 "<skill dir>/scripts/schedule_roundtrip.py" export --schedule snapshot.json --out schedule.csv
+python3 "<skill dir>/scripts/schedule_roundtrip.py" preview --original snapshot.json --edited edited.csv --out preview.json
 ```
 
 Use Excel's text import with UTF-8 and a comma delimiter. Set every column to **Text** before loading. This preserves long IDs and literal values. Keep the original column order. Save the edited sheet as CSV UTF-8. Keep parameter values at 2,000 characters or fewer. Both routes normalize line endings and disregard leading and trailing whitespace during comparison. Existing unmarked Excel snapshots still produce the legacy report.
@@ -128,11 +128,12 @@ Use Excel's text import with UTF-8 and a comma delimiter. Set every column to **
 ### Review the edits
 
 ```sh
-pwsh -NoProfile -File plugins/revit/skills/am-schedule-view/scripts/render-table.ps1 -Json preview.json -Out preview.html
-python3 plugins/revit/skills/am-safe-change/scripts/ownership.py inputs --preview preview.json --out own-inputs.json
+pwsh -NoProfile -File "<skill dir>/scripts/render-table.ps1" -Json preview.json -Out preview.html
 ```
 
-Open `preview.html` and check the before and after values. The preview flags edits to read-only fields. Its Element ID column links the warnings to the correct rows. The preview contains review data and has an empty steps list. For any model write, start the [am-safe-change](../am-safe-change/SKILL.md) workflow with an explicit recipe. Recheck the model, parameter identity, value type, and ownership in Revit. Use a dry run and the Keep/Discard approval.
+Then run `scripts/ownership.py` in am-safe-change with `inputs --preview preview.json --out own-inputs.json`.
+
+Open `preview.html` and check the before and after values. The preview flags edits to read-only fields. Its Element ID column links the warnings to the correct rows. The preview contains review data and has an empty steps list. For any model write, start the am-safe-change workflow with an explicit recipe. Recheck the model, parameter identity, value type, and ownership in Revit. Use a dry run and the Keep/Discard approval.
 
 ## House rules (all am-* skills)
 

@@ -159,8 +159,8 @@ INT-14. The other 77 rules need agent judgment with the reference files.
 Run it with Python 3. The script uses the standard library only:
 
 ```text
-python plugins/core/skills/am-design-principles/scripts/review.py layout.json
-python plugins/core/skills/am-design-principles/scripts/review.py layout.json --text
+python "<skill dir>/scripts/review.py" layout.json
+python "<skill dir>/scripts/review.py" layout.json --text
 ```
 
 Exit code 0 means no fail. Exit code 1 means at least one fail.

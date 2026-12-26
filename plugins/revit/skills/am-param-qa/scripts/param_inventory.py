@@ -75,7 +75,7 @@ def safe(fn, default=None):
 
 def jsonable(value):
     """Keep non-ASCII names intact through the runtime's json.dumps on IronPython 2.7.
-    See plugins/revit/skills/am-param-qa/scripts/param_qa.py for the reason."""
+    See scripts/param_qa.py for the reason."""
     if isinstance(value, dict):
         return dict((jsonable(k), jsonable(v)) for k, v in value.items())
     if isinstance(value, (list, tuple)):

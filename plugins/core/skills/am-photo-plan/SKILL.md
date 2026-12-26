@@ -72,11 +72,11 @@ archi-magic. Their output enters as a record, nothing more.
 2. Write the record as one JSON file. Use the format below. Put
    each doubt in `checks` as an open item.
 3. Check the record and show the open checks:
-   `python plugins/core/skills/am-photo-plan/scripts/photo_plan.py checklist --record record.json`
+   `python "<skill dir>/scripts/photo_plan.py" checklist --record record.json`
 4. Convert. For a dimensioned plan of one room (am-autocad-draw):
-   `python plugins/core/skills/am-photo-plan/scripts/photo_plan.py to-autocad --record record.json --room "Room A" --out room.json`
+   `python "<skill dir>/scripts/photo_plan.py" to-autocad --record record.json --room "Room A" --out room.json`
    For a 3D model of all rooms (am-blender-model):
-   `python plugins/core/skills/am-photo-plan/scripts/photo_plan.py to-blender --record record.json --out model.json`
+   `python "<skill dir>/scripts/photo_plan.py" to-blender --record record.json --out model.json`
 5. Hand the spec to am-autocad-draw or am-blender-model. Tell the
    user in one line that the sizes are estimates. Name the open
    checks that stay open.

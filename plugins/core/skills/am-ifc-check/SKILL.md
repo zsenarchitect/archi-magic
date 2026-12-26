@@ -26,7 +26,7 @@ IFC-Lite is an external tool. Its license is MPL-2.0. Use its CLI or its MCP ser
 
 1. Find the file. Ask the user for the path when you do not have it.
 2. Run the local check script (read only):
-   `python plugins/core/skills/am-ifc-check/scripts/ifc_check.py <file.ifc> --json`
+   `python "<skill dir>/scripts/ifc_check.py" <file.ifc> --json`
    Use `--json` when you need the counts and the findings as data. Run it without `--json` when you need a short plain-words report.
 3. Read the report. Tell the user the schema (for example IFC4), the project name, the storeys, and the counts by type.
 4. Report each problem. Start with errors, then warnings. Name the element id and the type for each problem. Do not guess a fix that changes the model.

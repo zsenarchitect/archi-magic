@@ -240,7 +240,7 @@ Use a local Navisworks XML report. Include the Item ID, Revit Element ID Quick P
 
 ## Hand off Revit warnings (issue #139)
 
-1. Run the warning triage query in `am-model-health` (see `plugins/revit/skills/am-model-health/references/warning-triage.md`) and save the full result as `warnings.json`.
+1. Run the warning triage query in `am-model-health` (see `references/warning-triage.md` in am-model-health) and save the full result as `warnings.json`.
 2. Read the active board and any archive with `read_board.py` and `"include_identity": true`.
 3. Run `python scripts/warning_board_cli.py warnings.json --board board.json --type <failure-id>`. Repeat `--type` for each reviewed type. Add `--archive archive.json` when the model has an archive board.
 4. Review the proposed issues. Each new issue records the warning count and up to 100 failing element links. The plan checks the saved project, board note and archive note before applying.

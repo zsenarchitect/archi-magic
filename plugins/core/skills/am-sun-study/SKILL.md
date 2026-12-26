@@ -54,11 +54,11 @@ drawing uses. Convert before you run the script, and say so.
 ## Run the script
 
 ```text
-python plugins/core/skills/am-sun-study/scripts/sun_study.py day --lat 40.7128 --lon -74.0060 --utc-offset -5 --date 2026-12-21
-python plugins/core/skills/am-sun-study/scripts/sun_study.py position --lat 40.7128 --lon -74.0060 --utc-offset -5 --date 2026-12-21 --time 10:00
-python plugins/core/skills/am-sun-study/scripts/sun_study.py hours --lat 40.7128 --lon -74.0060 --utc-offset -5 --date 2026-12-21 --facade-azimuth 180
-python plugins/core/skills/am-sun-study/scripts/sun_study.py hours --lat 40.7128 --lon -74.0060 --utc-offset -5 --date 2026-12-21 --sector 150,210,40
-python plugins/core/skills/am-sun-study/scripts/sun_study.py orient --lat 40.7128 --lon -74.0060 --utc-offset -5 --year 2026 --facade-azimuth 180 --facade-azimuth 90 --facade-azimuth 270 --facade-azimuth 0
+python "<skill dir>/scripts/sun_study.py" day --lat 40.7128 --lon -74.0060 --utc-offset -5 --date 2026-12-21
+python "<skill dir>/scripts/sun_study.py" position --lat 40.7128 --lon -74.0060 --utc-offset -5 --date 2026-12-21 --time 10:00
+python "<skill dir>/scripts/sun_study.py" hours --lat 40.7128 --lon -74.0060 --utc-offset -5 --date 2026-12-21 --facade-azimuth 180
+python "<skill dir>/scripts/sun_study.py" hours --lat 40.7128 --lon -74.0060 --utc-offset -5 --date 2026-12-21 --sector 150,210,40
+python "<skill dir>/scripts/sun_study.py" orient --lat 40.7128 --lon -74.0060 --utc-offset -5 --year 2026 --facade-azimuth 180 --facade-azimuth 90 --facade-azimuth 270 --facade-azimuth 0
 ```
 
 Each command prints one JSON object. The script writes no files.

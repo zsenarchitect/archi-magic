@@ -29,15 +29,15 @@ The skill reads files. It never changes a library file. It never changes the Rev
 - Read and confirm dimensions from a product PDF: use `am-markup-intake`.
 - Find empty or missing parameter values: use `am-param-qa`.
 - Change the model in any way (place an element, set a value, rename a type): use `am-safe-change`.
-- Turn a drawn 2D symbol (filled regions and detail lines) into a detail item family and replace the drawn copies: use `am-safe-change`, recipe `symbol-to-family` (`plugins/revit/skills/am-safe-change/recipes/families-and-content/symbol-to-family.md`).
+- Turn a drawn 2D symbol (filled regions and detail lines) into a detail item family and replace the drawn copies: use `am-safe-change`, recipe `symbol-to-family` (`recipes/families-and-content/symbol-to-family.md` in am-safe-change).
 - Load families in a batch, create types from a table, set a standard thumbnail view, or build a family from a PDF: this skill has no released recipe. Tell the user. Do not write your own model change. Any model change goes through `am-safe-change`.
 
 ## Loading and placing
 
 The scripts that place a family and copy parameters live in `am-model-health`. Read its `SKILL.md` and the reference files it names (`references/family-metadata-reads.md`, `references/family-type-table.md`, `references/family-formula-dependencies.md`) before you use them.
 
-- Placement: `family_placement_preview.py` builds the change preview (type reuse, loading, parameter differences). `apply_family_placement.py` places the family. `probe_family_placement.py` tests placement with a mandatory rollback in a disposable project. See "Review a family placement" and "Test family placement with mandatory rollback" in `am-model-health/references/family-metadata-reads.md`.
-- Parameter and formula transfer between families: see "Check family formula dependencies" in `am-model-health/references/family-formula-dependencies.md`, and its steps (read, review, trial, verify). `family_formula_dependencies.py` checks the formula references before the transfer.
+- Placement: `family_placement_preview.py` builds the change preview (type reuse, loading, parameter differences). `apply_family_placement.py` places the family. `probe_family_placement.py` tests placement with a mandatory rollback in a disposable project. See "Review a family placement" and "Test family placement with mandatory rollback" in `references/family-metadata-reads.md` in am-model-health.
+- Parameter and formula transfer between families: see "Check family formula dependencies" in `references/family-formula-dependencies.md` in am-model-health, and its steps (read, review, trial, verify). `family_formula_dependencies.py` checks the formula references before the transfer.
 - Loading and placing still go through `am-safe-change`: preview, confirmation, dry run, apply with Keep/Discard, verify. Live check (Revit 2026 build 26.5.10.38, pyRevit 7.0.0, IronPython 2.7.12, template copy): the library search and `read_loaded_families.py` marking work on real Autodesk sample families. The staging step of the placement, batch load and transfer chains needs Python 3.13 or newer, which was not available, so those chains are not verified. A guarded run cannot save a family, so those chains also need a saved `.rfa` file. Tell the user this.
 
 ## Before you start
@@ -63,7 +63,7 @@ The scripts that place a family and copy parameters live in `am-model-health`. R
 | `scripts/lib/family_index.py` | Terminal | Walks the folder safely, builds the index, searches it. |
 | `scripts/read_loaded_families.py` | Revit, `run_query` (read only) | Lists the loaded families and their type names. |
 
-Tests: `python -m pytest -q plugins/revit/skills/am-family-tools/tests`. The tests use synthetic files only.
+Tests: `python -m pytest -q "<skill dir>/tests"`. The tests use synthetic files only.
 
 ## House rules (all am-* skills)
 

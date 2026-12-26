@@ -115,7 +115,7 @@ Assets, one item per library asset:
    Revit: read [references/host-revit.md](references/host-revit.md).
    Rhino: read [references/host-rhino.md](references/host-rhino.md).
 2. Run the audit. Add each shared texture folder with `--texture-root`:
-   `python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py audit-materials --materials materials.json --texture-root textures`
+   `python "<skill dir>/scripts/enscape_prep.py" audit-materials --materials materials.json --texture-root textures`
 3. Show each keyword hit to the user.
    The checked keywords are `Water`, `Grass`, `Emissive`, `Glass`
    and `Chrome`. Confirm that each effect is wanted.
@@ -140,7 +140,7 @@ Revit path and Rhino path are different. Do not mix them.
 
 Then check the exported view list:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py audit-views --views views.json --prefix "ENS "`
+`python "<skill dir>/scripts/enscape_prep.py" audit-views --views views.json --prefix "ENS "`
 
 The check flags duplicate names and mixed preset links.
 A linked preset overrides the global settings in Batch Render.
@@ -160,23 +160,23 @@ first. The short form:
 
 Check one preset file for structure:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py preset-validate --preset preset.json`
+`python "<skill dir>/scripts/enscape_prep.py" preset-validate --preset preset.json`
 
 Compare two preset files, key by key:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py preset-compare --a preset-a.json --b preset-b.json`
+`python "<skill dir>/scripts/enscape_prep.py" preset-compare --a preset-a.json --b preset-b.json`
 
 Make a new preset from a sample. Change leaf values only.
 A leaf value is one end value, not a group of values.
 The script refuses a key that the sample does not have:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py preset-make --from sample.json --set <key.path>=<value> --out preset-new.json`
+`python "<skill dir>/scripts/enscape_prep.py" preset-make --from sample.json --set <key.path>=<value> --out preset-new.json`
 Use a real key path from your sample file in place of `<key.path>`.
 
 Distribute a checked preset to target folders.
 It copies the file. It never overwrites a file that is there:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py preset-distribute --preset preset-new.json --to presets-a --to presets-b`
+`python "<skill dir>/scripts/enscape_prep.py" preset-distribute --preset preset-new.json --to presets-a --to presets-b`
 
 After import in Enscape, confirm the settings by eye.
 A structural check cannot prove that Enscape reads the file well.
@@ -198,14 +198,14 @@ A structural check cannot prove that Enscape reads the file well.
 
 Check the exported asset list:
 
-`python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py audit-assets --assets assets.json`
+`python "<skill dir>/scripts/enscape_prep.py" audit-assets --assets assets.json`
 
 ## Steps: checklist before Batch Render
 
 1. Export views, materials and assets from the host.
 2. Export or pick the preset JSON file.
 3. Run the checklist:
-   `python plugins/core/skills/am-enscape-prep/scripts/enscape_prep.py checklist --views views.json --materials materials.json --preset preset.json --assets assets.json --texture-root textures`
+   `python "<skill dir>/scripts/enscape_prep.py" checklist --views views.json --materials materials.json --preset preset.json --assets assets.json --texture-root textures`
 4. Show the checklist rows to the user.
    Rows cover views, preset links, texture paths, keyword effects,
    preset structure and asset placeholders.

@@ -76,21 +76,21 @@ tests "no change" and the options against all disciplines, read-only.
    `elements` with status NEW, DEMOLISHED or UNCHANGED.
    Read [references/protocol.md](references/protocol.md) first.
 2. Start the state. Give the start counters from the first check:
-   `python plugins/revit/skills/am-coord-round/scripts/coord_round.py init --change-order co.json --out state.json --clashes 3 --code-issues 40`
+   `python "<skill dir>/scripts/coord_round.py" init --change-order co.json --out state.json --clashes 3 --code-issues 40`
    The script refuses to overwrite an existing state file.
 3. Run one round per discipline, in the order the work needs:
-   `python plugins/revit/skills/am-coord-round/scripts/coord_round.py round --state state.json --discipline structural --why "..." --fix "..." --clashes 3 --code-issues 17 --cost 1987 --log "HOLDS beam holes at 1-1/4 in"`
+   `python "<skill dir>/scripts/coord_round.py" round --state state.json --discipline structural --why "..." --fix "..." --clashes 3 --code-issues 17 --cost 1987 --log "HOLDS beam holes at 1-1/4 in"`
    Show the counters to the user after each round.
 4. Reserve cleared space as soon as a discipline clears it:
-   `python plugins/revit/skills/am-coord-round/scripts/coord_round.py zone --state state.json --owner electrical --description "cleared cable lanes above the island"`
+   `python "<skill dir>/scripts/coord_round.py" zone --state state.json --owner electrical --description "cleared cable lanes above the island"`
 5. Record plan-review comments and rejects as they arrive:
-   `python plugins/revit/skills/am-coord-round/scripts/coord_round.py review --state state.json --discipline plumbing --comment "stack crosses the footing" --reject`
+   `python "<skill dir>/scripts/coord_round.py" review --state state.json --discipline plumbing --comment "stack crosses the footing" --reject`
    Fix each one and record the fix:
-   `python plugins/revit/skills/am-coord-round/scripts/coord_round.py fix-review --state state.json --id PR-01 --note "rerouted outside the footing zone"`
+   `python "<skill dir>/scripts/coord_round.py" fix-review --state state.json --id PR-01 --note "rerouted outside the footing zone"`
 6. Check the gate at any time:
-   `python plugins/revit/skills/am-coord-round/scripts/coord_round.py status --state state.json`
+   `python "<skill dir>/scripts/coord_round.py" status --state state.json`
 7. Print the acceptance report when the gate opens:
-   `python plugins/revit/skills/am-coord-round/scripts/coord_round.py report --state state.json --out report.md`
+   `python "<skill dir>/scripts/coord_round.py" report --state state.json --out report.md`
    The report carries REV, the changes, start and final counters,
    every round, the log, the zones, the plan-review items, and the
    NEW / DEMOLISHED / UNCHANGED element lists.

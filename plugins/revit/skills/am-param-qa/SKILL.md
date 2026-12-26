@@ -179,7 +179,7 @@ The completeness check and the MISSING/EMPTY rules are adapted from `validate-pa
 
 ## Time-saved log (issue #184)
 
-After a completed audit, log the run: `python plugins/core/skills/am-doctor/scripts/time_log.py log --skill am-param-qa --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
+After a completed audit, log the run with `scripts/time_log.py` in am-doctor: `log --skill am-param-qa --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
 
 ## House rules (all am-* skills)
 

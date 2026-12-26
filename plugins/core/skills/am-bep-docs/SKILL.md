@@ -39,7 +39,7 @@ All scripts run on your own computer. Run each one from this skill's folder. Eac
 
 ## Read the BEP text first
 
-To read a BEP and compare it with model facts, use the reader in `am-markup-intake`: `plugins/core/skills/am-markup-intake/scripts/bep_document_cli.py`. See "Compare a local BIM execution plan with Revit model facts" in that skill. The reader checks. It does not edit.
+To read a BEP and compare it with model facts, use the reader `scripts/bep_document_cli.py` in am-markup-intake. See "Compare a local BIM execution plan with Revit model facts" in that skill. The reader checks. It does not edit.
 
 ## Rules
 

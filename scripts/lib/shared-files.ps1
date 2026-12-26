@@ -118,6 +118,15 @@ $AmSharedFiles = @(
     @{ Source = 'plugins/core/skills/am-model-viewer/scripts/project_page.py'; Copy = 'plugins/revit/skills/am-issue-board/scripts/project_page.py' },
     @{ Source = 'plugins/core/skills/am-markup-intake/scripts/document_tables.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/document_tables.py' },
     @{ Source = 'plugins/revit/skills/am-issue-board/scripts/issue_board.py'; Copy = 'plugins/core/skills/am-model-viewer/scripts/issue_board.py' }
+    # am-safe-change runs the preview page and the texture recipe from its own folder (an installed
+    # skill cannot read the folder of another skill).
+    @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/render-table.ps1'; Copy = 'plugins/revit/skills/am-safe-change/scripts/render-table.ps1' },
+    @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/screenshot-html.ps1'; Copy = 'plugins/revit/skills/am-safe-change/scripts/screenshot-html.ps1' },
+    @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/revit/skills/am-safe-change/scripts/lib/am-json.ps1' },
+    @{ Source = 'plugins/revit/skills/am-schedule-view/assets/viewer-template.html'; Copy = 'plugins/revit/skills/am-safe-change/assets/viewer-template.html' },
+    @{ Source = 'plugins/revit/skills/am-material-audit/scripts/read_texture_paths.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/read_texture_paths.py' },
+    @{ Source = 'plugins/revit/skills/am-material-audit/scripts/texture_report.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/texture_report.py' },
+    @{ Source = 'plugins/revit/skills/am-material-audit/scripts/lib/texture_paths.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/lib/texture_paths.py' }
 )
 
 # Shared parts (shared/README.md). Key: skill folder. Value: files or folders below shared/. A part

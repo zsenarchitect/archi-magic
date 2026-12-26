@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Units and target-file helpers for moving geometry between Revit and Rhino.
 
-Two copies: the source is plugins/revit/skills/am-revit2rhino/scripts/transfer_units.py. The copy in
-plugins/revit/skills/am-rhino2revit/scripts/ must stay byte-identical. Edit the source, then run
+Two copies: the source is scripts/transfer_units.py in am-revit2rhino. The copy in scripts/
+of am-rhino2revit must stay byte-identical. Edit the source, then run
 scripts/sync-shared-files.ps1. A test in each skill and scripts/check-skills.ps1 check
 that the two files match.
 

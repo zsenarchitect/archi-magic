@@ -106,7 +106,7 @@ The check list and the warning thresholds are adapted from `audit-model` and `li
 
 ## Time-saved log (issue #184)
 
-After a completed audit, log the run: `python plugins/core/skills/am-doctor/scripts/time_log.py log --skill am-model-health --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
+After a completed audit, log the run with `scripts/time_log.py` in am-doctor: `log --skill am-model-health --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
 
 ## House rules (all am-* skills)
 

@@ -4,12 +4,12 @@ This text moved from `SKILL.md` without change. The short rule in `SKILL.md` sti
 
 5. **Preview.** Show the preview to the user two ways:
    - Render it as a web page with the schedule viewer, then open the page:
-     `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\..\am-schedule-view\scripts\render-table.ps1" -Json <preview.json> -Out <preview.html>`
+     `powershell -NoProfile -ExecutionPolicy Bypass -File "<this skill dir>\scripts\render-table.ps1" -Json <preview.json> -Out <preview.html>`
      If that script is missing or fails, say so in one line, and continue with the chat table.
      - Open the page as `am-schedule-view` step 7 says ("Show the page"). Read that step before you open the page.
      - The Browser pane shows a local file outside the project folder as a static snapshot. A static snapshot runs no page scripts. The page then shows its plain view: the same rows as plain tables, with no sort, filter or export. It is not empty.
      - For the full page, copy the file into the project folder, or serve the folder on `127.0.0.1` and open that URL.
-     - Page tools cannot read a local-file tab. To check the page yourself, run `am-schedule-view/scripts/screenshot-html.ps1 -Page <page.html> -Out <file.png>` (see `am-schedule-view` step 7), then read the PNG. `OK` from `render-table.ps1` does not prove that the page shows rows.
+     - Page tools cannot read a local-file tab. To check the page yourself, run `<skill dir>\scripts\screenshot-html.ps1 -Page <page.html> -Out <file.png>` (see `am-schedule-view` step 7), then read the PNG. `OK` from `render-table.ps1` does not prove that the page shows rows.
    - Always also print a compact table in chat: the first 10 and last 10 changed rows, the counts (changed, unchanged, warnings) and every warning. Always show the ownership line from step 4 and, when it is not 0, the table of owners. The recipe's compute command prints this table. The preview table shows the planned change. The dry run in step 7 adds the side-effect counts: elements edited on purpose, and dependent elements Revit regenerated.
    - For a change in a plan (rooms, walls, doors, tags or a layout), also show a plan picture when a table cannot show the positions. [plan-picture.md](plan-picture.md) has the drawing script and its optional package `matplotlib`. Ask before you install it. If the recipe has its own drawing preview, use that one.
    - Before the first dry run for placement or layout, list existing elements to delete or replace by room. If a client seat count or room size conflicts with the architect's layout, ask which to keep. Preserve the existing layout until the architect approves the exact list. Save each element's type, point, rotation and offset to a restore file; record its location in the plan. If those facts cannot be read, stop before deletion.

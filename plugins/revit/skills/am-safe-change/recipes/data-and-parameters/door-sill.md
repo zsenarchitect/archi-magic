@@ -2,7 +2,7 @@
 
 Example request: "Fill the empty SILL values in the door schedule from the transition details."
 
-This recipe is the write half of the door threshold work (issue #299). The read and the plan are in `am-modeling-helpers` ([door-thresholds.md](../../../am-modeling-helpers/recipes/door-thresholds.md)). Do that recipe first. It gives `preview.json`, which has one `set_parameter` step for each door with one clear match.
+This recipe is the write half of the door threshold work (issue #299). The read and the plan are in `recipes/door-thresholds.md` in am-modeling-helpers. Do that recipe first. It gives `preview.json`, which has one `set_parameter` step for each door with one clear match.
 
 This recipe comes from an idea and one field session that stopped before any write. Read "Assumptions" before you start. Tell the user that the apply script is not verified live yet.
 
@@ -27,7 +27,7 @@ Files:
 
 ## 1. Read and plan
 
-Follow steps 1 to 5 of [door-thresholds.md](../../../am-modeling-helpers/recipes/door-thresholds.md). Stop when the preview exits with code 1 (BLOCKED).
+Follow steps 1 to 5 of `recipes/door-thresholds.md` in am-modeling-helpers. Stop when the preview exits with code 1 (BLOCKED).
 
 ## 2. Preview table
 

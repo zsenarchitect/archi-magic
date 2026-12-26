@@ -31,7 +31,7 @@ For batch work with a real AutoCAD on existing DWGs (audit, purge, DXF, plot), u
    length, the wall thickness, the doors, and the windows. Skip the questions
    when the user gives a spec file instead.
 2. Write the spec as one JSON file. Use the format below.
-3. Run the script: `python plugins/core/skills/am-autocad-draw/scripts/draw_room_plan.py --spec room.json --out plan.dxf`
+3. Run the script: `python "<skill dir>/scripts/draw_room_plan.py" --spec room.json --out plan.dxf`
 4. Show the preview. It lists the room area, the door and window counts, the
    entity counts per layer, and the plan bounds.
 5. The user checks the DXF in a viewer or in AutoCAD. When it is wrong, fix

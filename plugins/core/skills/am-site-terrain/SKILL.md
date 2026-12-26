@@ -47,9 +47,9 @@ text mesh format that most 3D programs read.
    site extent and where the building sits. Skip the questions
    when the user gives the file and the extent.
 2. Read the grid first. Show its size and height range:
-   `python plugins/core/skills/am-site-terrain/scripts/site_terrain.py info --file site.hgt`
+   `python "<skill dir>/scripts/site_terrain.py" info --file site.hgt`
 3. Convert. A full spec is the shortest path to a Blender build:
-   `python plugins/core/skills/am-site-terrain/scripts/site_terrain.py convert --file site.hgt --spec-out model.json`
+   `python "<skill dir>/scripts/site_terrain.py" convert --file site.hgt --spec-out model.json`
    Add `--out terrain.json` to get only the terrain object.
    Add that object to an existing spec by hand. Add `--obj-out
    terrain.obj` for a mesh file. Repeat outputs as needed.

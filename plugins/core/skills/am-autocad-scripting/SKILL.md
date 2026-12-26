@@ -39,7 +39,7 @@ Related skills: `am-autocad-draw` draws a new DXF with no AutoCAD. `am-model-hea
 
 1. Check Core Console: `Test-Path "C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe"`. The script picks the newest year. Stop if none exists.
 2. Ask the user for the input DWGs and a NEW output folder (AskUserQuestion). Never choose the folder yourself.
-3. Inventory: `powershell -NoProfile -ExecutionPolicy Bypass -File plugins/core/skills/am-autocad-scripting/scripts/acad-batch.ps1 -InputFolder <dir> -OutputFolder <new> -Inventory`
+3. Inventory: `powershell -NoProfile -ExecutionPolicy Bypass -File "<skill dir>/scripts/acad-batch.ps1" -InputFolder <dir> -OutputFolder <new> -Inventory`
 4. Show the table: layers, blocks with counts, xrefs (found or missing), layouts, units, extents.
 5. For a write, state the plan (mode, files, output folder). Wait for "yes". Add `-Approved`. Add `-TimeoutSec` for big files (default 300).
 6. Read `acad-batch-summary.json` in the output folder. Check each item `status`, `source_unchanged` and `log_problems`. Show the read-back to the user.
@@ -53,7 +53,7 @@ After `-ToDxf` or `-AuditPurge` finishes, write one `geometry` hand-off for `am-
 
 Run one command on a PC with AutoCAD. It proves the read-only audit on real DWG files.
 
-`powershell -NoProfile -ExecutionPolicy Bypass -File plugins/core/skills/am-autocad-scripting/scripts/qualify-dwg-audit.ps1 -AcadYear 2027`
+`powershell -NoProfile -ExecutionPolicy Bypass -File "<skill dir>/scripts/qualify-dwg-audit.ps1" -AcadYear 2027`
 
 Before the run:
 

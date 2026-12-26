@@ -156,36 +156,36 @@ project data. The numbers are estimates from the stated minutes, not
 measured time.
 
 - **Record a run** (the skills above do this; by hand only to repair a gap):
-  `python plugins/core/skills/am-doctor/scripts/time_log.py log --skill <name> --elements <n>`
-- **Settings**: `python plugins/core/skills/am-doctor/scripts/time_log.py settings` shows
+  `python "<skill dir>/scripts/time_log.py" log --skill <name> --elements <n>`
+- **Settings**: `python "<skill dir>/scripts/time_log.py" settings` shows
   the minutes per skill and the hourly cost. Set them with
   `settings --rate <n>` and `settings --skill <name> --minutes <n>`. They
   save as `hourly_cost` and `time_log_minutes` in
   `%LOCALAPPDATA%\archi-magic\settings.json`, kept local. A `--rate` or
   `--minutes` flag overrides the setting for one run.
-- **Monthly summary**: `python plugins/core/skills/am-doctor/scripts/time_log.py report`
+- **Monthly summary**: `python "<skill dir>/scripts/time_log.py" report`
 - **ROI report** (hours and cost by month, by skill and by year, with the
-  assumptions): `python plugins/core/skills/am-doctor/scripts/time_log.py roi`
-- **What-if projection**: `python plugins/core/skills/am-doctor/scripts/time_log.py what-if --skill <name> --freq <n>`
+  assumptions): `python "<skill dir>/scripts/time_log.py" roi`
+- **What-if projection**: `python "<skill dir>/scripts/time_log.py" what-if --skill <name> --freq <n>`
 
 ## Revit backup file cleanup (issue #176)
 
 Find and clean up `.0001`-style Revit backup files (`*.0001.rvt`, `*.0002.rfa`, `*.0001.rte`) in project directories.
 
-- **Dry-run scan**: `python plugins/core/skills/am-doctor/scripts/cleanup_backups.py <directory>`
-- **Safe archive**: `python plugins/core/skills/am-doctor/scripts/cleanup_backups.py <directory> --archive <archive_dir>`
-- **Confirmed delete**: `python plugins/core/skills/am-doctor/scripts/cleanup_backups.py <directory> --delete --confirm`
+- **Dry-run scan**: `python "<skill dir>/scripts/cleanup_backups.py" <directory>`
+- **Safe archive**: `python "<skill dir>/scripts/cleanup_backups.py" <directory> --archive <archive_dir>`
+- **Confirmed delete**: `python "<skill dir>/scripts/cleanup_backups.py" <directory> --delete --confirm`
 
 ## Revit turn-holder file for multi-session coordination (issue #200)
 
 Manage the local Revit turn-holder file (`%LOCALAPPDATA%\archi-magic\state\revit-turn.json`) so any session can check who holds Revit and since when without asking the coordinator:
 
 - **Check turn status (and detect stale relayed messages)**:
-  `python plugins/core/skills/am-doctor/scripts/revit_turn.py status [--message-time <iso_or_epoch>]`
+  `python "<skill dir>/scripts/revit_turn.py" status [--message-time <iso_or_epoch>]`
 - **Claim the turn before using Revit**:
-  `python plugins/core/skills/am-doctor/scripts/revit_turn.py claim --session "<name>" --task "<task>"`
+  `python "<skill dir>/scripts/revit_turn.py" claim --session "<name>" --task "<task>"`
 - **Release the turn when done or while waiting for the user**:
-  `python plugins/core/skills/am-doctor/scripts/revit_turn.py release --session "<name>"`
+  `python "<skill dir>/scripts/revit_turn.py" release --session "<name>"`
 
 ## Where to run
 

@@ -99,9 +99,9 @@ Then stop and let the responsible person decide.
 
 ## Coverage report
 
-Run the script from the repository root:
+Run the script:
 
-`python plugins/core/skills/am-are/scripts/coverage.py`
+`python "<skill dir>/scripts/coverage.py"`
 
 Add `--division PDD` to show one division only.
 Add `--json` for machine-readable output.

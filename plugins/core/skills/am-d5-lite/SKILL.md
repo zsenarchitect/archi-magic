@@ -50,11 +50,11 @@ operation, or a set that does not match, is a loud stop.
 ## Steps
 
 1. Find the connector and read its help:
-   `python plugins/core/skills/am-d5-lite/scripts/d5_lite.py probe`
+   `python "<skill dir>/scripts/d5_lite.py" probe`
    Show the version and the operation groups to the user.
    Stop when the probe stops. Report the mismatch in plain words.
 2. Check the live connection with one read operation from the probe:
-   `python plugins/core/skills/am-d5-lite/scripts/d5_lite.py check --read-operation <name>`
+   `python "<skill dir>/scripts/d5_lite.py" check --read-operation <name>`
    The name comes from the probe output. Never guess it.
    Show the scene summary to the user.
 3. Ask what to change, with AskUserQuestion. Ask for the materials,
@@ -63,10 +63,10 @@ operation, or a set that does not match, is a loud stop.
 4. Write the plan as one JSON file. Use the format below.
    Operation names and arguments come from the connector help.
 5. Check the plan. This runs nothing:
-   `python plugins/core/skills/am-d5-lite/scripts/d5_lite.py plan --plan plan.json`
+   `python "<skill dir>/scripts/d5_lite.py" plan --plan plan.json`
    Show the plan output to the user. Get approval for this plan.
 6. Run the approved plan:
-   `python plugins/core/skills/am-d5-lite/scripts/d5_lite.py run --plan plan.json --approved --report report.json`
+   `python "<skill dir>/scripts/d5_lite.py" run --plan plan.json --approved --report report.json`
 7. Show the report. It lists each step, the before and after values,
    and each render file with its channel. Say the host save reminder
    from the report in one line. When a check fails, report the

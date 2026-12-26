@@ -45,21 +45,21 @@ each object, its size in metres, and its materials.
    Skip the questions when the user gives a spec file instead.
 2. Write the spec as one JSON file. Use the format below.
 3. Show the plan first. It checks the spec and lists each part:
-   `python plugins/core/skills/am-blender-model/scripts/blender_model.py plan --spec model.json`
+   `python "<skill dir>/scripts/blender_model.py" plan --spec model.json`
 4. Build and export. Repeat `--out` for more formats, one file each:
-   `python plugins/core/skills/am-blender-model/scripts/blender_model.py build --spec model.json --out model.glb --out model.blend`
+   `python "<skill dir>/scripts/blender_model.py" build --spec model.json --out model.glb --out model.blend`
 5. Show the report. It lists the parts, the overall size, and each
    verified file. When it is wrong, fix the spec. Then build again
    with new file names. Never patch the old file.
 
 To read the Blender script before it runs, add `--dry-run`:
-`python plugins/core/skills/am-blender-model/scripts/blender_model.py build --spec model.json --out model.glb --dry-run --script-out build_model.py`
+`python "<skill dir>/scripts/blender_model.py" build --spec model.json --out model.glb --dry-run --script-out build_model.py`
 A dry run writes only the script. Blender does not start.
 
 ## Steps: inspect a model file
 
 1. Ask which file to inspect. Never guess the path.
-2. Run: `python plugins/core/skills/am-blender-model/scripts/blender_model.py inspect --file model.obj`
+2. Run: `python "<skill dir>/scripts/blender_model.py" inspect --file model.obj`
    Add `--report report.json` to keep the report as a new file.
 3. Show the object list, the sizes, and the materials. Say in one line
    when a part has no material.

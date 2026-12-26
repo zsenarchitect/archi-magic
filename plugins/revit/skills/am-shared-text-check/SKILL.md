@@ -85,12 +85,13 @@ After showing the findings, wording preview or keynote audit, write one `finding
 
 Read the notes as above. Keep notes and dictionary files private. Put accepted words and phrases in `accepted`. Put exact, case-sensitive corrections in `replacements`. For example, use `{"accepted": ["Door", "STC"], "replacements": {"Dorr": "Door"}}`.
 
-Run these commands from the plugin root. Write the files in your private work folder.
+Run these commands in your private work folder. Write the files there.
 
 ```sh
-python plugins/revit/skills/am-shared-text-check/scripts/shared_text_cli.py wording-preview notes.json rules.json > wording.preview.json
-pwsh -NoProfile -File plugins/revit/skills/am-schedule-view/scripts/render-table.ps1 -Json wording.preview.json -Out wording.preview.html
+python "<skill dir>/scripts/shared_text_cli.py" wording-preview notes.json rules.json > wording.preview.json
 ```
+
+Then run `scripts/render-table.ps1` in am-schedule-view with `-Json wording.preview.json -Out wording.preview.html`.
 
 Open the HTML preview. Check the before and after text. The preview preserves accepted wording and lists unlisted words for review. Only explicit corrections become proposals. Use an empty dictionary to run only explicit corrections. The preview contains no write steps. Use am-safe-change for any later model edit.
 
@@ -132,7 +133,7 @@ The script reads UTF-8 or BOM-marked UTF-16 tab-delimited files. Exit code 1 mea
 
 ## Time-saved log (issue #184)
 
-After a completed audit, log the run: `python plugins/core/skills/am-doctor/scripts/time_log.py log --skill am-shared-text-check --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
+After a completed audit, log the run with `scripts/time_log.py` in am-doctor: `log --skill am-shared-text-check --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
 
 ## House rules (all am-* skills)
 

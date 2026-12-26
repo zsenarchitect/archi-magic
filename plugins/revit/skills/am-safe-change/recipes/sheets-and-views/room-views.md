@@ -4,7 +4,7 @@ Example request: "Make the interior elevations for rooms 101 to 105 with the int
 
 Status: **verified live** for 8 interior elevations of 2 rooms (one room has a wall that is not at 90 degrees). Live check on a copy of the default template: Revit 2026 (build 26.5.10.38), pyRevit 7.0.0, CPython engine. The view template must not control the view scale or the far clip, or the script stops. Revit adds helper elements for each elevation (sun path, work plane grid), so the check requires the new views and markers in the added ids and allows the helpers. Not verified: sections with a cut line, a Keep/Discard click by a person.
 
-Use Revit 2026, the CPython engine and a saved project. The plan is in [docs/plans/2026-11-12-room-interior-views.md](../../../../../../docs/plans/2026-11-12-room-interior-views.md).
+Use Revit 2026, the CPython engine and a saved project. The plan is in [docs/plans/2026-11-12-room-interior-views.md](https://github.com/zsenarchitect/archi-magic/blob/main/docs/plans/2026-11-12-room-interior-views.md).
 
 Files (paths relative to the am-safe-change skill folder):
 

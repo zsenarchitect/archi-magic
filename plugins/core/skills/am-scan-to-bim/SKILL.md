@@ -50,10 +50,10 @@ structure. Say these limits before you run.
 ## Steps
 
 1. Probe the checkout:
-   `python plugins/core/skills/am-scan-to-bim/scripts/scan_to_bim.py probe`
+   `python "<skill dir>/scripts/scan_to_bim.py" probe`
    Show the result to the user. Stop when the probe stops.
 2. Inspect each scan file. This reads only:
-   `python plugins/core/skills/am-scan-to-bim/scripts/scan_to_bim.py inspect --input scan.xyz`
+   `python "<skill dir>/scripts/scan_to_bim.py" inspect --input scan.xyz`
    Show the point count, the bounding box and each warning.
    A box over 1000 units means millimetres, not metres.
    Convert first. Never guess the unit.
@@ -63,10 +63,10 @@ structure. Say these limits before you run.
 4. Write the plan as one JSON file. Use the format below.
 5. Check the plan and show the generated config. This runs
    nothing:
-   `python plugins/core/skills/am-scan-to-bim/scripts/scan_to_bim.py plan --plan plan.json`
+   `python "<skill dir>/scripts/scan_to_bim.py" plan --plan plan.json`
    Get approval for this exact plan.
 6. Run the approved plan with the Cloud2BIM Python:
-   `python plugins/core/skills/am-scan-to-bim/scripts/scan_to_bim.py run --plan plan.json --approved --python <cloud2bim python> --report report.json`
+   `python "<skill dir>/scripts/scan_to_bim.py" run --plan plan.json --approved --python <cloud2bim python> --report report.json`
 7. Show the report. Then run am-ifc-check on the output IFC.
    Show its findings. Name the missing semantics in one line:
    no MEP, stairs, furniture or structure.

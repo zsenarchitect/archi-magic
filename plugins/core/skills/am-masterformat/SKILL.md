@@ -77,8 +77,8 @@ For one item or a list, run the script. It needs Python 3 and the
 standard library only. It reads one file and writes nothing.
 
 ```text
-python plugins/core/skills/am-masterformat/scripts/classify.py "fire alarm" "casework"
-python plugins/core/skills/am-masterformat/scripts/classify.py --context "door schedule" < items.txt
+python "<skill dir>/scripts/classify.py" "fire alarm" "casework"
+python "<skill dir>/scripts/classify.py" --context "door schedule" < items.txt
 ```
 
 - Give phrases as arguments, or one phrase per line on stdin.

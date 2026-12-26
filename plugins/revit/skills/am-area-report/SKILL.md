@@ -115,7 +115,7 @@ Adapted from the `analyze-rooms` skill of [Utopia5327/claude-plugin-for-revit-bi
 Deleting an `AreaScheme` in Revit deletes every element in `AreaScheme.GetDependentElements()`, which can include placed areas that belong to **another** active area scheme.
 
 - **Run before any area scheme delete**:
-  `python plugins/revit/skills/am-area-report/scripts/area_scheme_dependents.py <schemes.json> [--out <report.json>] [--export-restore <bundle.json>]`
+  `python "<skill dir>/scripts/area_scheme_dependents.py" <schemes.json> [--out <report.json>] [--export-restore <bundle.json>]`
 - Lists each scheme's dependents by category, groups dependent `Areas` by their own `AreaScheme`, and warns with counts per scheme and level when deleting scheme X would delete areas of scheme Y.
 - When clean, reports `"No cross-scheme areas (scheme '<X>' has <N> own area(s))."` as a positive control.
 
@@ -125,7 +125,7 @@ After the report, write one `findings` hand-off when you found flagged rooms, pr
 
 ## Time-saved log (issue #184)
 
-After a completed audit, log the run: `python plugins/core/skills/am-doctor/scripts/time_log.py log --skill am-area-report --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
+After a completed audit, log the run with `scripts/time_log.py` in am-doctor: `log --skill am-area-report --elements <elements checked>`. Do not pass a model name. The log stays local and holds no project data.
 
 ## House rules (all am-* skills)
 

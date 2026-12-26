@@ -67,7 +67,7 @@ These rules come from the user in the #132 field sessions. Follow them every tim
 
 ## Door sill values from the floor finishes
 
-To fill an empty door sill (threshold) parameter with the transition detail reference (`<detail>/<sheet>`), use [recipes/door-thresholds.md](recipes/door-thresholds.md). It matches the floor finish of the From Room and the To Room to the finish pair in each transition detail name, with a code-to-word map that the user confirms. Only clear matches go to the preview. Every other door is listed with its reason (issue #299). The write is the am-safe-change [door-sill.md](../am-safe-change/recipes/data-and-parameters/door-sill.md) recipe.
+To fill an empty door sill (threshold) parameter with the transition detail reference (`<detail>/<sheet>`), use [recipes/door-thresholds.md](recipes/door-thresholds.md). It matches the floor finish of the From Room and the To Room to the finish pair in each transition detail name, with a code-to-word map that the user confirms. Only clear matches go to the preview. Every other door is listed with its reason (issue #299). The write is the `recipes/data-and-parameters/door-sill.md` recipe in am-safe-change.
 
 ## Ground against floor, before outside doors
 

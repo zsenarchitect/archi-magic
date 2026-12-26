@@ -68,7 +68,7 @@ When a fetch fails, go to the matching row at once. Do not probe for other tools
 | Error text | Do this |
 |---|---|
 | `maxContentLength size of <n> exceeded` (a PDF over the fetch size limit) | Use the file that the fetch tool saved. Run `py -3 "<skill folder>/scripts/pdf_text.py" <file> -o <text file>`. It uses `pdftotext -layout` if present, else pypdf. Say which one it used. Use `--pages 1-20` for a part. |
-| `pdftoppm is not installed` (Read on a PDF) | Do not use Read on the PDF again. Extract the text as in the row above. If you need page images, use `render-pdf-pages.ps1` in [am-markup-intake](../am-markup-intake/SKILL.md) (section "PDF pages without poppler"). |
+| `pdftoppm is not installed` (Read on a PDF) | Do not use Read on the PDF again. Extract the text as in the row above. If you need page images, use `scripts/render-pdf-pages.ps1` in am-markup-intake (section "PDF pages without poppler" of its `SKILL.md`). |
 | `Claude Code is unable to fetch from <site>` | Do not try again. Use the search result snippet. Set `access` to `not opened`. Say "snippet only" in the summary. |
 | `Too many redirects` | Do not try again. Add the first address to the table. Set `access` to `not opened`. Move on. |
 

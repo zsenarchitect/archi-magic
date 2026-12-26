@@ -229,7 +229,7 @@ From this skill's folder: `npm ci`, then `npm test` (orientation, camera mapping
 
 Build one read-only HTML page that shows audit results, a change preview, and an optional issue board. The page runs from local files. It makes no network call and cannot change a model. The Revit Keep/Discard step stays the only approval.
 
-`python plugins/core/skills/am-model-viewer/scripts/project_page.py --title "Project A" --audit <audit.json> [--audit <more.json>] [--preview <preview.json>] [--board <board.json>] [--model <model.json>] --out project.html`
+`python "<skill dir>/scripts/project_page.py" --title "Project A" --audit <audit.json> [--audit <more.json>] [--preview <preview.json>] [--board <board.json>] [--model <model.json>] --out project.html`
 
 - Pass the saved `model_health.py` result, the output of `mep_qa.py` or `dwg_cad_audit.py`, or another audit with a `findings` list. The page lists model health runs by recorded time, including runs with no warnings or errors.
 - Supply a complete change preview under `--preview`. The page accepts plain change previews and recipes that return a preview with a separate execution plan. Review-only previews retain that status. A truncated Revit result needs recovery with `get_run` before rendering.
@@ -294,7 +294,7 @@ Export creates a private snapshot at a new path. Import validates the snapshot a
 - **3D-anchored labels (`scripts/viewer_labels.py`)**:
   - **Fixed site anchor**: `{"text": "Main Entry", "position": [x, y, z]}` for site features that stay fixed across options.
   - **Category/layer bounding-box anchor**: `{"text": "Tower", "category": "Mass", "rel": [0.5, 0.5, 1.0], "offset": [0, 0, 5]}` so the label follows whichever design option is shown (`resolve_label_anchor`).
-  - **Pin tool**: click the model to capture a 3D hit point and format it with `python plugins/core/skills/am-model-viewer/scripts/viewer_labels.py <view.json> --pin x,y,z --label-text "<text>"`.
+  - **Pin tool**: click the model to capture a 3D hit point and format it with `python "<skill dir>/scripts/viewer_labels.py" <view.json> --pin x,y,z --label-text "<text>"`.
 - **Category-scoped framing**: frame the camera on named building categories or layers (`bounds_for_categories`), not on all visible objects, so a far-away site element cannot pull framing off the building.
 - **Hidden browser pane screenshots**: CSS transitions freeze while an in-app browser pane is hidden, making screenshots look dark or half-faded. Disable transitions (`* { transition: none !important; animation: none !important; }`) before capturing a screenshot.
 

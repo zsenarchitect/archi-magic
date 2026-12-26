@@ -100,7 +100,7 @@ Use `scripts/rhino_option_export.py` to list design options in a large working `
 - **Stray object crop**: drops objects below `z_min` (e.g. parked at `-500 ft`) or outside `max_radius` from the site center, and reports what was dropped (`filter_stray_objects`).
 - **Near-black layer color remap**: maps near-black layer colors (`0,0,0`) to light grey (`200,200,200`) so geometry reads cleanly in the browser (`remap_near_black_color`).
 - **Cloud-only `.3dm` files**: read cloud-only (Files On-Demand) `.3dm` files one at a time, never in parallel, and retry once if `File3dm.Read` returns `None` (`read_3dm_sequential`).
-- **Run**: `python plugins/rhino/skills/am-rhino-model-health/scripts/rhino_option_export.py <snapshot.json> [--option "<root>"] [--re-root "<short>"]`
+- **Run**: `python "<skill dir>/scripts/rhino_option_export.py" <snapshot.json> [--option "<root>"] [--re-root "<short>"]`
 - **Stop on missing render meshes (issue #317)**: with `--option`, the script stops with exit code 3 and a `STOP:` message when an object has no render mesh. It then writes no `--out` file. Fix the model first. Use `--allow-missing-mesh` only when the user accepts an export without those objects.
 
 ## House rules (all am-* skills)

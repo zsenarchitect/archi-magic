@@ -74,12 +74,12 @@ Check the separation between the uses first. That seam fails most.
   field, one scale band, a list, or a two-type comparison:
 
 ```
-python plugins/core/skills/am-typology/scripts/lookup.py hospital
-python plugins/core/skills/am-typology/scripts/lookup.py MOB --scale large
-python plugins/core/skills/am-typology/scripts/lookup.py clinic --field circulation
-python plugins/core/skills/am-typology/scripts/lookup.py --list --separation extreme
-python plugins/core/skills/am-typology/scripts/lookup.py --compare hospital clinic
-python plugins/core/skills/am-typology/scripts/lookup.py hotel --format json
+python "<skill dir>/scripts/lookup.py" hospital
+python "<skill dir>/scripts/lookup.py" MOB --scale large
+python "<skill dir>/scripts/lookup.py" clinic --field circulation
+python "<skill dir>/scripts/lookup.py" --list --separation extreme
+python "<skill dir>/scripts/lookup.py" --compare hospital clinic
+python "<skill dir>/scripts/lookup.py" hotel --format json
 ```
 
 - A name must match a type, a name, or an alias exactly. On a miss the
@@ -122,7 +122,7 @@ signals avoided.
 1. Make a blank template for the type:
 
 ```
-python plugins/core/skills/am-typology/scripts/check.py --typology hospital --template
+python "<skill dir>/scripts/check.py" --typology hospital --template
 ```
 
 2. Fill the answers file with the user. Set each check to `pass`,
@@ -132,8 +132,8 @@ python plugins/core/skills/am-typology/scripts/check.py --typology hospital --te
 3. Run the check:
 
 ```
-python plugins/core/skills/am-typology/scripts/check.py --answers answers.json
-python plugins/core/skills/am-typology/scripts/check.py --answers answers.json --format json
+python "<skill dir>/scripts/check.py" --answers answers.json
+python "<skill dir>/scripts/check.py" --answers answers.json --format json
 ```
 
 4. Read the output in order. Pattern-level results print first. Then

@@ -2,12 +2,12 @@
 
 Example request: "Find the materials with missing texture images, and repath what you can to the ACC Desktop Connector folder."
 
-Files (paths relative to the am-safe-change skill folder, except the read script, which lives in am-material-audit):
+Files (paths relative to the am-safe-change skill folder):
 
 | Step | File | Where it runs |
 |---|---|---|
-| 3 Read | `..\am-material-audit\scripts\read_texture_paths.py` | Revit, `run_query` |
-| 3 Audit | `..\am-material-audit\scripts\texture_report.py` | Terminal, CPython 3 |
+| 3 Read | `scripts/read_texture_paths.py` | Revit, `run_query` |
+| 3 Audit | `scripts/texture_report.py` (uses `scripts/lib/texture_paths.py`) | Terminal, CPython 3 |
 | 4 Compute | `scripts/texture_repath_preview.py compute` (uses `scripts/lib/texture_repath.py`) | Terminal, CPython 3 |
 | 4 Ownership | `scripts/ownership.py` + `scripts/read_ownership.py` | Terminal + Revit, `run_query` |
 | 7 Execute | `scripts/apply_texture_repath.py` | Revit, `run_modify` (dry run, then real) |
@@ -34,10 +34,10 @@ Then say the scope back in one sentence, for example: "I will audit every materi
 
 ## Step 3: read, then audit
 
-1. `run_query` with the content of `..\am-material-audit\scripts\read_texture_paths.py`. Input: `{"prefix": ""}` for every material, or `{"prefix": "<name group>"}` for one group. Save the JSON result as `read.json`.
+1. `run_query` with the content of `<skill dir>\scripts\read_texture_paths.py`. Input: `{"prefix": ""}` for every material, or `{"prefix": "<name group>"}` for one group. Save the JSON result as `read.json`.
 2. Classify the slots:
    ```powershell
-   python "<am-material-audit dir>\scripts\texture_report.py" --read read.json --out audit.json
+   python "<skill dir>\scripts\texture_report.py" --read read.json --out audit.json
    ```
    Add `--library-dir <folder>` when the Autodesk library lives somewhere other than the two Program Files homes. The audit reports each slot as `ok`, `ok_in_autodesk_library` (resolved by file name in the installed library), `file_not_found`, `empty_path`, or lists the material under unreadable assets. A stored path under the (x86) Program Files home still counts as `ok_in_autodesk_library` when the library is installed under plain Program Files: Revit finds a library texture by file name alone.
 3. Say the audit counts first: materials, slots, ok, ok in library, missing, empty, unreadable. Say the caveats: bare file names are resolved only against the installed library, not against Revit's "Additional render appearance paths" option; empty bitmap slots (most often the pattern and perforation slots of metal and plastic assets) are probably unused defaults; assets that read as empty are most often built-in system and analytical materials, and the reason is not known.

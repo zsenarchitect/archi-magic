@@ -6,9 +6,9 @@ how many objectives route to a skill, a checklist or a gap, and lists
 the checklist and gap objective numbers. It makes no code, contract
 or design judgement.
 
-    python plugins/core/skills/am-are/scripts/coverage.py
-    python plugins/core/skills/am-are/scripts/coverage.py --division PDD
-    python plugins/core/skills/am-are/scripts/coverage.py --json
+    python "<skill dir>/scripts/coverage.py"
+    python "<skill dir>/scripts/coverage.py" --division PDD
+    python "<skill dir>/scripts/coverage.py" --json
 """
 import argparse
 import json

@@ -112,7 +112,7 @@ Write the input as one JSON object. Then run the script.
 ```
 
 ```powershell
-py -3 plugins\core\skills\am-aia-contracts\scripts\gen_checklist.py input.json --out checklist.md
+py -3 "<skill dir>/scripts/gen_checklist.py" input.json --out checklist.md
 ```
 
 Fields and legal values:

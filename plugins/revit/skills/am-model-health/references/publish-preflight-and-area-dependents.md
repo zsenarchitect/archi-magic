@@ -7,7 +7,7 @@ Read this file from [SKILL.md](../SKILL.md) when the user wants preflight checks
 Run preflight checks on sheets and views in export or publish sets before exporting to PDF, DWG, or IFC:
 
 - **Run preflight**:
-  `python plugins/revit/skills/am-model-health/scripts/publish_preflight.py check --data <publish_set.json> [--out <preflight.json>]`
+  `python "<skill dir>/scripts/publish_preflight.py" check --data <publish_set.json> [--out <preflight.json>]`
 - **Preflight checks**:
   - `PRE-01 (Error)`: empty sheets with zero placed viewports.
   - `PRE-02 (Warning)`: missing title block metadata (Sheet Number, Sheet Name, Drawn By, Checked By).
@@ -18,4 +18,4 @@ Run preflight checks on sheets and views in export or publish sets before export
 
 Check whether any `AreaScheme.GetDependentElements()` list contains `Areas` belonging to a different `AreaScheme` (`AREA-DEP-01`: `"Scheme '<X>' will take <N> area(s) of scheme '<Y>' with it"`).
 
-- Run: `python plugins/revit/skills/am-area-report/scripts/area_scheme_dependents.py <schemes.json>`
+- Run `scripts/area_scheme_dependents.py` in am-area-report with `<schemes.json>`.

@@ -38,14 +38,14 @@ Comments can overturn the title and the body. A comment can say the work is done
 
 1. Fetch the repository. Read the current `main` tip.
 2. Run the inventory script (read only):
-   `python plugins/core/skills/am-backlog/scripts/backlog_inventory.py --json`
+   `python "<skill dir>/scripts/backlog_inventory.py" --json`
    It lists the open issues, the open pull requests, and the branches. Each issue and pull request carries its comment count. Each branch carries its ahead and behind counts against `main`.
 3. Do not trust an old list. Counts and states change while other people merge. Re-read the live state before you act, and again before you report.
 
 ### 2. Read each item and its comments
 
 For each open item, read the body and all comments. Use the script for one item:
-`python plugins/core/skills/am-backlog/scripts/backlog_inventory.py --comments <number>`
+`python "<skill dir>/scripts/backlog_inventory.py" --comments <number>`
 
 Then check the item against the current code. An issue can ask for work that already exists. Inspect the skills, recipes, and tests before you write code. A plan document or a ledger is a lead only. It is not proof.
 
