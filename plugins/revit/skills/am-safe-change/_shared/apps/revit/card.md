@@ -9,13 +9,14 @@
 ## Routes and operations
 
 A write route that is not in this table is not allowed.
+A read skill uses only the read rows. When a rule of the skill is stricter than this table, the rule of the skill applies.
 
 | Route | Operation | Rehearsal | Approval | Undo | Save |
 |---|---|---|---|---|---|
 | pyRevit `run_query` | read | - | - | - | - |
 | pyRevit `run_modify`, policy `ask` | elements, parameters, views, sheets | required | Keep/Discard in Revit | Revit Undo, "Agent: <title>" | the user saves or syncs |
 | pyRevit `run_modify`, policy `auto` | the same | required | yes in chat after the dry run | Revit Undo, "Agent: <title>" | the user saves or syncs |
-| pyRevit `run_modify` | definition-level change, for example a parameter group | forbidden | preview table, then as the policy says | read back; the change list can miss it | the user saves or syncs |
+| pyRevit `run_modify` | definition-level change, for example a parameter group | forbidden | preview table and a yes in chat; under `ask` also Keep/Discard | Revit Undo, "Agent: <title>", is not verified for this change; read the definitions back, because the change list can miss it | the user saves or syncs |
 | pyRevit `run_modify` | `LoadFamily` inside the project transaction | forbidden | not allowed; load the family before | can stay after a rollback | - |
 
 ## Traps

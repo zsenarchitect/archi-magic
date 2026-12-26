@@ -74,3 +74,22 @@ def test_every_ask_tool_is_in_the_rhino_card():
         if not covered:
             missing.append(tool)
     assert not missing, "add a row to shared/apps/rhino/card.md for: " + ", ".join(missing)
+
+
+@pytest.mark.parametrize("tool", ["manage_plugin_commands", "_router_quit_app",
+                                  "_router_close_listener", "_router_spawn_listener"])
+def test_rhino_forbidden_tools(tool):
+    rows = table_rows(ROOT / "shared" / "apps" / "rhino" / "card.md")
+    found = [row for row in rows if "`%s`" % tool in row[0]]
+    assert found and all(row[2].startswith("forbidden") for row in found)
+
+
+@pytest.mark.parametrize("app, phrase", [
+    ("rhino", "unless the user turned on the do-not-ask mode"),
+    ("rhino", "unless do-not-ask mode is on"),
+    ("rhino", "Pass `slot` on every call"),
+    ("rhino", "A read skill uses only the read rows"),
+    ("revit", "A read skill uses only the read rows"),
+])
+def test_card_sentences(app, phrase):
+    assert phrase in (ROOT / "shared" / "apps" / app / "card.md").read_text(encoding="utf-8")

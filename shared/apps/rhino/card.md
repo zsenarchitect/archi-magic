@@ -3,12 +3,13 @@
 ## Connect
 
 1. If the Rhino tools are missing, use am-rhino-setup first.
-2. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). If more than one Rhino is open, ask which one, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist.
-3. Claude Code asks before every `run_python` call. Empty stdout with no `AM_RESULT` line means that the script did not run (see "Commands that wait" in that page).
+2. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). Pass `slot` on every call, from the first call. If more than one Rhino is open, ask which one. If a call times out, do not run it again at once: read that page's timeout checklist.
+3. Claude Code asks before every `run_python` call, unless do-not-ask mode is on. Empty stdout with no `AM_RESULT` line means that the script did not run (see "Commands that wait" in that page).
 
 ## Routes and operations
 
 A write route that is not in this table is not allowed.
+A read skill uses only the read rows. When a rule of the skill is stricter than this table, the rule of the skill applies.
 
 | Route | Operation | Rehearsal | Approval | Undo | Save |
 |---|---|---|---|---|---|
@@ -27,20 +28,22 @@ A write route that is not in this table is not allowed.
 | rhino-mcp `set_layer_material` | the material of a layer | none | the layer and the material in chat, then yes | Undo in Rhino | the user saves before |
 | rhino-mcp `manage_plugin_commands` | any call | forbidden | not allowed; no skill uses it | - | - |
 | rhino-mcp `spawn_slot` | start a Rhino window | none | yes | - | - |
-| rhino-mcp `close_slot` | close a Rhino window | forbidden with unsaved changes | the user saves or says that the changes can go | none | - |
+| rhino-mcp `close_slot` | close a Rhino window that this session started with `spawn_slot` | forbidden with unsaved changes | the user saves or says that the changes can go | none | - |
 | rhino-mcp `install_rhino_mcp_platform` | install the Rhino 8 package; never on Rhino 9 | none | yes | - | - |
 | rhino-mcp `_router_quit_app` | quit Rhino | forbidden | not allowed; no skill uses it | - | - |
 | rhino-mcp `_router_close_listener` | close a document without saving | forbidden | not allowed; no skill uses it | - | - |
 | rhino-mcp `_router_spawn_listener` | create a document | forbidden | not allowed; no skill uses it | - | - |
 
-The permission prompt of the AI tool stays on. It is a second gate; never weaken the ask rules.
-Never start, close or stop Rhino without the user's yes.
+The permission prompt of the AI tool stays on, unless the user turned on the do-not-ask mode of am-rhino-setup in their own words. Never remove or weaken the ask rules yourself.
+Never start, close or stop the user's Rhino. Ask the user to do it. With the user's yes, you can start a slot with `spawn_slot`, and close only that slot with `close_slot`.
 
 ## Traps
 
+All sections that these traps name are in `references/rhino-gotchas.md` of the am-rhino-setup skill.
+
 - `rhino_not_installed` or `slot_not_found` after a good call usually means a stale slot name. Detail: am-rhino-setup, "Slots".
-- A call without `slot` can reach the user's Rhino (from the RhinoAI source; not tested live). Detail: am-rhino-setup, "Default slot rule".
-- A timeout does not stop Rhino. Do not send a second `run_python` to the same slot at once. Detail: am-rhino-setup, "After a timeout or a dropped call".
+- A call without `slot` can reach the user's Rhino (from the RhinoAI source; not tested live). Pass `slot` on every call, from the first call. Detail: am-rhino-setup, "Default slot rule".
+- A timeout does not stop Rhino. Do not send a second `run_python` to the same slot at once. Never run a change again before a read-only check shows that it did not run. Detail: am-rhino-setup, "After a timeout or a dropped call".
 - While a command waits at a dialog, `run_python` does not run but returns a false success. Detail: am-rhino-setup, "Commands that wait".
 - Never assume the units of a document after `open_doc`. Check them first. Detail: am-rhino-setup, "open_doc: units, tolerance and leftovers".
 - A view saved in Raytraced can hang every later open. Set every viewport to Shaded before a save. Detail: am-rhino-setup, "Raytraced hangs Rhino".

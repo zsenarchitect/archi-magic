@@ -46,7 +46,7 @@ exec(compile(src, p, "exec"), globals())
 - Use the same loader for the dry run and the real run. If you edit the file between them, run the dry run again.
 - Detail (CLI fallback, `workspace`): [references/running-scripts.md](references/running-scripts.md).
 
-Before step 1, read `_shared/apps/revit/card.md`. It gives the connection, the write routes and the common traps.
+Before step 1, read `_shared/apps/revit/card.md`. It gives the connection, the write routes and the common traps. Step 1 makes the connection calls of the card, so do not make them twice.
 
 ## The 8 steps (do all of them, in this order)
 
