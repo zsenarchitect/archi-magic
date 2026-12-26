@@ -150,8 +150,8 @@ try {
     Expect 'legitimate: sync-shared-files runs green' $r $false 'updated'
     Expect 'legitimate: check-skills green after sync' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
 
-    # p. Shared parts: folders below shared/ that a skill holds in <skill>/_shared/. The list in the
-    # repo is empty here, so each tree adds its own part to the copy of shared-files.ps1.
+    # p. Shared parts: folders below shared/ that a skill holds in <skill>/_shared/. Each tree adds
+    # its own part to the list in its copy of shared-files.ps1.
     $partSkill = 'plugins/core/skills/am-research'
     function New-PartTree([string]$name, [string]$part = 'apps/demo') {
         $t = New-Tree $name
@@ -302,6 +302,7 @@ try {
         Set-Small (Join-Path $dir 'shared/apps/demo/card.md') 'card'
         Set-Small (Join-Path $dir 'plugins/core/skills/am-research/SKILL.md') 'skill'
         Add-Content -LiteralPath (Join-Path $dir 'scripts/lib/shared-files.ps1') -Value @(
+            "`$AmSharedParts.Clear()"   # the skills on the list of the repo are not in this tree
             "`$AmSharedFiles = @(@{ Source = 'shared/apps/demo/card.md'; Copy = 'plugins/core/skills/am-research/references/one.md' })"
             "`$AmSharedParts['plugins/core/skills/am-research'] = @('apps/demo')")
         return $dir
