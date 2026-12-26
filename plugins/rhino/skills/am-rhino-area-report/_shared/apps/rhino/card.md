@@ -1,0 +1,38 @@
+# Rhino app card
+
+## Connect
+
+1. If the Rhino tools are missing, use am-rhino-setup first.
+2. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). If more than one Rhino is open, ask which one, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist.
+3. Claude Code asks before every `run_python` call. Empty stdout with no `AM_RESULT` line means that the script did not run (see "Commands that wait" in that page).
+
+## Routes and operations
+
+A write route that is not in this table is not allowed.
+
+| Route | Operation | Rehearsal | Approval | Undo | Save |
+|---|---|---|---|---|---|
+| rhino-mcp `run_python` | read | - | - | - | - |
+| rhino-mcp `run_python` | objects, layers, block content | plan only | "Apply" in chat | one undo record for each change | the user saves before; then a new version file |
+| rhino-mcp `run_python` | content of a linked block, every place | forbidden | not allowed; change the source file | an update of the link replaces it | - |
+| rhino-mcp `run_command` | a command that changes the model | none | the command text in chat, then yes | Undo, when the command makes a record | the user saves before |
+| rhino-mcp Grasshopper tools | change the canvas, bake | none | the change in chat, then yes | Undo for a bake; save a copy of the definition before | see `references/grasshopper.md` in am-rhino-setup |
+| rhino-mcp `save_doc` | save a copy | none | yes, with the full path | none; it overwrites with no warning | a new file name only |
+| rhino-mcp `open_doc` | open a file | none | yes | - | check units and tolerance after |
+| rhino-mcp `close_doc` | close a document | forbidden with unsaved changes | the user saves or says that the changes can go | none | - |
+| RhinoCode command line | script or command | none | the full text in chat, then yes; in do-not-ask mode, the rules of am-rhino-setup | Undo, when the command makes a record | the user saves before |
+| closed `.3dm`, `OpenHeadless` | write results | plan only | yes in chat | backup copy with the same SHA-256 | stop when the `.rhl` lock file exists |
+
+The permission prompt of the AI tool stays on. It is a second gate; never weaken the ask rules.
+Never start, close or stop Rhino without the user's yes.
+
+## Traps
+
+- `rhino_not_installed` or `slot_not_found` after a good call usually means a stale slot name. Detail: am-rhino-setup, "Slots".
+- A call without `slot` can reach the user's Rhino (from the RhinoAI source; not tested live). Detail: am-rhino-setup, "Default slot rule".
+- A timeout does not stop Rhino. Do not send a second `run_python` to the same slot at once. Detail: am-rhino-setup, "After a timeout or a dropped call".
+- While a command waits at a dialog, `run_python` does not run but returns a false success. Detail: am-rhino-setup, "Commands that wait".
+- Never assume the units of a document after `open_doc`. Check them first. Detail: am-rhino-setup, "open_doc: units, tolerance and leftovers".
+- A view saved in Raytraced can hang every later open. Set every viewport to Shaded before a save. Detail: am-rhino-setup, "Raytraced hangs Rhino".
+- `close_doc` without a path drops the unsaved changes (from the RhinoAI source; not tested live). Detail: am-rhino-setup, "File tools and router errors".
+- `for o in doc.Objects` skips objects on hidden layers. Detail: am-rhino-setup, "RhinoCommon gotchas".

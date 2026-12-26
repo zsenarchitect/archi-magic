@@ -28,9 +28,7 @@ exec(compile(src, p, "exec"), globals())
 
 ## Before you start
 
-1. Call `get_context`. Stop if `document` is null: ask the user to open the model.
-2. Call `get_skill("revit-scripting")` before you submit any script. Read pyRevit's `scheduling` skill if the user wants a schedule in the model instead of a report.
-3. If the pyrevit tools are missing, use am-pyrevit7-setup first.
+1. Read `_shared/apps/revit/card.md`. Then connect as it says. If the user wants a schedule in the model instead of a report, read pyRevit's `scheduling` skill.
 
 ## Steps
 

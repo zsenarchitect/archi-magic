@@ -32,15 +32,13 @@ How the script counts outlines:
   - `cross`: the outlines cross. Neither one is inside the other.
   - `around_hole`: an inner outline goes around or across a hole of its outer face or hatch.
   - `unclear`: Rhino gave no common region, but the outlines seem to overlap.
-- `shared_area_doc_units` is in document units squared. For `cross`, it is the common area of the two outlines. For `around_hole`, it is the hole area that `subtract` takes twice. For `unclear`, it is empty (`null`).
+- `shared_area_doc_units` is in document units squared. For `cross`, it is the common area of the two outlines. For `around_hole`, it is the area of the parent hole inside the inner outline. `subtract` can take this area twice. A hole of the inner outline can make the double count smaller. For `unclear`, it is empty (`null`).
 - Outlines that only share an edge are not an overlap.
 - Rhino can fail to return a common area, so the report can miss a crossing pair.
 
 ## Before you start
 
-1. If the Rhino tools are missing, use am-rhino-setup first.
-2. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). If more than one Rhino is open, ask which one, and pass its `slot`. Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). If a call times out, do not run it again at once: read that page's timeout checklist.
-3. Claude Code asks before every `run_python` call. Tell the user this script only reads the model. Empty stdout with no `AM_RESULT` line means that the script did not run (see "Commands that wait" in that page).
+1. Read `_shared/apps/rhino/card.md`. Then connect as it says. Tell the user that this script only reads the model.
 
 ## Steps
 

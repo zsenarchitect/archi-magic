@@ -46,6 +46,8 @@ exec(compile(src, p, "exec"), globals())
 - Use the same loader for the dry run and the real run. If you edit the file between them, run the dry run again.
 - Detail (CLI fallback, `workspace`): [references/running-scripts.md](references/running-scripts.md).
 
+Before step 1, read `_shared/apps/revit/card.md`. It gives the connection, the write routes and the common traps.
+
 ## The 8 steps (do all of them, in this order)
 
 1. **Context.** Call `get_context`, then `get_skill("revit-scripting")`. Write down the document title and the agent policy (and the Revit version and engine). If the user gives a short model name, list the open titles and ask, unless exactly one matches. Before each real run, call `get_context` again. If the policy changed, do not run until the user confirms it. Detail: [references/steps-1-3.md](references/steps-1-3.md).

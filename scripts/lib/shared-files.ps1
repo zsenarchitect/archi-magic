@@ -123,7 +123,11 @@ $AmSharedFiles = @(
 # Shared parts (shared/README.md). Key: skill folder. Value: files or folders below shared/. A part
 # lands at <skill>/_shared/<same path>, so a relative link between two parts works in the source and
 # in the copy. The sync script removes each file below _shared/ that no part explains.
-$AmSharedParts = [ordered]@{ }
+$AmSharedParts = [ordered]@{
+    'plugins/revit/skills/am-safe-change'       = @('apps/revit/card.md')
+    'plugins/revit/skills/am-area-report'       = @('apps/revit/card.md')
+    'plugins/rhino/skills/am-rhino-area-report' = @('apps/rhino/card.md')
+}
 
 # A junction or a symbolic link. Other reparse points (for example cloud files) are normal items.
 function Test-AmSharedLink($Item) {
