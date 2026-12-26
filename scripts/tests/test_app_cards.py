@@ -88,8 +88,9 @@ def test_rhino_forbidden_tools(tool):
     ("rhino", "unless the user turned on the do-not-ask mode"),
     ("rhino", "unless do-not-ask mode is on"),
     ("rhino", "Pass `slot` on every call"),
-    ("rhino", "A read skill uses only the read rows"),
-    ("revit", "A read skill uses only the read rows"),
+    ("rhino", "Do not remove or weaken the ask rules on your own"),
+    ("rhino", "A read skill uses no write row"),
+    ("revit", "A read skill uses no write row"),
 ])
 def test_card_sentences(app, phrase):
     assert phrase in (ROOT / "shared" / "apps" / app / "card.md").read_text(encoding="utf-8")

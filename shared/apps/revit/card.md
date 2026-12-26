@@ -9,7 +9,7 @@
 ## Routes and operations
 
 A write route that is not in this table is not allowed.
-A read skill uses only the read rows. When a rule of the skill is stricter than this table, the rule of the skill applies.
+A read skill uses no write row. When a rule of the skill is stricter than this table, the rule of the skill applies.
 
 | Route | Operation | Rehearsal | Approval | Undo | Save |
 |---|---|---|---|---|---|

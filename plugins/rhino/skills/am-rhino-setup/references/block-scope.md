@@ -38,20 +38,11 @@ If the definition has one use, there is no scope question. Change it, and report
 
 ## Step 3: read the scope from the markup
 
-| The markup says or shows | Scope |
-|---|---|
-| "typ.", "typical", "all", "every", "throughout", "U.N.O.", or the comment is on a typical detail, a typical bay or a typical floor | Every place |
-| "this", "here", "only", "at this location", or it names one room, grid or door | This place only |
-| A reason that is true at this place only, for example a column, a corner or an entrance | This place only |
-| A limit, for example "typ. at level 3" or "all bays on the north side" | That group of places |
-| The same comment on some instances, but not on all of them | Not clear. Ask. |
-| One cloud with no scope word, on a block with more than one use | Not clear. Ask. |
+Read [the scope page](../_shared/thinking/scope.md). It gives the scope words, when to ask, and the question. For a block:
 
-The words in the markup are stronger than the position of the cloud. The answer of the user is stronger than both.
-
-- **The scope is clear:** do not ask. Write the scope, the words that show it, and the counts in the preview.
-- **The scope is not clear:** ask with AskUserQuestion before you change anything. Give the count. Example: "The marked bay `<name>` is used in 24 places. Where does this change apply?" Options: **This place only (Recommended)** / **All 24 places** / **A group of places**. Ask one question for each block. When it helps, show the other places on a plan picture (`plan-picture.md`).
-- Never choose a scope in silence. Never explode a block to change one place.
+- Ask one question for each block. Example: "The marked bay `<name>` is used in 24 places. Where does this change apply?"
+- When it helps, show the other places on a plan picture (`plan-picture.md`).
+- Never explode a block to change one place.
 
 ## Step 4a: this place only, or a group
 

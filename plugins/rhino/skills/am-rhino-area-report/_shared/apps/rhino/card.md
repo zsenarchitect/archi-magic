@@ -9,7 +9,7 @@
 ## Routes and operations
 
 A write route that is not in this table is not allowed.
-A read skill uses only the read rows. When a rule of the skill is stricter than this table, the rule of the skill applies.
+A read skill uses no write row. When a rule of the skill is stricter than this table, the rule of the skill applies.
 
 | Route | Operation | Rehearsal | Approval | Undo | Save |
 |---|---|---|---|---|---|
@@ -34,7 +34,7 @@ A read skill uses only the read rows. When a rule of the skill is stricter than 
 | rhino-mcp `_router_close_listener` | close a document without saving | forbidden | not allowed; no skill uses it | - | - |
 | rhino-mcp `_router_spawn_listener` | create a document | forbidden | not allowed; no skill uses it | - | - |
 
-The permission prompt of the AI tool stays on, unless the user turned on the do-not-ask mode of am-rhino-setup in their own words. Never remove or weaken the ask rules yourself.
+The permission prompt of the AI tool stays on, unless the user turned on the do-not-ask mode of am-rhino-setup in their own words. Do not remove or weaken the ask rules on your own.
 Never start, close or stop the user's Rhino. Ask the user to do it. With the user's yes, you can start a slot with `spawn_slot`, and close only that slot with `close_slot`.
 
 ## Traps
