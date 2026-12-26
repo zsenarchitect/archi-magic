@@ -14,8 +14,8 @@ Steps:
    - Check the `skill` and the `created` time. Ask the user if the hand-off is the one they mean.
    - If `source.document` is not null, compare it with the hash of the open document id (`handoff.py` does the same hash). If it differs, tell the user. Do not continue without a yes.
 3. Pick the rows. Ask with AskUserQuestion which rows to act on. Never act on all rows without a yes.
-   - `tracker`: use the rows the user picks. Read each verbatim text from the tracker JSON in `files`. Only rows whose next step is a model change go to this skill.
+   - `tracker`: use the rows the user picks. Read each verbatim text from the tracker JSON in `files`. Also read `textVariants`, `scope` and `scopeWords`. Only rows whose next step is a model change go to this skill.
    - `findings`: the user picks the findings. `element_ids` are only a start. Read the elements again in step 3 of the 8 steps.
    - `change-set`: each item names an element, a parameter or operation, an old value and a new value. Treat the new values as a request, not as an approved change. The old values must match the model, or the row is dropped from the preview.
-4. Run the normal protocol for the chosen rows: Read, Compute, Preview, Confirm, Dry run, Apply with Keep/Discard, Verify. Choose the recipe in `recipe-index.md`. If no recipe fits, follow the rule for a change with no recipe.
+4. Run the normal protocol for the chosen rows: Clarify (step 2, with the scope page), Read, Compute, Preview, Confirm, Dry run, Apply with Keep/Discard, Verify. Choose the recipe in `recipe-index.md`. If no recipe fits, follow the rule for a change with no recipe.
 5. At the end, tell the user which rows were done, and which were left.

@@ -502,15 +502,15 @@ def test_finding_1_other_pairs():
     eq(pair(B + ", not a typical condition", TYPB)[0][0], 2, "not a typical")
 
 
-@pytest.mark.parametrize("a, b", [
-    (B + ", typ. at L3", B + ", typ. at L4"),
-    ("At level 3, " + B + ", typ.", "At level 4, " + B + ", typ."),
-    ("Level 3: " + TYPB, TYPB),
-    (B + ", typ. this floor", TYPB),
-    (B + ", typ. at LVL 3", B + ", typ. at Lvl. 4")])
-def test_finding_2_a_named_place_counts(a, b):
+@pytest.mark.parametrize("a, b, conflicts", [
+    (B + ", typ. at L3", B + ", typ. at L4", 0),
+    ("At level 3, " + B + ", typ.", "At level 4, " + B + ", typ.", 0),
+    ("Level 3: " + TYPB, TYPB, 1),
+    (B + ", typ. this floor", TYPB, 1),
+    (B + ", typ. at LVL 3", B + ", typ. at Lvl. 4", 0)])
+def test_finding_2_a_named_place_counts(a, b, conflicts):
     eq([C.scope_of(t)[0] for t in (a, b) if t != TYPB][0], "group", a)
-    gives([(a, b)], 2, 1)
+    gives([(a, b)], 2, conflicts)
 
 
 def test_finding_2_level_short_forms_agree():
@@ -582,6 +582,56 @@ def test_a_drawing_reference_stays_in_the_compare_text():
 
 def test_one_corner_never_joins_typ():
     gives([(B + ", this corner only", TYPB)], 2, 1)
+
+
+@pytest.mark.parametrize("a, b", [
+    ("Widen here only", "Widen level 3 only"), ("Widen, not typ.", "Widen, north side only"),
+    ("Lower the sill, here only", "Lower the sill, only at stair 2"),
+    ("Remove door", "Remove all doors"), ("Widen doors", "Widen doors, except 105")])
+def test_notes_for_different_places_stay_two_items(a, b):
+    eq([n for n, _ in pair(a, b)], [2, 2], "%r / %r" % (a, b))
+
+
+def test_a_word_that_names_nothing_still_agrees_with_a_noun():
+    gives([(B + ", here only", B + ", this bay only")], 1, 0)
+    gives([(B, B + ", typ.")], 1, 0)
+
+
+def test_the_item_text_is_the_wording_with_the_scope():
+    for order in ((B, TYPB), (TYPB, B)):
+        item = scoped(*order)["items"][0]
+        eq((item["text"], item["textVariants"]), (TYPB, [B]), "the summary prints only text")
+
+
+@pytest.mark.parametrize("text", [
+    "Keep all doors as is, widen this one", "Do not widen all doors, widen this one",
+    "Not all doors need closers", "This should not be typical",
+    "Remove this door (existing to remain, typ.)", "Replace all outlets in Room 105",
+    "Paint all walls in this room", "Typ. at toilet rooms only", "Typ. in this room", "Match typ. bay",
+    "Match w/ typ. detail", "Per typ. note", "Change this door to match all others"])
+def test_a_doubtful_every_is_no_scope(text):
+    eq(C.scope_of(text), ("", ""), text)
+
+
+@pytest.mark.parametrize("text, scope", [
+    ("TYP (4)", "group"), ("(TYP 3 PLACES)", "group"), ("TYP. 3 LOCATIONS", "group"),
+    ("Widen, typ.", "every"), ("Paint all walls", "every"), ("typ. at level 3", "group"),
+    ("Align with grid, typ.", "every"), ("Match existing, typ.", "every"),
+    ("Match head at typ. bay", "every"), ("TYP. RAISE SILL ELEVATION", "every"),
+    ("Widen all doors in accordance with code", "every")])
+def test_a_clear_scope_stays(text, scope):
+    eq(C.scope_of(text)[0], scope, text)
+
+
+@pytest.mark.parametrize("a, b", [
+    ("Align sill, typ. at level 3", "Align sill, typ. at level 4"),
+    ("Align sill, typ. on the north side", "Align sill, typ. on the south side")])
+def test_two_named_places_are_no_conflict(a, b):
+    gives([(a, b)], 2, 0)
+
+
+def test_a_drawing_reference_at_two_places_stays_two_items():
+    gives([("Match typ. detail at level 3", "Match typ. detail at level 4")], 2, 0)
 
 
 def test_finding_3_patterns_stay_fast():
@@ -658,7 +708,7 @@ def test_finding_8_at_all_times_is_not_a_scope():
 
 def test_a_scoped_pair_needs_the_same_other_words():
     gives([(TYPB, B + " panel, typ."), (TYPB, B + " panel")], 2, 0)
-    gives([(B + " bays, typ.", B + " bay")], 1, 0)
+    gives([(B + " bays, typ.", B + " bay")], 2, 0)
     base = {"sourceFile": "x.pdf", "page": 1, "sheet": "A101", "region": {"rect": [0.1, 0.1, 0.2, 0.2]}}
     recs = [dict(base, id="1", text=TYPB), dict(base, id="2", text=B + " panel")]
     for order in (recs, recs[::-1]):

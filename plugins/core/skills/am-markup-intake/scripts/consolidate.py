@@ -164,7 +164,9 @@ EXCEPT_RES = _rx(
     # a negated place is an exception: "typ., not at level 3"
     r"\bnot\s+(?:(?:at|on|for)\b\s*|@\s*)?(?:(?:the|this)\s+)?" + _NAMED)
 # "TYP OF 4" counts the places, so it is a group.
-COUNT_RES = _rx(_TYP + r"\)?\s*of\s+(?P<count>\d+)\b" + _NO_UNIT)
+COUNT_RES = _rx(_TYP + r"\)?\s*of\s+(?P<count>\d+)\b" + _NO_UNIT,
+                _TYP + r"\s*\(\s*(?P<count>\d+)\s*(?:(?:places?|locations?)\s*)?\)",
+                _TYP + r"\s+(?P<count>\d+)\s+(?:places|locations)\b")
 # "level 3 only". The "only" is looked for after each place, so a long list stays fast.
 _PLACE_RX = re.compile(_NAMED, re.I)
 _ONLY_AFTER = re.compile(r"\s+only\b", re.I)
@@ -189,6 +191,19 @@ EVERY_RES = _rx(
     r"\bunless\s+(?:noted\s+otherwise|otherwise\s+noted)\b",
     _ALL + r"\s+(?:(?:of\s+)?(?:the|these|those)\s+)?(?P<noun>(?:[a-z-]+\s+){0,2}?"
     r"(?:bay|door|window|room|floor|" + _PLURAL + r"))\b")
+
+# scope_of does not report a doubtful "every": then the user is asked. scope_key keeps it,
+# so the merge rules do not change.
+_KEPT_RX = re.compile(r"\bas[\s-]+is\b|\bto\s+remain\b", re.I)
+_NOT_RX = re.compile(r"\b(?:not|never|no|don't)\b", re.I)
+_COMPARE_RX = re.compile(r"(?<![\w-])(?:match(?:es|ing)?|same\s+as|per|like|w/)\s*(?:(?:the|a|an)\s+)?$", re.I)
+_LIMIT_RX = re.compile(
+    r"(?:(?<![\w-])(?:in|within|at|of)\s+(?:(?:the|this|these|each|all)\s+)?(?:[\w-]+\s+){0,2}?|\bthis\s+)"
+    r"(?:room|area|space|unit|bay|zone|corridor|lobby|stair|wing|level|floor|side)s?\b", re.I)
+_CLAUSE_END = re.compile(r"[,;!?()]|\.(?=\s|$)")
+# What a one-place note can name that is a kind of thing, not a certain place.
+_ONE_KINDS = set("""bay door window room wall unit area level side opening jamb grid sill head
+corner column mullion panel stair fixture""".split())
 
 
 # ---------------------------------------------------------------- loading
@@ -386,11 +401,21 @@ def scope_matches(text):
     return tuple(found)
 
 
+def _doubtful(text, start, end):
+    """Is the "every" word at text[start:end] negated, compared with or limited to a place?"""
+    before = _CLAUSE_END.split(text[max(0, start - 200):start])[-1]
+    after = _CLAUSE_END.split(text[end:end + 200])[0]
+    return bool(_NOT_RX.search(before) or _COMPARE_RX.search(text[max(0, start - 40):start])
+                or _LIMIT_RX.search(after))
+
+
 def scope_of(text):
     """(scope, words): "every", "group", "one" or ""; words are verbatim."""
     found = scope_matches(text)
     for scope in ("group", "one", "every"):
         spans = [span for kind, span, _, _ in found if kind == scope]
+        if scope == "every" and spans:
+            spans = [] if _KEPT_RX.search(text) else [s for s in spans if not _doubtful(text, *s)]
         if spans:
             start, end = min(spans)
             return scope, text[start:end]
@@ -420,7 +445,8 @@ def scope_key(text):
 
 def scopes_differ(a, b):
     """True when both texts have a scope and the scopes are not the same. For "every"
-    and "one", a word that names nothing ("typ.", "here only") agrees with any name."""
+    a word that names nothing ("typ.") agrees with any name. For "one" it ("here only")
+    agrees with a kind of thing ("this bay only"), not with a named place or "these"."""
     ka, kb = scope_key(a), scope_key(b)
     if not ka or not kb:
         return False
@@ -431,7 +457,8 @@ def scopes_differ(a, b):
         if scope != "group":
             x, y = x - {""}, y - {""}
             if not x or not y:
-                continue
+                if scope == "every" or (x | y) <= _ONE_KINDS:
+                    continue
         if x != y:
             return True
     return False
@@ -444,12 +471,14 @@ def strip_scope(text):
     return text
 
 
-def plain_words(text):
-    """The words of a note without its scope words: no case, punctuation or plural s."""
+def plain_words(text, singular=True):
+    """The words of a note without its scope words: no case, punctuation or (singular) plural s."""
     s = strip_scope(text or "").lower()
     for pat, rep in ABBREV:
         s = re.sub(pat, rep, s)
-    words = [_singular(w) for w in re.findall(r"[^\W\d_]+|\d+(?:\.\d+)?['\"]?|/", s)]
+    words = re.findall(r"[^\W\d_]+|\d+(?:\.\d+)?['\"]?|/", s)
+    if singular:
+        words = [_singular(w) for w in words]
     places = sorted((span, name) for scope, span, name, _ in scope_matches(text or "") if scope == "group")
     if len(places) > 1:  # "level 2 to level 3" is not "level 3 to level 2"
         words.extend(name for _, name in places)
@@ -457,11 +486,19 @@ def plain_words(text):
 
 
 def words_differ(a, b):
-    """The safe rule under all the patterns: when a note has a scope, another note
-    is the same markup only when the other words are equal."""
-    if not a or not b or not (scope_key(a) or scope_key(b)):
+    """The safe rule under all the patterns: when a note has a scope (or "typ." names a
+    drawing), another note is the same markup only when the other words are equal. When
+    only one note has a scope, a plural counts ("remove door" / "remove all doors"), and
+    a limit or an exception never joins."""
+    if not a or not b:
         return False
-    return plain_words(a) != plain_words(b)
+    ka, kb = scope_key(a), scope_key(b)
+    if not (ka or kb or _DRAWING_REF.search(a) or _DRAWING_REF.search(b)):
+        return False
+    one_side = bool(ka) != bool(kb)
+    if one_side and "group" in (ka or kb):
+        return True
+    return plain_words(a, not one_side) != plain_words(b, not one_side)
 
 
 def similar(a, b):
@@ -594,6 +631,27 @@ def content_words(t):
     return set(w for w in re.findall(r"[a-z]{4,}", norm_text(t)) if w not in STOP)
 
 
+def _place(name):
+    """(kind, ids) of a named place that can be compared with another one, else None."""
+    m = re.match(r"(level|grid) ((?:(?!thru)[a-z0-9.]+(?: |$))+)$", name)
+    if m:
+        return m.group(1), set(i.lstrip("0") for i in m.group(2).split())
+    m = re.match(r"(north|south|east|west) side$", name)
+    return ("compass side", {m.group(1)}) if m else None
+
+
+def different_places(a, b):
+    """True when two group notes name places of one kind that do not overlap (level 3, level 4)."""
+    ka, kb = scope_key(a), scope_key(b)
+    if set(ka) != {"group"} or set(kb) != {"group"}:
+        return False
+    pa = [_place(n) for names in ka.values() for n in names]
+    pb = [_place(n) for names in kb.values() for n in names]
+    if None in pa or None in pb or len(set(kind for kind, _ in pa + pb)) != 1:
+        return False
+    return not set().union(*(i for _, i in pa)) & set().union(*(i for _, i in pb))
+
+
 def conflict_reason(a, b):
     """a, b are merged items. Return a reason string or ''."""
     if norm_sheet(a["sheet"]) != norm_sheet(b["sheet"]) or not norm_sheet(a["sheet"]):
@@ -603,7 +661,8 @@ def conflict_reason(a, b):
     for x in a["members"]:
         for y in b["members"]:
             tx, ty = x.get("text"), y.get("text")
-            if scopes_differ(tx, ty) and similar(tx, ty):  # also for one reviewer
+            if scopes_differ(tx, ty) and similar(tx, ty) and not different_places(tx, ty):
+                # also for one reviewer
                 return "different scope (%s / %s)" % (scope_words(tx), scope_words(ty))
     if a["authors"] and b["authors"] and not (set(a["authors"]) ^ set(b["authors"])):
         return ""  # same reviewer(s) on both sides: a revision, not a conflict
@@ -685,6 +744,7 @@ def build_items(records):
             t = r.get("text") or ""
             if t and t not in texts:
                 texts.append(t)
+        texts.sort(key=lambda t: not scope_of(t)[0])  # the summary prints "text": keep the scope in it
         interp = [r.get("interpreted") for r in mem if r.get("interpreted")]
         best = max(mem, key=lambda r: CONF_RANK.get((r.get("confidence") or "").lower(), 0))
         conf = (best.get("confidence") or "").lower()

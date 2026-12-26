@@ -3,7 +3,7 @@
 ## Connect
 
 1. If the Rhino tools are missing, use am-rhino-setup first.
-2. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). Pass `slot` on every call, from the first call. If more than one Rhino is open, ask which one. If a call times out, do not run it again at once: read that page's timeout checklist.
+2. Confirm the document (see "Which document and slot" in `references/rhino-gotchas.md` in am-rhino-setup; `get_context` gives no document name). Run `list_slots` first, and use the slot id that it shows (slot names can change: find a slot by its pid, not by its name; see "Slots" in `references/rhino-gotchas.md` in am-rhino-setup). Pass `slot` on every call, from the first call. If the list is empty, stop and ask the user. If more than one Rhino is open, ask which one. If a call times out, do not run it again at once: read that page's timeout checklist.
 3. Claude Code asks before every `run_python` call, unless do-not-ask mode is on. Empty stdout with no `AM_RESULT` line means that the script did not run (see "Commands that wait" in that page).
 
 ## Routes and operations
