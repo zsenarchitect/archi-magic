@@ -196,14 +196,17 @@ EVERY_RES = _rx(
 # so the merge rules do not change.
 _KEPT_RX = re.compile(r"\bas[\s-]+is\b|\bto\s+remain\b", re.I)
 _NOT_RX = re.compile(r"\b(?:not|never|no|don't)\b", re.I)
-_COMPARE_RX = re.compile(r"(?<![\w-])(?:match(?:es|ing)?|same\s+as|per|like|w/)\s*(?:(?:the|a|an)\s+)?$", re.I)
+_COMPARE_RX = re.compile(r"(?<![\w-])(?:match(?:es|ing)?|same\s+as|per|like|unlike|see|from|with|w/|clear|off)"
+                         r"\s*(?:(?:the|a|an)\s+)?(?:existing\s+)?$", re.I)
 _LIMIT_RX = re.compile(
-    r"(?:(?<![\w-])(?:in|within|at|of)\s+(?:(?:the|this|these|each|all)\s+)?(?:[\w-]+\s+){0,2}?|\bthis\s+)"
-    r"(?:room|area|space|unit|bay|zone|corridor|lobby|stair|wing|level|floor|side)s?\b", re.I)
+    r"\b(?:this|these|here)\b|(?<![\w-])(?:in|within|at|of|on|along|thru|through|between|near)\s+"
+    r"(?!(?:all|each|every)\b)(?:the\s+)?(?:[\w'-]+\s+){0,2}?"
+    r"(?:room|area|space|unit|bay|zone|corridor|lobby|stair|wing|core|toilet|level|floor|side)s?\b", re.I)
+_COUNT_BEFORE = re.compile(r"(?:\(\s*\d+\s*\)|\d\)?\s+(?:places|locations))\s*$", re.I)
+_COUNT_AFTER = re.compile(r"\s*(?:x\s*\d+\b|(?:at|@)\s*\(?\d+\)?\s+(?:places|locations)\b)", re.I)
 _CLAUSE_END = re.compile(r"[,;!?()]|\.(?=\s|$)")
 # What a one-place note can name that is a kind of thing, not a certain place.
-_ONE_KINDS = set("""bay door window room wall unit area level side opening jamb grid sill head
-corner column mullion panel stair fixture""".split())
+_ONE_KINDS = set("bay door window opening jamb sill head corner column mullion panel fixture wall grid".split())
 
 
 # ---------------------------------------------------------------- loading
@@ -402,11 +405,14 @@ def scope_matches(text):
 
 
 def _doubtful(text, start, end):
-    """Is the "every" word at text[start:end] negated, compared with or limited to a place?"""
+    """Is the "every" word at text[start:end] negated, compared with, counted, limited to a place
+    or about the "others"?"""
     before = _CLAUSE_END.split(text[max(0, start - 200):start])[-1]
     after = _CLAUSE_END.split(text[end:end + 200])[0]
-    return bool(_NOT_RX.search(before) or _COMPARE_RX.search(text[max(0, start - 40):start])
-                or _LIMIT_RX.search(after))
+    ahead = text[max(0, start - 40):start]
+    return bool(_NOT_RX.search(before) or _COMPARE_RX.search(ahead) or _COUNT_BEFORE.search(ahead)
+                or _LIMIT_RX.search(after) or _COUNT_AFTER.match(text, end)
+                or re.search(r"\bothers?\b", text[start:end], re.I))
 
 
 def scope_of(text):
@@ -489,14 +495,14 @@ def words_differ(a, b):
     """The safe rule under all the patterns: when a note has a scope (or "typ." names a
     drawing), another note is the same markup only when the other words are equal. When
     only one note has a scope, a plural counts ("remove door" / "remove all doors"), and
-    a limit or an exception never joins."""
+    a group limit, an exception or an "every" with a noun ("each door") never joins."""
     if not a or not b:
         return False
     ka, kb = scope_key(a), scope_key(b)
     if not (ka or kb or _DRAWING_REF.search(a) or _DRAWING_REF.search(b)):
         return False
     one_side = bool(ka) != bool(kb)
-    if one_side and "group" in (ka or kb):
+    if one_side and ("group" in (ka or kb) or any((ka or kb).get("every", ()))):
         return True
     return plain_words(a, not one_side) != plain_words(b, not one_side)
 

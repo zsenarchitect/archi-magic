@@ -634,6 +634,39 @@ def test_a_drawing_reference_at_two_places_stays_two_items():
     gives([("Match typ. detail at level 3", "Match typ. detail at level 4")], 2, 0)
 
 
+@pytest.mark.parametrize("text", [
+    "Relocate all outlets on this wall", "Replace all hinges on this door", "Caulk all joints at this window",
+    "Tag all doors on this sheet", "Change all fixtures in men's toilet", "Widen all doors in core",
+    "Match existing typ. detail", "Widen door 105 to 3'-0\", all others OK"])
+def test_a_limit_or_comparison_leaves_no_scope(text):
+    eq(C.scope_of(text), ("", ""), text)
+
+
+@pytest.mark.parametrize("text", ["(4) TYP.", "TYP. AT (4) LOCATIONS", "TYP. X4"])
+def test_a_counted_typ_is_not_every(text):
+    check(C.scope_of(text)[0] in ("", "group"), "%r: %r" % (text, C.scope_of(text)))
+
+
+@pytest.mark.parametrize("noun", ["floor", "level", "side", "room", "unit", "area"])
+def test_here_only_does_not_join_a_whole_area(noun):
+    eq([n for n, _ in pair("Widen doors here only", "Widen doors this %s only" % noun)], [2, 2], noun)
+
+
+def test_here_only_joins_one_bay():
+    gives([("Widen here only", "Widen this bay only")], 1, 0)
+
+
+def test_each_noun_in_one_note_only_stays_apart():
+    eq([n for n, _ in pair("Widen each door", "Widen door")], [2, 2], "one door is not each door")
+
+
+@pytest.mark.parametrize("text, scope", [
+    ("Replace all door hardware", "every"), ("Lower the sill at all windows", "every"),
+    ("Typ. at each unit", "every")])
+def test_a_clear_scope_still_stays(text, scope):
+    eq(C.scope_of(text)[0], scope, text)
+
+
 def test_finding_3_patterns_stay_fast():
     # Linear patterns take under 0.1 s on 20,000 characters. A quadratic one takes seconds.
     starts = ("typ.", "typ. at", "at", "@", "all", "every", "level", "grid", "L1", "level 1,", "only", "only at",
@@ -775,7 +808,7 @@ def test_a_count_is_a_group(tail, words):
 def test_counts_differ():
     gives([(B + ", typ. of 4", B + ", typ. of 6"), (B + ", typ. of 4 at level 3", B + ", typ. of 4 at level 5")], 2, 1)
     gives([(B + ", typ. of 4", B + ", TYP OF 4")], 1, 0)
-    eq(C.scope_of(B + ", typical of this detail")[0], "every", "not a count")
+    eq(C.scope_of(B + ", typical of this detail")[0], "", "not a count, and 'this' limits it")
     eq(C.scope_of(B + ", typ. of 4 in. steel")[0], "every", "a dimension is not a count")
 
 
