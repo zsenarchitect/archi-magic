@@ -25,7 +25,7 @@
   -PowerShell   The PowerShell exe for each test. Default: powershell.exe
                 (Windows PowerShell 5.1, as CI must prove). A test of this
                 runner passes the current exe instead.
-  -TimeoutSec   Longest run for one test file. Default 600. 0 means no limit.
+  -TimeoutSec   Longest run for one test file. Default 1800. 0 means no limit.
                 A test that passes the limit is ended (its process tree only)
                 and counts as FAIL.
   -OptOutFile   Read the opt-out list from a file instead of the list below.
@@ -40,7 +40,7 @@ param(
     [string]$Root = '',
     [string]$PowerShell = 'powershell.exe',
     [switch]$ListOnly,
-    [int]$TimeoutSec = 600,
+    [int]$TimeoutSec = 1800,
     [string]$OptOutFile = ''
 )
 $ErrorActionPreference = 'Stop'

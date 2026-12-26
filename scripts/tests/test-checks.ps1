@@ -28,6 +28,7 @@ function New-Tree([string]$name) {
     return $t
 }
 function Invoke-Check([string]$script, [string]$root, [string[]]$extra = @()) {
+    $ErrorActionPreference = 'Continue'   # a child that writes to stderr gives a failed case, not a stop
     $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "scripts\$script") @extra 2>&1 | Out-String
     return @{ Code = $LASTEXITCODE; Out = $out }
 }
@@ -57,6 +58,11 @@ function Expect([string]$name, $r, [bool]$wantRed, [string]$pattern) {
     $ok = ($red -eq $wantRed) -and ($r.Out -match $pattern)
     if ($ok) { Write-Host ("PASS {0} ({1})" -f $name, $(if ($red) { 'red' } else { 'green' })) }
     else { $script:Fail++; Write-Host ("FAIL {0} : exit {1}, want {2} and /{3}/`n{4}" -f $name, $r.Code, $(if ($wantRed) { 'red' } else { 'green' }), $pattern, $r.Out) }
+}
+function Expect-Part([string]$name, [bool]$cond) {
+    $script:Cases++
+    if ($cond) { Write-Host ("PASS shared parts: {0}" -f $name) }
+    else { $script:Fail++; Write-Host ("FAIL shared parts: {0}" -f $name) }
 }
 # A moved skill changes its path in providers/shared/skills-index.md, so the index of the copied tree
 # must be rebuilt after a move (the maintainer runs scripts/build-skill-index.py after a move).
@@ -143,6 +149,253 @@ try {
     $r = Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)
     Expect 'legitimate: sync-shared-files runs green' $r $false 'updated'
     Expect 'legitimate: check-skills green after sync' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+
+    # p. Shared parts: folders below shared/ that a skill holds in <skill>/_shared/. The list in the
+    # repo is empty here, so each tree adds its own part to the copy of shared-files.ps1.
+    $partSkill = 'plugins/core/skills/am-research'
+    function New-PartTree([string]$name, [string]$part = 'apps/demo') {
+        $t = New-Tree $name
+        Set-Text (Join-Path $t 'shared\apps\demo\card.md') "# demo card`n"
+        Add-Content -LiteralPath (Join-Path $t 'scripts\lib\shared-files.ps1') -Value "`$AmSharedParts['$partSkill'] = @('$part')"
+        return $t
+    }
+
+    $t = New-PartTree 'p1'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    $copy = Join-Path $sd '_shared\apps\demo\card.md'
+    Expect 'legitimate: sync writes a shared part' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'updated   .*_shared/apps/demo/card\.md'
+    Expect 'legitimate: shared part synced -> check-skills green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+
+    Add-Content -LiteralPath $copy -Value 'drift'
+    Expect 'break: part copy changed -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : differs from shared/apps/demo/card\.md'
+    Remove-Item -LiteralPath $copy
+    Expect 'break: part copy removed -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : shared-file copy is missing'
+
+    $old = Join-Path $sd '_shared\old.md'
+    Set-Text $old 'by hand'
+    Set-Text (Join-Path $sd '_shared\gone\deep\x.md') 'by hand'
+    Copy-Item -LiteralPath (Join-Path $t 'shared\apps\demo\card.md') -Destination $copy   # a cache beside a listed file stays
+    Set-Text (Join-Path $sd '_shared\apps\demo\__pycache__\x.pyc') 'cache'
+    $mdBefore = [IO.File]::ReadAllText((Join-Path $sd 'SKILL.md'))
+    Expect 'break: file added to _shared by hand -> red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/old\.md : not on the shared parts list'
+    Expect 'legitimate: sync removes the file added by hand' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'removed   .*_shared/old\.md'
+    Expect-Part 'old file and empty folders are gone, the listed copy stays' ((-not (Test-Path -LiteralPath $old)) -and (-not (Test-Path -LiteralPath (Join-Path $sd '_shared\gone'))) -and (Test-Path -LiteralPath $copy))
+    Expect-Part 'SKILL.md is unchanged' ([IO.File]::ReadAllText((Join-Path $sd 'SKILL.md')) -ceq $mdBefore)
+    Expect-Part '__pycache__ in _shared survives a sync' (Test-Path -LiteralPath (Join-Path $sd '_shared\apps\demo\__pycache__\x.pyc'))
+    Expect 'legitimate: __pycache__ in _shared stays green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+    Remove-Item -Recurse -Force (Join-Path $sd '_shared\apps\demo\__pycache__')
+
+    # The part leaves the list: the copy goes away, the source and the rest of the skill stay.
+    Add-Content -LiteralPath (Join-Path $t 'scripts\lib\shared-files.ps1') -Value "`$AmSharedParts.Remove('$partSkill')"
+    $count = @(Get-ChildItem $t -Recurse -File -Force).Count
+    Expect 'legitimate: part removed from the list -> sync removes the copy' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'removed   .*_shared/apps/demo/card\.md'
+    Expect-Part 'only that one file is gone' ((-not (Test-Path -LiteralPath $copy)) -and (@(Get-ChildItem $t -Recurse -File -Force).Count -eq ($count - 1)))
+
+    # A missing part is an error, and sync keeps the copy that is there.
+    $t = New-PartTree 'p2'
+    $copy = Join-Path $t 'plugins\core\skills\am-research\_shared\apps\demo\card.md'
+    Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t) | Out-Null
+    Remove-Item -Recurse -Force (Join-Path $t 'shared\apps\demo')
+    Expect 'break: listed part does not exist -> sync exits 1' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $true 'MISSING SOURCE shared/apps/demo'
+    Expect 'break: listed part does not exist -> check red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'shared/apps/demo : shared-file source is missing'
+    Expect-Part 'the copy of a missing part stays' (Test-Path -LiteralPath $copy)
+
+    # A junction in or above _shared must never take a write or a delete out of the skill.
+    $t = New-PartTree 'p3'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    $out = Join-Path $Base 'p3-outside'
+    $keep = Join-Path $out 'keep.md'
+    Set-Text $keep 'keep'
+    New-Item -ItemType Directory -Force (Join-Path $sd '_shared') | Out-Null
+    $junction = Join-Path $sd '_shared\apps'
+    New-Item -ItemType Junction -Path $junction -Target $out | Out-Null
+    Expect 'break: junction in _shared -> check red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps : not on the shared parts list'
+    Expect 'legitimate: sync removes a junction before it writes' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false '(?s)removed   [^\r\n]*_shared/apps\r?\n.*updated   [^\r\n]*_shared/apps/demo/card\.md'
+    $real = Get-Item -LiteralPath $junction -Force -ErrorAction SilentlyContinue
+    Expect-Part 'junction replaced by a real folder, its target is untouched' ($real -and -not $real.LinkType -and (Test-Path -LiteralPath $keep) -and (@(Get-ChildItem $out -Recurse -Force).Count -eq 1))
+
+    Remove-Item -Recurse -Force (Join-Path $sd '_shared') -ErrorAction SilentlyContinue
+    $junction = Join-Path $sd '_shared'
+    New-Item -ItemType Junction -Path $junction -Target $out | Out-Null
+    Expect 'break: _shared is a junction -> sync refuses' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $true 'LINK IN PATH .*_shared/apps/demo/card\.md'
+    Expect-Part '_shared junction: nothing written or deleted outside' ((Test-Path -LiteralPath $keep) -and (@(Get-ChildItem $out -Recurse -Force).Count -eq 1))
+    Expect 'break: _shared is a junction -> check red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true 'a link or junction is in the path'
+    [IO.Directory]::Delete($junction)
+
+    # A list entry has one spelling. A bad entry stops sync and check before any file changes. A good
+    # part on another skill has work to do (a changed copy and an old file), so a late stop shows.
+    $t = New-PartTree 'p4'
+    $lib = Join-Path $t 'scripts\lib\shared-files.ps1'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t) | Out-Null
+    $libText = [IO.File]::ReadAllText($lib)
+    function Get-TreeState([string]$root) {
+        return (@(Get-ChildItem -LiteralPath $root -Recurse -Force | Where-Object { $_.FullName -notmatch '__pycache__' } |
+            ForEach-Object { '{0}|{1}|{2}' -f $_.FullName, $_.Length, $(if ($_.PSIsContainer) { 0 } else { $_.LastWriteTimeUtc.Ticks }) }) -join "`n")
+    }
+    $other = 'plugins/core/skills/am-are'
+    $badEntries = @(
+        @($other, './apps/demo'), @($other, 'apps\demo'), @($other, '../scripts'), @($other, 'apps//demo'),
+        @($other, 'apps/demo/'), @($other, '/apps/demo'), @($other, 'apps/./demo'), @($other, ''),
+        @("$other/", 'apps/demo'), @('plugins\core\skills\am-are', 'apps/demo'), @('plugins/core/skills/..', 'apps/demo'),
+        @('plugins/core/skills/no-such-skill', 'apps/demo'), @('plugins/core/skills/AM-ARE', 'apps/demo')
+    )
+    foreach ($e in $badEntries) {
+        Set-Text $lib ($libText + "`r`n`$AmSharedParts['$($e[0])'] = @('$($e[1])')`r`n")
+        Set-Text (Join-Path $sd '_shared\apps\demo\card.md') 'drift'
+        Set-Text (Join-Path $sd '_shared\old.md') 'by hand'
+        $before = Get-TreeState $t
+        $want = 'shared-files\.ps1 : bad entry.*' + [regex]::Escape("'$($e[0])'")
+        $label = "'$($e[0])' = '$($e[1])'"
+        Expect "break: bad entry $label -> sync exits 1" (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $true $want
+        Expect-Part "bad entry $label : sync changes no file" ((Get-TreeState $t) -ceq $before)
+        Expect "break: bad entry $label -> check red" (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true $want
+    }
+
+    # A part spelled with another case is missing, as on the file system of CI.
+    Set-Text $lib ($libText + "`r`n`$AmSharedParts['$other'] = @('apps/Demo')`r`n")
+    Expect 'break: part with the wrong case -> sync exits 1' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $true 'MISSING SOURCE shared/apps/Demo'
+
+    # A rename of only the case of a source file or folder gives a copy with the new case.
+    $t = New-PartTree 'p5' 'apps'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    function Get-SharedNames { return @(Get-ChildItem -LiteralPath (Join-Path $sd '_shared') -Recurse -Force | ForEach-Object { $_.FullName.Substring($sd.Length + 1).Replace('\', '/') }) }
+    Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t) | Out-Null
+    [IO.File]::Move((Join-Path $t 'shared\apps\demo\card.md'), (Join-Path $t 'shared\apps\demo\Card.md'))
+    Expect 'break: source file renamed by case only -> check red' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $true '_shared/apps/demo/card\.md : not on the shared parts list'
+    Expect 'legitimate: sync after a case-only file rename' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'updated   [^\r\n]*_shared/apps/demo/Card\.md'
+    Expect-Part 'the copy has the new file name on disk' ((Get-SharedNames) -ccontains '_shared/apps/demo/Card.md')
+    [IO.Directory]::Move((Join-Path $t 'shared\apps\demo'), (Join-Path $t 'shared\apps\tmp'))
+    [IO.Directory]::Move((Join-Path $t 'shared\apps\tmp'), (Join-Path $t 'shared\apps\Demo'))
+    Expect 'legitimate: sync after a case-only folder rename' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'updated   [^\r\n]*_shared/apps/Demo/Card\.md'
+    Expect-Part 'the copy has the new folder name on disk' ((Get-SharedNames) -ccontains '_shared/apps/Demo/Card.md')
+    Expect 'legitimate: check-skills green after the renames' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
+
+    # Cloud-synced folders often set ReadOnly. Sync still removes and writes.
+    $t = New-PartTree 'p6'
+    $sd = Join-Path $t 'plugins\core\skills\am-research'
+    $copy = Join-Path $sd '_shared\apps\demo\card.md'
+    Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t) | Out-Null
+    function Set-ReadOnly([string]$path) { $i = Get-Item -LiteralPath $path -Force; $i.Attributes = $i.Attributes -bor [IO.FileAttributes]::ReadOnly }
+    $ro = Join-Path $sd '_shared\ro.md'
+    Set-Text $ro 'by hand'
+    Set-ReadOnly $ro
+    Expect 'legitimate: sync removes a read-only file' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'removed   [^\r\n]*_shared/ro\.md'
+    Expect-Part 'the read-only file is gone' (-not (Test-Path -LiteralPath $ro))
+    if (Test-Path -LiteralPath $ro) { Remove-Item -LiteralPath $ro -Force }
+    $roDir = Join-Path $sd '_shared\ro-empty'
+    New-Item -ItemType Directory -Force $roDir | Out-Null
+    Set-ReadOnly $roDir
+    Expect 'legitimate: sync removes a read-only empty folder' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'unchanged [^\r\n]*_shared/apps/demo/card\.md'
+    Expect-Part 'the read-only empty folder is gone' (-not (Test-Path -LiteralPath $roDir))
+    if (Test-Path -LiteralPath $roDir) { [IO.File]::SetAttributes($roDir, [IO.FileAttributes]::Directory); [IO.Directory]::Delete($roDir) }
+    Set-Text $copy 'drift'
+    Set-ReadOnly $copy
+    Expect 'legitimate: sync writes over a read-only copy' (Invoke-Check 'sync-shared-files.ps1' $t @('-Root', $t)) $false 'updated   [^\r\n]*_shared/apps/demo/card\.md'
+
+    # Small checkouts for the sync script alone: one listed file and one part. They cost much less
+    # than a copy of the repo.
+    function New-SmallTree([string]$dir) {   # not a New-Tree copy
+        foreach ($rel in 'scripts/sync-shared-files.ps1', 'scripts/lib/shared-files.ps1') {
+            Set-Small (Join-Path $dir $rel) ([IO.File]::ReadAllText((Join-Path $Repo $rel)))
+        }
+        Set-Small (Join-Path $dir 'shared/apps/demo/card.md') 'card'
+        Set-Small (Join-Path $dir 'plugins/core/skills/am-research/SKILL.md') 'skill'
+        Add-Content -LiteralPath (Join-Path $dir 'scripts/lib/shared-files.ps1') -Value @(
+            "`$AmSharedFiles = @(@{ Source = 'shared/apps/demo/card.md'; Copy = 'plugins/core/skills/am-research/references/one.md' })"
+            "`$AmSharedParts['plugins/core/skills/am-research'] = @('apps/demo')")
+        return $dir
+    }
+    # .NET calls: [ ] in a folder name must stay literal.
+    function Set-Small([string]$path, [string]$text) {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path)) | Out-Null
+        [IO.File]::WriteAllText($path, $text, $utf8)
+    }
+    function Invoke-Sync([string]$tree) { return Invoke-Check 'sync-shared-files.ps1' $tree @('-Root', $tree) }
+    function Get-FileText([string]$dir) {
+        return (@([IO.Directory]::GetFiles($dir, '*', 'AllDirectories') | Sort-Object | ForEach-Object { '{0}|{1}' -f $_, [IO.File]::ReadAllText($_) }) -join "`n")
+    }
+    $skill = 'plugins/core/skills/am-research'
+
+    # A relative -Root means the PowerShell location, also when the process started somewhere else.
+    $a = New-SmallTree (Join-Path $Base 'r1-a')
+    $b = New-SmallTree (Join-Path $Base 'r1-b')
+    Set-Small (Join-Path $a "$skill/references/one.md") 'A old'
+    Set-Small (Join-Path $b 'shared/apps/demo/card.md') 'card B'
+    $before = Get-FileText $a
+    Push-Location -LiteralPath $a
+    $ErrorActionPreference = 'Continue'
+    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Set-Location -LiteralPath '$b'; & '.\scripts\sync-shared-files.ps1' -Root .; exit `$LASTEXITCODE" 2>&1 | Out-String
+    $r = @{ Code = $LASTEXITCODE; Out = $out }
+    $ErrorActionPreference = 'Stop'
+    Pop-Location
+    Expect 'legitimate: sync with a relative -Root' $r $false 'updated   '
+    Expect-Part 'relative -Root: no file in the other checkout changed' ((Get-FileText $a) -ceq $before)
+    Expect-Part 'relative -Root: the checkout at the location has its copies' ([IO.File]::Exists((Join-Path $b "$skill/_shared/apps/demo/card.md")) -and [IO.File]::Exists((Join-Path $b "$skill/references/one.md")))
+
+    # [ ] in the folder name: the sibling that the wildcard matches stays as it is.
+    $br = New-SmallTree (Join-Path $Base 'r2/repo[1]')
+    $sib = New-SmallTree (Join-Path $Base 'r2/repo1')
+    $sibEmpty = Join-Path $sib "$skill/_shared/empty"
+    [IO.Directory]::CreateDirectory($sibEmpty) | Out-Null
+    Set-Small (Join-Path $br "$skill/_shared/gone/x.md") 'old'
+    Set-Small (Join-Path $br 'shared/apps/demo/card.md') 'card br'
+    Expect 'legitimate: sync in a folder with [ ]' (Invoke-Sync $br) $false 'removed   [^\r\n]*_shared/gone/x\.md'
+    Expect-Part '[ ]: the own empty folder is gone and the own copy has the own text' ((-not [IO.Directory]::Exists((Join-Path $br "$skill/_shared/gone"))) -and [IO.File]::ReadAllText((Join-Path $br "$skill/references/one.md")) -ceq 'card br')
+    Expect-Part '[ ]: the sibling folder is untouched' ([IO.Directory]::Exists($sibEmpty))
+
+    # A Python cache must not keep an old folder: after a case-only rename, or when a folder became a file.
+    $t = New-SmallTree (Join-Path $Base 'r3')
+    Add-Content -LiteralPath (Join-Path $t 'scripts/lib/shared-files.ps1') -Value "`$AmSharedParts['$skill'] = @('apps')"
+    Invoke-Sync $t | Out-Null
+    $shared = Join-Path $t "$skill/_shared/apps"
+    Set-Small (Join-Path $shared 'demo/__pycache__/x.pyc') 'cache'
+    [IO.Directory]::Move((Join-Path $t 'shared/apps/demo'), (Join-Path $t 'shared/apps/tmp'))
+    [IO.Directory]::Move((Join-Path $t 'shared/apps/tmp'), (Join-Path $t 'shared/apps/Demo'))
+    Set-Small (Join-Path $t 'scripts/lib/shared-files.ps1') (([IO.File]::ReadAllText((Join-Path $t 'scripts/lib/shared-files.ps1'))) + "`$AmSharedFiles[0].Source = 'shared/apps/Demo/card.md'`r`n")
+    Expect 'legitimate: sync after a folder rename with a cache left' (Invoke-Sync $t) $false 'updated   [^\r\n]*_shared/apps/Demo/card\.md'
+    Expect-Part 'cache: the folder has the new name' (@([IO.Directory]::GetDirectories($shared) | ForEach-Object { [IO.Path]::GetFileName($_) }) -ccontains 'Demo')
+    Set-Small (Join-Path $shared 'Demo/__pycache__/x.pyc') 'cache'
+    [IO.Directory]::Delete((Join-Path $t 'shared/apps/Demo'), $true)
+    Set-Small (Join-Path $t 'shared/apps/Demo') 'now a file'
+    Set-Small (Join-Path $t 'scripts/lib/shared-files.ps1') (([IO.File]::ReadAllText((Join-Path $t 'scripts/lib/shared-files.ps1'))) + "`$AmSharedFiles[0].Source = 'shared/apps/Demo'`r`n")
+    Expect 'legitimate: sync when a part folder became a file, with a cache left' (Invoke-Sync $t) $false 'updated   [^\r\n]*_shared/apps/Demo\b'
+    Expect-Part 'cache: the folder is now the file' ([IO.File]::Exists((Join-Path $shared 'Demo')))
+
+    # Hidden and ReadOnly on a listed copy and on an old file.
+    $t = New-SmallTree (Join-Path $Base 'r4')
+    Invoke-Sync $t | Out-Null
+    $copy = Join-Path $t "$skill/_shared/apps/demo/card.md"
+    $old = Join-Path $t "$skill/_shared/old.md"
+    [IO.File]::WriteAllText($copy, 'drift')
+    Set-Small $old 'old'
+    foreach ($f in $copy, $old) { [IO.File]::SetAttributes($f, [IO.FileAttributes]'Hidden, ReadOnly') }
+    Expect 'legitimate: sync writes over a hidden copy' (Invoke-Sync $t) $false 'updated   [^\r\n]*_shared/apps/demo/card\.md'
+    Expect-Part 'hidden: the copy is written and the old file is gone' ([IO.File]::ReadAllText($copy) -ceq 'card' -and -not [IO.File]::Exists($old))
+
+    # A part spelled with another case is missing, and its old copies stay.
+    $t = New-SmallTree (Join-Path $Base 'r5')
+    Invoke-Sync $t | Out-Null
+    Add-Content -LiteralPath (Join-Path $t 'scripts/lib/shared-files.ps1') -Value "`$AmSharedParts['$skill'] = @('apps/Demo')"
+    Expect 'break: part with a case error -> sync exits 1' (Invoke-Sync $t) $true 'MISSING SOURCE shared/apps/Demo'
+    Expect-Part 'case error: the old copy stays' ([IO.File]::Exists((Join-Path $t "$skill/_shared/apps/demo/card.md")))
+
+    # A removal and a write that fail: one line each, exit 1, and the other work is done.
+    $t = New-SmallTree (Join-Path $Base 'r6')
+    $outside = Join-Path $Base 'r6-outside'
+    Set-Small (Join-Path $outside 'keep.md') 'keep'
+    $locked = Join-Path $t "$skill/_shared/locked"
+    [IO.Directory]::CreateDirectory((Join-Path $t "$skill/_shared")) | Out-Null
+    New-Item -ItemType Junction -Path $locked -Target $outside | Out-Null
+    [IO.File]::SetAttributes($locked, ([IO.File]::GetAttributes($locked) -bor [IO.FileAttributes]::ReadOnly))
+    Set-Small (Join-Path $t "$skill/_shared/old.md") 'old'
+    Set-Small (Join-Path $t "$skill/references/one.md/inside.txt") 'the copy path is a folder'
+    $r = Invoke-Sync $t
+    Expect 'break: a junction that cannot be removed -> one line, exit 1' $r $true '(?m)^FAILED [^\r\n]*_shared/locked : \S'
+    Expect 'break: a copy path that is a folder -> one line, exit 1' $r $true '(?m)^FAILED [^\r\n]*references/one\.md : \S'
+    Expect-Part 'failures: the other old file is gone and the other copy is written' ((-not [IO.File]::Exists((Join-Path $t "$skill/_shared/old.md"))) -and [IO.File]::Exists((Join-Path $t "$skill/_shared/apps/demo/card.md")))
+    Expect-Part 'failures: the link keeps its attribute and its target' ([IO.Directory]::Exists($locked) -and ([IO.File]::GetAttributes($locked) -band [IO.FileAttributes]::ReadOnly) -and [IO.File]::Exists((Join-Path $outside 'keep.md')))
+    if ([IO.Directory]::Exists($locked)) { [IO.File]::SetAttributes($locked, [IO.FileAttributes]::Directory); [IO.Directory]::Delete($locked) }
 
     # 3. Break: a skill names another with the old namespace.
     $t = New-Tree 'm3'
