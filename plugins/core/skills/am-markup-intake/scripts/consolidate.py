@@ -118,8 +118,10 @@ DIM_RE = re.compile(r"\d+\s*'\s*-?\s*\d+(?:\s*\d+/\d+)?\s*\"?|\d+(?:\.\d+)?\s*(?
 _DRAWING_NAME = (r"(?:(?!(?:at|on|for|of|in|to|with|as|per|see|and|or|where|not|all|each|every|both|"
                  r"this|these)\b)[a-z-]+\s+){0,2}?"
                  r"(?:details?|sections?|elevations?|drawings?|plans?|sheets?(?![\s-]*metal))\b")
+# "typ." with its dot after ",", ";" or "(" always tells the scope: ", typ. Detail 5 similar".
+_TYP_APART = r"(?:(?<=[,;(]typ)|(?<=[,;(]\styp)|(?<=[,;(]\s\styp))\."
 _TYP = (r"(?<![\w-])(?<!not )(?<!not a )(?<!not an )(?:typical\b(?!\s+" + _DRAWING_NAME +
-        r")|typ\b(?!\.?\s+" + _DRAWING_NAME + r")\.?)")
+        r")|typ\b(?:" + _TYP_APART + r"|(?!\.?\s+" + _DRAWING_NAME + r")\.?))")
 _ALL = r"\b(?P<s0>all|every|each(?!\s+other\b))\b(?![\w-])(?!\s+times\b)"
 _MARKER = re.compile(_TYP + "|" + _ALL, re.I)  # a named place counts only beside one of these
 _NUMBER_ID = r"[A-Z]{0,2}\d{1,3}(?:\.\d{1,2})?[A-Z]?(?![\w'])"
@@ -144,7 +146,8 @@ _NAMED = "(?:%s)" % "|".join([
     r"\bthis\s+(?:level|floor|grid|" + _SIDE + r")\b"])
 _AT = r"(?:\bat\b|\bon\b|\bfor\b|@)"
 _ONE_NOUN = (r"(?P<noun>(?:bay|door|window|room|wall|unit|one|location|area|level|floor|side|"
-             r"instance|elevation|opening|jamb|grid)s?)")
+             r"instance|elevation|opening|jamb|grid|sill|head|corner|column|mullion|panel|stair|"
+             r"fixture)s?)")
 _STOP_WORD = r"(?!(?:as|per|in|on|to|and|for|with|where|see|not|at|typ|typical|unless|except)\b)"
 _WORD = _STOP_WORD + r"[\w-]+"
 _PLURAL = (r"(?!(?:this|as|is|its|us|was|has|does|yes|thus|plus|unless|across|always|times|"

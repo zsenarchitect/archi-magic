@@ -541,12 +541,34 @@ def test_a_drawing_reference_joins_the_note_for_one_jamb():
         eq(C.consolidate(order)["items"][0]["scope"], "one", "the item keeps the narrow scope")
 
 
+@pytest.mark.parametrize("text, scope", [
+    ("Widen, typ. Detail 5 similar", "every"), ("WIDEN, TYP. DETAIL 5 SIM.", "every"),
+    ("Widen (typ.) Detail 5 similar", "every"), ("Widen (typ. Detail 5 similar)", "every"),
+    ("Fix sill; typ. Section 3 similar", "every"), ("Widen,typ. Detail 5 similar", "every"),
+    ("Match typ. detail 5/A-501", ""), ("See typical detail", ""), ("Widen, typical detail", ""),
+    ("Widen, typ detail 5", ""), ("Widen, not typ. Detail 5 similar", "one"),
+    ("this sill only", "one"), ("this head only", "one"), ("this corner only", "one"),
+    ("this column only", "one"), ("this mullion only", "one"), ("this panel only", "one"),
+    ("this stair only", "one"), ("this fixture only", "one")])
+def test_typ_after_a_comma_and_more_nouns_for_one_place(text, scope):
+    eq(C.scope_of(text)[0], scope, text)
+
+
+def test_typ_before_a_new_sentence_still_conflicts_with_one_bay():
+    gives([("Widen, typ. Detail 5 similar", "Widen, this bay only. Detail 5 similar")], 2, 1)
+
+
+def test_one_corner_never_joins_typ():
+    gives([(B + ", this corner only", TYPB)], 2, 1)
+
+
 def test_finding_3_patterns_stay_fast():
     # Linear patterns take under 0.1 s on 20,000 characters. A quadratic one takes seconds.
     starts = ("typ.", "typ. at", "at", "@", "all", "every", "level", "grid", "L1", "level 1,", "only", "only at",
               "only this", "this", "not", "not at", "non", "each", "at each", "typ. of", "typ of 4", "third", "3rd",
               "level 3", "only on", "except", "every other", "unless", "north", "typ. level 1 and",
-              "typical", "typ. wall", "typical wall a", "typ. sheet")
+              "typical", "typ. wall", "typical wall a", "typ. sheet",
+              ", typ.", "(typ.", "; typ. wall")
     fills = ("a ", "1,", "all ", "the ", "except ", "typ. level 1 ", "L1,", "level 3 ", "typ of ", "-")
     cases = [(start, fill) for start in starts for fill in (" ", ",")]
     cases += [(start, fill) for start in ("typ.", "level", "L1", "only") for fill in fills]
