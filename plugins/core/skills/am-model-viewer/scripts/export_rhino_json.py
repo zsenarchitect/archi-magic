@@ -11,7 +11,7 @@ GUID string IDs) and prints one `AM_RESULT ` JSON summary line when run in Rhino
 Optional inputs when run in Rhino: set `INPUTS = {...}` before executing this script:
   out_path         output JSON path (default: temp dir am-model-viewer/<title>.json)
   privacy          "private" (default, local page) or "public" (stripped + read-back check)
-  option_root      optional top-level layer root name to export (reuses rhino_option_export)
+  option_root      optional top-level layer root name to export
   categories       optional list of leaf layer/category names to include
   category_map     optional dict mapping layer full path or leaf name -> category name
   max_elements     cap on exported elements (default 5000)
@@ -33,7 +33,6 @@ Optional inputs when run in Rhino: set `INPUTS = {...}` before executing this sc
   allow_fallback_mesh  bool; mesh Breps/Extrusions/SubDs via CreateFromBrep when no render mesh (default True)
 """
 
-import importlib.util
 import json
 import math
 import os
@@ -343,32 +342,7 @@ class PublicExportViolationError(ValueError):
 
 
 def _load_option_export_helpers():
-    """Import visibility/color/stray helpers from rhino_option_export.py when available."""
-    here = globals().get("__file__")
-    if here:
-        candidate = os.path.normpath(
-            os.path.join(
-                os.path.dirname(os.path.abspath(here)),
-                "..",
-                "..",
-                "am-rhino-model-health",
-                "scripts",
-                "rhino_option_export.py",
-            )
-        )
-        if os.path.isfile(candidate):
-            try:
-                spec = importlib.util.spec_from_file_location("_am_rhino_option_export", candidate)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    return (
-                        mod.effective_layer_visibility,
-                        mod.remap_near_black_color,
-                        mod.filter_stray_objects,
-                    )
-            except Exception:
-                pass
+    """Return the local visibility, color and stray-object helpers."""
 
     def _effective_layer_visibility(layers):
         by_id = {}
@@ -1107,7 +1081,7 @@ def build_rhino_export(
         "deadline": 0,
     }
 
-    # Optional stray-object crop reusing rhino_option_export.filter_stray_objects.
+    # Optional stray-object crop (filter_stray_objects).
     stray_ids = set()
     if z_min is not None or max_radius is not None:
         bbox_records = []

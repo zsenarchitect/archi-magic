@@ -267,7 +267,7 @@ def run_preview(tmp_path, response, intent):
     source, request = tmp_path / "read.json", tmp_path / "intent.json"
     source.write_text(json.dumps({"response": {"status": "ok", "result": response}}))
     request.write_text(json.dumps(intent))
-    planner = SCRIPT.parents[2] / "am-safe-change" / "scripts" / "family_preview_plan.py"
+    planner = SCRIPT.with_name("family_preview_plan.py")
     return subprocess.run([sys.executable, str(planner), str(source), str(request)], capture_output=True, text=True)
 
 
@@ -311,7 +311,9 @@ def test_review_camera_and_deny_reuse_without_saved_family_receipt(host, tmp_pat
 
 def apply_preview(doc, plan):
     script = SCRIPT.with_name("apply_family_preview.py")
-    return runpy.run_path(str(script), init_globals={"doc": doc, "inputs": {"preview": plan}})["result"]
+    result = runpy.run_path(str(script), init_globals={"doc": doc, "inputs": {"preview": plan}})
+    assert Path(result["preview"].__file__).parent == SCRIPT.parent
+    return result["result"]
 
 
 def test_writer_validates_run_scope_and_reads_kept_thumbnail_independently(host, tmp_path):
@@ -323,7 +325,7 @@ def test_writer_validates_run_scope_and_reads_kept_thumbnail_independently(host,
     assert view["id"] == "56" and view["uid"] == "new-view"
     assert [txn.state for txn in doc.transactions] == ["committed"]
     assert doc.ActiveView.Id.Value == 55
-    planner = SCRIPT.parents[2] / "am-safe-change" / "scripts" / "family_preview_plan.py"
+    planner = SCRIPT.with_name("family_preview_plan.py")
     record_path, plan_path, fresh_path = [tmp_path / name for name in ("run.json", "plan.json", "fresh.json")]
     changes = {"added_count": 1, "deleted_count": 0, "deleted": [], "modified_count": 0, "modified": [],
                "added": [{"id": 56}], "by_category": {"Views": 1}}

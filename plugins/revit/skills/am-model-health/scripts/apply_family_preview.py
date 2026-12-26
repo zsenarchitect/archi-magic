@@ -11,7 +11,7 @@ from System import Int64
 import read_family_preview as reader
 
 scripts = os.path.dirname(os.path.abspath(reader.__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(scripts)), "am-safe-change", "scripts"))
+sys.path.insert(0, scripts)
 import family_preview_plan as preview
 
 

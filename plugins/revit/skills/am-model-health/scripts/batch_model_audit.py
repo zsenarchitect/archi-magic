@@ -131,7 +131,7 @@ def prepare(directory, workspace, year):
                            "device": before.st_dev, "inode": before.st_ino})
 
         scripts = Path(__file__).resolve().parent
-        audit_sources = [scripts / AUDITS[0], scripts.parents[1] / "am-param-qa" / "scripts" / AUDITS[1]]
+        audit_sources = [scripts / name for name in AUDITS]
         audit_sha = {}
         for source in [*audit_sources, scripts / "read_batch_models.py"]:
             data = source.read_bytes()

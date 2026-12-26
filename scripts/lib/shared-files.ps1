@@ -127,6 +127,16 @@ $AmSharedFiles = @(
     @{ Source = 'plugins/revit/skills/am-material-audit/scripts/read_texture_paths.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/read_texture_paths.py' },
     @{ Source = 'plugins/revit/skills/am-material-audit/scripts/texture_report.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/texture_report.py' },
     @{ Source = 'plugins/revit/skills/am-material-audit/scripts/lib/texture_paths.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/lib/texture_paths.py' }
+    # Modules that a script imports from its own folder: the family thumbnail writer and the batch audit
+    # (am-model-health), and the MEP route trial preflight (am-safe-change).
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/family_preview_plan.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/family_preview_plan.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/focus_view_preview.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/focus_view_preview.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/view_side_elements.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/view_side_elements.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/lib/run_record.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/lib/run_record.py' },
+    @{ Source = 'plugins/revit/skills/am-safe-change/scripts/lib/side_effects.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/lib/side_effects.py' },
+    @{ Source = 'plugins/revit/skills/am-param-qa/scripts/param_qa.py'; Copy = 'plugins/revit/skills/am-model-health/scripts/param_qa.py' },
+    @{ Source = 'plugins/revit/skills/am-issue-board/scripts/read_mep.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/read_mep.py' },
+    @{ Source = 'plugins/revit/skills/am-issue-board/scripts/issue_board.py'; Copy = 'plugins/revit/skills/am-safe-change/scripts/issue_board.py' }
 )
 
 # Shared parts (shared/README.md). Key: skill folder. Value: files or folders below shared/. A part

@@ -69,7 +69,7 @@ def read_owner_types(args):
 
 def test_installed_bridge_entry_binds_review_and_fresh_evidence(reviewed_fixture, monkeypatch):
     _, args, _, document = reviewed_fixture
-    issue_scripts = SCRIPTS.parents[1] / "am-issue-board" / "scripts"
+    issue_scripts = SCRIPTS
     reader = NS(__file__=str(issue_scripts / "read_mep.py"), run_query=read_owner_types(args),
                 ib=NS(__file__=str(issue_scripts / "issue_board.py")))
     monkeypatch.setitem(sys.modules, "read_mep", reader)

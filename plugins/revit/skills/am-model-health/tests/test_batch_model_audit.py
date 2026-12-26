@@ -3,6 +3,7 @@ import json
 import os
 import runpy
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -33,6 +34,21 @@ def batch(tmp_path):
     assert result.returncode == 0, result.stderr
     plan_path.write_text(result.stdout)
     return root, workspace, plan_path, json.loads(result.stdout)
+
+
+def test_a_lone_skill_folder_stages_its_own_audit_sources(tmp_path):
+    lone = tmp_path / "lone" / "scripts"
+    shutil.copytree(SCRIPTS, lone, ignore=shutil.ignore_patterns("__pycache__"))
+    root = tmp_path / "sources"
+    root.mkdir()
+    (root / "A.rvt").write_bytes(b"disposable fixture")
+    result = subprocess.run(
+        [sys.executable, str(lone / "batch_model_audit.py"), "prepare", str(root),
+         "--workspace", str(tmp_path / "work"), "--revit", "2026"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "work" / "param_qa.py").read_bytes() == (lone / "param_qa.py").read_bytes()
 
 
 def fake_host(monkeypatch, *, close_fails=False, workshared=False, partial=False,

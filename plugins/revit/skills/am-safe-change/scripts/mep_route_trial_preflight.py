@@ -18,7 +18,7 @@ TRANSACTION_NAME = "Test reviewed MEP route"
 
 
 def installed_reader():
-    scripts = Path(route_preview.__file__).resolve().parents[2] / "am-issue-board" / "scripts"
+    scripts = Path(route_preview.__file__).resolve().parent
     sys.path.insert(0, str(scripts))
     try:
         reader = importlib.import_module("read_mep")
