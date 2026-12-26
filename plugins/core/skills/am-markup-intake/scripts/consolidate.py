@@ -39,11 +39,11 @@ Rules (deterministic; no text is ever rewritten):
            abbreviations like Rm -> room). Every verbatim variant and every
            source is kept.
   Scope    "typ.", "this bay only", "typ. at level 3" set the scope of a note:
-           every, one or group. "typical" before a drawing name
-           ("typical detail") gives no scope. When a note has a scope, (b)
-           and (c) need the other words to be equal, not only similar. Only
-           (a) can join notes with different scopes. An item takes the scope
-           of the first member that has one (fields scope, scopeWords).
+           every, one or group. "typical" in a reference to a drawing ("match
+           typical detail") gives no scope. When a note has a scope, (b) and
+           (c) need the other words to be equal, not only similar. Only (a)
+           can join notes with different scopes. An item takes the scope of
+           the first member that has one (fields scope, scopeWords).
   Replies  A record with inReplyTo attaches to its parent item as a reply.
   Kind     From the record; else "?" or verify/confirm/clarify/check/why -> question,
            FYI/note:/for info -> fyi, else change.
@@ -114,14 +114,13 @@ DIM_RE = re.compile(r"\d+\s*'\s*-?\s*\d+(?:\s*\d+/\d+)?\s*\"?|\d+(?:\.\d+)?\s*(?
 
 # Scope words. "typ." and "all" say every place, "only" says one place. A named place
 # or an exception says a group. Each pattern must stay fast on a long run of spaces.
-# "typical detail" or "typical wall section" names a drawing: no scope from that "typical".
-_DRAWING_NAME = (r"(?:(?!(?:at|on|for|of|in|to|with|as|per|see|and|or|where|not|all|each|every|both|"
-                 r"this|these)\b)[a-z-]+\s+){0,2}?"
-                 r"(?:details?|sections?|elevations?|drawings?|plans?|sheets?(?![\s-]*metal))\b")
-# "typ." with its dot after ",", ";" or "(" always tells the scope: ", typ. Detail 5 similar".
-_TYP_APART = r"(?:(?<=[,;(]typ)|(?<=[,;(]\styp)|(?<=[,;(]\s\styp))\."
-_TYP = (r"(?<![\w-])(?<!not )(?<!not a )(?<!not an )(?:typical\b(?!\s+" + _DRAWING_NAME +
-        r")|typ\b(?:" + _TYP_APART + r"|(?!\.?\s+" + _DRAWING_NAME + r")\.?))")
+_TYP = r"(?<![\w-])(?<!not )(?<!not a )(?<!not an )(?:typical\b|typ\b\.?)"
+# "match typ. detail": "typ." names a drawing only after a reference word and before a drawing
+# name. Elsewhere it tells the scope: "typ. raise sill elevation".
+_DRAWING_REF = re.compile(
+    r"\b(?:match(?:es|ing)?|see|per|as|like|follow(?:s|ing)?|use|reference|ref\b\.?|to|with|from|in|on)\s+"
+    r"(?:(?:the|a|an)\s+)?(?P<typ>typical\b|typ\b\.?)\s+(?:[a-z/-]+\s+){0,2}?"
+    r"(?:detail|dtl|det|section|sect|sec|elevation|elev|drawing|dwg|plan|sheet(?!s?[\s-]*metal))s?\b", re.I)
 _ALL = r"\b(?P<s0>all|every|each(?!\s+other\b))\b(?![\w-])(?!\s+times\b)"
 _MARKER = re.compile(_TYP + "|" + _ALL, re.I)  # a named place counts only beside one of these
 _NUMBER_ID = r"[A-Z]{0,2}\d{1,3}(?:\.\d{1,2})?[A-Z]?(?![\w'])"
@@ -346,6 +345,9 @@ def scope_matches(text):
     A later pattern does not match inside an earlier match."""
     rest = text or ""
     found = []
+    for m in _DRAWING_REF.finditer(rest):  # no scope word matches the "typ." of a drawing name
+        start, end = m.span("typ")
+        rest = rest[:start] + "\x00" * (end - start) + rest[end:]
 
     def take(rx):
         nonlocal rest

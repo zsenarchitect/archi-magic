@@ -522,6 +522,15 @@ def test_finding_2_level_short_forms_agree():
     ("Match the typical detail", ""), ("Match typ. detail", ""), ("See typical details", ""),
     ("Match the typical section", ""), ("Match typical sections", ""), ("Match the typical elevation", ""),
     ("Match typical elevations", ""), ("Refer to typical drawing", ""), ("Refer to typical drawings", ""),
+    ("MATCH TYP. DTL.", ""), ("Match typ. sect.", ""), ("Match typ. dwg", ""), ("Matching typ. det.", ""),
+    ("Match the typical head/jamb detail", ""), ("Per typ. wall section", ""), ("Follows typ. sec", ""),
+    ("Similar to typ. elev", ""), ("Ref. typ. dwgs", ""), ("Use a typical detail", ""),
+    ("Match typ. detail 5/A-501", ""), ("Revise note on typical floor plan", ""),
+    ("Typ. raise sill elevation", "every"), ("TYP. REVISE SILL ELEVATION", "every"),
+    ("Typ. verify elevation in field", "every"), ("TYP. PROVIDE SECTION", "every"),
+    ("Typ. update drawings", "every"), ("Widen jambs typ. Coordinate drawings", "every"),
+    ("Widen the jamb typ. Detail 5 similar", "every"), ("Widen - typ. detail 5 sim.", "every"),
+    ("Match head at typ. bay", "every"),
     ("See the typical sheet", ""), ("See typical sheets", ""), ("See typical plan", ""),
     ("See typical plans", ""), ("Match the typical wall section", ""), ("See the typical floor plan", ""),
     ("MATCH TYPICAL ENLARGED WALL SECTION", ""),
@@ -545,8 +554,8 @@ def test_a_drawing_reference_joins_the_note_for_one_jamb():
     ("Widen, typ. Detail 5 similar", "every"), ("WIDEN, TYP. DETAIL 5 SIM.", "every"),
     ("Widen (typ.) Detail 5 similar", "every"), ("Widen (typ. Detail 5 similar)", "every"),
     ("Fix sill; typ. Section 3 similar", "every"), ("Widen,typ. Detail 5 similar", "every"),
-    ("Match typ. detail 5/A-501", ""), ("See typical detail", ""), ("Widen, typical detail", ""),
-    ("Widen, typ detail 5", ""), ("Widen, not typ. Detail 5 similar", "one"),
+    ("See typical detail", ""), ("Widen, typical detail", "every"),
+    ("Widen, typ detail 5", "every"), ("Widen, not typ. Detail 5 similar", "one"),
     ("this sill only", "one"), ("this head only", "one"), ("this corner only", "one"),
     ("this column only", "one"), ("this mullion only", "one"), ("this panel only", "one"),
     ("this stair only", "one"), ("this fixture only", "one")])
@@ -556,6 +565,14 @@ def test_typ_after_a_comma_and_more_nouns_for_one_place(text, scope):
 
 def test_typ_before_a_new_sentence_still_conflicts_with_one_bay():
     gives([("Widen, typ. Detail 5 similar", "Widen, this bay only. Detail 5 similar")], 2, 1)
+
+
+def test_raise_every_sill_still_conflicts_with_one_bay():
+    gives([("Typ. raise sill elevation", "Raise sill elevation, this bay only")], 2, 1)
+
+
+def test_a_drawing_reference_stays_in_the_compare_text():
+    eq(C.strip_scope("Match typical detail, typ.").split(), ["Match", "typical", "detail,"], "only the last typ.")
 
 
 def test_one_corner_never_joins_typ():
@@ -568,7 +585,7 @@ def test_finding_3_patterns_stay_fast():
               "only this", "this", "not", "not at", "non", "each", "at each", "typ. of", "typ of 4", "third", "3rd",
               "level 3", "only on", "except", "every other", "unless", "north", "typ. level 1 and",
               "typical", "typ. wall", "typical wall a", "typ. sheet",
-              ", typ.", "(typ.", "; typ. wall")
+              "see", "see typ.", "as typ.", "ref.", "match the typical", "per typ. wall")
     fills = ("a ", "1,", "all ", "the ", "except ", "typ. level 1 ", "L1,", "level 3 ", "typ of ", "-")
     cases = [(start, fill) for start in starts for fill in (" ", ",")]
     cases += [(start, fill) for start in ("typ.", "level", "L1", "only") for fill in fills]

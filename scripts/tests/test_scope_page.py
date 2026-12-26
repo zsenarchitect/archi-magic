@@ -40,7 +40,11 @@ def test_no_app_word():
     "Signs when the markup has no scope word",
     "Look for these words first.",
     'In "match the typical detail" it is the name of a drawing',
-    "Each place that the typical drawing stands for.",
+    "at each location that the typical drawing stands for",
+    "Use the first row that fits.",
+    "Do not ask about the scope again.",
+    "through a property that the markup does not name",
+    "Words that only point to an object give no scope",
     "marked places only",
     "Which 4 places do you mean?",
     "also name the places",
@@ -49,7 +53,7 @@ def test_page_sentences(phrase):
     assert phrase in PAGE.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("example", ["match the typical detail", "align the two doors with each other"])
+@pytest.mark.parametrize("example", ["match the typical detail", "make this wider", "align the two doors with each other"])
 def test_examples_with_no_scope(example):
     assert '"%s"' % example in PAGE.read_text(encoding="utf-8")
     assert scope_of(example) == ("", "")
