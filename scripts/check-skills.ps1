@@ -276,19 +276,23 @@ $sharedOk = 0
 # Escaped: dot-source reads [ ] as a wildcard and can load the file of another folder.
 . ([Management.Automation.WildcardPattern]::Escape((Join-Path $Root 'scripts/lib/shared-files.ps1')))
 if (@($AmSharedFiles).Count -eq 0) { $problems.Add('scripts/lib/shared-files.ps1 lists no files') }
-$sharedParts = @(); $sharedOrphans = @()
-try { $sharedParts = @(Get-AmSharedPartFiles $Root); $sharedOrphans = @(Get-AmSharedOrphans $Root) }
-catch { $problems.Add($_.Exception.Message) }   # a bad list entry
-$sharedAll = @($AmSharedFiles) + $sharedParts
+$sharedParts = @(); $sharedOrphans = @(); $sharedAll = @()
+try {
+    $sharedParts = @(Get-AmSharedPartFiles $Root); $sharedOrphans = @(Get-AmSharedOrphans $Root)
+    $sharedAll = @($AmSharedFiles) + $sharedParts
+} catch { $problems.Add($_.Exception.Message) }   # a bad list entry: no copy is compared
+$bytesAsText = [Text.Encoding]::GetEncoding(28591)   # one character for each byte
 foreach ($f in $sharedAll) {
     $src = Join-Path $Root $f.Source; $dst = Join-Path $Root $f.Copy
     if ((Test-AmSharedLinkPath $Root $f.Source) -or (Test-AmSharedLinkPath $Root $f.Copy)) { $problems.Add("$($f.Copy) : a link or junction is in the path of the copy or of $($f.Source)"); continue }
     if ($f.Missing -or -not (Test-Path -LiteralPath $src -PathType Leaf)) { $problems.Add("$($f.Source) : shared-file source is missing"); continue }
     if (-not (Test-Path -LiteralPath $dst)) { $problems.Add("$($f.Copy) : shared-file copy is missing (run scripts/sync-shared-files.ps1)"); continue }
-    $a = [IO.File]::ReadAllText($src) -replace "`r`n", "`n"; $b = [IO.File]::ReadAllText($dst) -replace "`r`n", "`n"
-    if ($a -ne $b) { $problems.Add("$($f.Copy) : differs from $($f.Source) (run scripts/sync-shared-files.ps1)") } else { $sharedOk++ }
+    # Byte for byte after CR LF becomes LF, so a BOM or a change of case also differs.
+    $a = $bytesAsText.GetString([IO.File]::ReadAllBytes($src)) -replace "`r`n", "`n"
+    $b = $bytesAsText.GetString([IO.File]::ReadAllBytes($dst)) -replace "`r`n", "`n"
+    if (-not [string]::Equals($a, $b, [StringComparison]::Ordinal)) { $problems.Add("$($f.Copy) : differs from $($f.Source) (edit $($f.Source), then run scripts/sync-shared-files.ps1)") } else { $sharedOk++ }
 }
-foreach ($o in $sharedOrphans) { $problems.Add("$o : not on the shared parts list (run scripts/sync-shared-files.ps1)") }
+foreach ($o in $sharedOrphans) { $problems.Add("$o : not on the shared parts list (add it to `$AmSharedParts in scripts/lib/shared-files.ps1, or run scripts/sync-shared-files.ps1 to remove it)") }
 
 # Split plugins (A6) and mods: each plugins/<x>/ and mods/<x>/.claude-plugin/plugin.json "name" must
 # equal the name of the marketplace.json entry whose source is ./plugins/<x> or ./mods/<x>. Skills
@@ -416,11 +420,20 @@ foreach ($d in $dirs) {
 # tests, node_modules and .ps1 files (doctor.ps1 looks for an installed plugin on purpose).
 # Each pattern runs on the full text of a file, so a path that a script splits over lines is found.
 $linkRx = [regex]'\]\(([^)\s]+)\)'
+# Folders of a skill, as code names them after the name of another skill.
+$skillParts = '(scripts|recipes|references|assets|lib|data)'
 $pathRules = @(
-    @{ Rx = [regex]'plugins/(core|revit|rhino)/skills/am-[a-z0-9-]+'; CodeOnly = $false; Message = 'names a repository path' }
+    @{ Rx = [regex]'plugins[\\/]+(core|revit|rhino)[\\/]+skills[\\/]+am-[a-z0-9-]+'; CodeOnly = $false; Message = 'names a repository path' }
     @{ Rx = [regex]'\.\.[\\/]+am-[a-z0-9-]+'; CodeOnly = $false; Message = 'reads the folder of another skill' }
-    @{ Rx = [regex]'["'']am-[a-z0-9-]+["'']\s*(/|,\s*["''](scripts|recipes|references)["''])'; CodeOnly = $true; Message = 'reads the folder of another skill' }
+    # "am-x" / part, or os.path.join(root, "am-x", "part"). A folder of this name in the temporary folder is good.
+    @{ Rx = [regex]"[`"']am-[a-z0-9-]+[`"']\s*(/|,\s*[`"']$skillParts[`"'])"; CodeOnly = $true; Message = 'reads the folder of another skill' }
+    # One quoted string that holds am-x/part. A docstring and a comment have no quote before it on the line.
+    @{ Rx = [regex]"(?<![`"'])[`"'][^`"'\r\n]*?am-[a-z0-9-]+(/|\\{1,2})$skillParts\b"; CodeOnly = $true; Message = 'reads the folder of another skill' }
+    @{ Rx = [regex]'["'']\.\.["'']\s*,\s*["'']am-[a-z0-9-]+["'']'; CodeOnly = $true; Message = 'reads the folder of another skill' }
 )
+# A path into _shared/ that a page names between backquotes.
+$codeSpanRx = [regex]'`[^`\r\n]+`'
+$sharedPathRx = [regex]'(?<![A-Za-z0-9_-])_shared[\\/][^\s`"'']*'
 function Add-PathProblem([string]$where, [string]$text, [int]$index, [string]$message) {
     $problems.Add("$where line $($text.Substring(0, $index).Split([char]10).Count) : $message")
 }
@@ -442,11 +455,26 @@ foreach ($d in $dirs) {
             $target = $g.Value
             # A URL, a part of the same page, or a placeholder is not a file.
             if ($target -match '^[A-Za-z][A-Za-z0-9+.-]+:' -or $target.StartsWith('#') -or $target.Contains('<')) { continue }
-            $full = [IO.Path]::GetFullPath([IO.Path]::Combine($f.DirectoryName, $target.Split('#')[0]))
-            if (-not ($full -eq $skillFull -or $full.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase))) {
+            $path = [Uri]::UnescapeDataString($target.Split('#')[0])
+            $full = $null
+            # PowerShell 7 accepts these characters in a path, so the test is here and not only in .NET.
+            if ($path -notmatch '[|<>"*?]') { try { $full = [IO.Path]::GetFullPath([IO.Path]::Combine($f.DirectoryName, $path)) } catch { } }
+            if (-not $full) {
+                Add-PathProblem $where $c $g.Index "link target is not a path: $target"
+            } elseif (-not ($full -eq $skillFull -or $full.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase))) {
                 Add-PathProblem $where $c $g.Index "link leaves the skill folder: $target"
             } elseif (-not (Test-Path -LiteralPath $full)) {
                 Add-PathProblem $where $c $g.Index "link target is missing: $target"
+            }
+        }
+        $spans = @(if ($isPage) { $codeSpanRx.Matches($c) })
+        foreach ($span in $spans) {
+            foreach ($m in $sharedPathRx.Matches($span.Value)) {
+                $path = $m.Value.TrimEnd('.') -replace '\\', '/'
+                if ($path -match '[<>*?|]') { continue }   # a placeholder or a pattern
+                if (-not (Test-Path -LiteralPath (Join-Path $skillFull $path))) {
+                    Add-PathProblem $where $c ($span.Index + $m.Index) "names a file that is not in the skill: $($m.Value.TrimEnd('.'))"
+                }
             }
         }
         foreach ($rule in $pathRules) {

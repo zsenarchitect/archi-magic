@@ -16,7 +16,7 @@ $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
 . ([Management.Automation.WildcardPattern]::Escape((Join-Path $Root 'scripts/lib/shared-files.ps1')))   # $AmSharedFiles, $AmSharedParts
 if (@($AmSharedFiles).Count -eq 0) { Write-Host 'FAIL: scripts/lib/shared-files.ps1 lists no files'; exit 1 }
 $bad = 0
-# This checks every part entry, so a bad one stops here.
+# This checks every entry of both lists, so a bad one stops here.
 try { $parts = @(Get-AmSharedPartFiles $Root) } catch { Write-Host "FAIL: $($_.Exception.Message)"; exit 1 }
 
 # Cloud-synced folders often set ReadOnly or Hidden, which can stop a write or a removal. A link is
@@ -38,13 +38,17 @@ function Test-PythonCache($Item) {
 }
 # Remove the empty folders below $Dir. A folder that holds only a Python cache counts as empty.
 function Remove-EmptyFolder([string]$Dir, [string]$Rel) {
-    foreach ($d in @(Get-ChildItem -LiteralPath $Dir -Directory -Force)) {
+    if ($unlisted.ContainsKey($Rel)) { return }
+    try { $subs = @(Get-ChildItem -LiteralPath $Dir -Directory -Force -ErrorAction Stop) }
+    catch { Write-Failure $Rel $_; $unlisted[$Rel] = $true; return }
+    foreach ($d in $subs) {
         if (Test-AmSharedLink $d) { continue }
         $r = "$Rel/$($d.Name)"
         Remove-EmptyFolder $d.FullName $r
+        if ($unlisted.ContainsKey($r)) { continue }
         try {
             $left = @(Get-ChildItem -LiteralPath $d.FullName -Force)
-            if ($left.Count -eq 1 -and (Test-PythonCache $left[0])) {
+            if ($left.Count -eq 1 -and -not $unlisted.ContainsKey("$r/$($left[0].Name)") -and (Test-PythonCache $left[0])) {
                 foreach ($c in @(Get-ChildItem -LiteralPath $left[0].FullName -Force)) { Clear-Protection $c; [IO.File]::Delete($c.FullName) }
                 Clear-Protection $left[0]; [IO.Directory]::Delete($left[0].FullName)
                 $left = @()
@@ -56,7 +60,12 @@ function Remove-EmptyFolder([string]$Dir, [string]$Rel) {
 
 # Old copies first, so that a rename of only the case gives a copy with the new case. Only paths
 # below a <skill>/_shared/ folder. A link is removed, never its target.
-foreach ($o in @(Get-AmSharedOrphans $Root)) {
+# A folder that cannot be listed gets one line here and is left as it is.
+$unlisted = @{}
+$lost = New-Object 'System.Collections.Generic.List[object]'
+$orphans = @(Get-AmSharedOrphans $Root $lost)
+foreach ($l in $lost) { Write-Failure $l.Path $l.Failure; $unlisted[$l.Path] = $true }
+foreach ($o in $orphans) {
     try {
         $item = Get-Item -LiteralPath (Join-Path $Root $o) -Force
         Clear-Protection $item

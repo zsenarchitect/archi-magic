@@ -178,3 +178,15 @@ def test_independent_trial_verifier_requires_exact_complete_bridge_evidence(revi
     netted["receipt"]["rollback_events"][0]["deleted"] = ["64"]
     unexpected = verify([original, netted_trial, fresh])
     assert unexpected.returncode == 2 and "unexpected element identities" in unexpected.stderr
+
+
+def test_reader_from_another_folder_is_refused_with_the_own_scripts_folder(reviewed_fixture, monkeypatch, tmp_path):
+    from mep_route_trial_preflight import installed_reader
+
+    stale = NS(__file__=str(tmp_path / "read_mep.py"), ib=NS(__file__=str(tmp_path / "issue_board.py")))
+    monkeypatch.setitem(sys.modules, "read_mep", stale)
+    with pytest.raises(ValueError) as error:
+        installed_reader()
+    assert str(SCRIPTS) in str(error.value)
+    assert "Restart the Python engine" in str(error.value)
+    assert "issue-board scripts" not in str(error.value)
