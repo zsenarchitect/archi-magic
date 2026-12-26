@@ -11,12 +11,18 @@ inputs (all optional):
   program_key     "group" (match the group_by value, default) or "name" (match room name).
   program_units   units of the targets: "display" (default), "m2" or "ft2".
   tolerance_pct   +/- percent that still counts as "OK". Default 5.
+  program_basis   area basis of the targets: "net_room", "gross" or "other". The rooms are net,
+                  so only "net_room" gives OK/OVER/UNDER/MISSING. Else: "NO VERDICT".
+  phase_id        element id of one phase; the report reads only the rooms of this phase. Without
+                  it, placed rooms in two or more phases give total_status "ask_phase": no totals.
   include_area_plans  true (default): also total Area elements by area scheme and level.
+
+Rooms in a non-primary design option are left out and counted in "rooms_in_options".
 """
 
 # Change this when the script changes. The result returns it as `scriptVersion`, so a run of an
 # old or retyped copy shows a different value than the file.
-SCRIPT_VERSION = "2026-12-09"
+SCRIPT_VERSION = "2026-12-25"
 from pyrevit.api import DB
 
 try:
@@ -26,6 +32,7 @@ except NameError:
 inputs = inputs or {}
 
 FT2_TO_M2 = 0.09290304
+BASIS = "Net: placed rooms, measured inside their boundaries."
 
 
 def eid_int(element_id):
@@ -154,6 +161,24 @@ def occupancy_snapshot():
     return {"status": "ok", "snapshot_json": encoded, "room_count": len(rows)}
 
 
+def total_status(phases, phase_id):
+    """"ask_phase" when a sum would add rooms of two phases, or when no room has phase_id."""
+    if phase_id:
+        return "ok" if str(phase_id) in [p["id"] for p in phases] else "ask_phase"
+    return "ask_phase" if len([p for p in phases if p["placed"]]) > 1 else "ok"
+
+
+def verdict(target, actual, tolerance_pct, program_basis):
+    """Compare one target with the room area. actual is None when no room has the key."""
+    if program_basis != "net_room":
+        return "NO VERDICT"
+    if actual is None:
+        return "MISSING"
+    if target and abs((actual - target) / float(target) * 100.0) <= tolerance_pct:
+        return "OK"
+    return "OVER" if actual > target else "UNDER"
+
+
 def add(bucket, key, ft2, conv):
     b = bucket.setdefault(key, {"count": 0, "area_ft2": 0.0})
     b["count"] += 1
@@ -201,7 +226,31 @@ def main():
     group_by = inputs.get("group_by") or "Department"
     conv, unit_label, units_ok = display_units()
     opts = DB.SpatialElementBoundaryOptions()
-    rooms = room_elements()
+    phase_id = str(inputs.get("phase_id") or "")
+    rooms = []  # (room, status, phase id, phase name)
+    by_phase = {}
+    rooms_in_options = 0
+    for room in room_elements():
+        option = room.DesignOption
+        if option is not None and not option.IsPrimary:
+            rooms_in_options += 1
+            continue
+        status = room_status(room, opts)
+        id_p = room.get_Parameter(DB.BuiltInParameter.ROOM_PHASE_ID)
+        name_p = room.get_Parameter(DB.BuiltInParameter.ROOM_PHASE)
+        key = str(eid_int(id_p.AsElementId())) if id_p else "-1"
+        name = (name_p.AsValueString() if name_p else "") or ""
+        entry = by_phase.setdefault(key, {"id": key, "name": name, "placed": 0, "area_ft2": 0.0})
+        if status == "placed":
+            entry["placed"] += 1
+            entry["area_ft2"] += room.Area
+        rooms.append((room, status, key, name))
+    phases = [by_phase[k] for k in sorted(by_phase, key=int)]
+    for entry in phases:
+        entry["area_ft2"] = round(entry["area_ft2"], 2)
+    state_of_total = total_status(phases, phase_id)
+    if phase_id in by_phase:
+        rooms = [r for r in rooms if r[2] == phase_id]
     header = ["Element Id", "Number", "Name", "Level", group_by, "Phase", "Status",
               "Area (%s)" % unit_label, "Area (m2)", "Area (ft2)"]
     rows = []
@@ -209,8 +258,7 @@ def main():
     status_counts = {}
     group_missing = 0
     total_ft2 = 0.0
-    for room in rooms:
-        status = room_status(room, opts)
+    for room, status, _, phase in rooms:
         status_counts[status] = status_counts.get(status, 0) + 1
         name_p = room.get_Parameter(DB.BuiltInParameter.ROOM_NAME)
         name = name_p.AsString() if name_p else ""
@@ -220,10 +268,8 @@ def main():
             group_missing += 1
             grp = ""
         grp_key = grp or "(blank)"
-        phase_p = room.get_Parameter(DB.BuiltInParameter.ROOM_PHASE)
-        phase = phase_p.AsValueString() if phase_p else ""
         ft2 = room.Area if status == "placed" else 0.0
-        rows.append([eid_int(room.Id), room.Number or "", name or "", level, grp, phase or "",
+        rows.append([eid_int(room.Id), room.Number or "", name or "", level, grp, phase,
                      status, round(conv(ft2), 2), round(ft2 * FT2_TO_M2, 2), round(ft2, 2)])
         if status == "placed":
             total_ft2 += ft2
@@ -237,6 +283,10 @@ def main():
         notes.append("%d room(s) have no parameter named '%s'." % (group_missing, group_by))
     if not units_ok:
         notes.append("Project display units were not readable; display column is m2.")
+    if rooms_in_options:
+        notes.append("%d room(s) in a non-primary design option are not in the report." % rooms_in_options)
+    if state_of_total == "ask_phase":
+        notes.append("No totals and no program comparison. Run again with phase_id set to one id from phases.")
 
     area_plans = None
     if inputs.get("include_area_plans", True):
@@ -264,10 +314,11 @@ def main():
                          "the room total is a net (NIA-style) figure.")
 
     program = None
-    if inputs.get("program_csv"):
+    if inputs.get("program_csv") and state_of_total == "ok":
         key_mode = inputs.get("program_key") or "group"
         t_units = inputs.get("program_units") or "display"
         tol = float(inputs.get("tolerance_pct") or 5)
+        basis = inputs.get("program_basis")
         actual = {}
         for r in rows:
             if r[6] != "placed":
@@ -279,17 +330,15 @@ def main():
         seen = set()
         for key, target in parse_program(inputs.get("program_csv")):
             seen.add(key.lower())
-            got = to_units(actual.get(key.lower(), 0.0))
-            delta = got - target
-            pct = (delta / target * 100.0) if target else None
-            if key.lower() not in actual:
-                state = "MISSING"
-            elif pct is not None and abs(pct) <= tol:
-                state = "OK"
-            else:
-                state = "OVER" if delta > 0 else "UNDER"
+            found = actual.get(key.lower())
+            got = to_units(found or 0.0)
+            state = verdict(target, None if found is None else got, tol, basis)
+            delta, pct = None, None
+            if state != "NO VERDICT":  # a difference between two area bases is not a real number
+                delta = got - target
+                pct = (delta / target * 100.0) if target else None
             program.append({"key": key, "target": round(target, 2), "actual": round(got, 2),
-                            "delta": round(delta, 2),
+                            "delta": round(delta, 2) if delta is not None else None,
                             "delta_pct": round(pct, 1) if pct is not None else None,
                             "status": state})
         extra = sorted(k for k in actual.keys() if k not in seen)
@@ -297,15 +346,23 @@ def main():
             notes.append("Model %s values not in the program: %s"
                          % (key_mode, ", ".join(extra[:30])))
         notes.append("Program targets read as %s." % (unit_label if t_units == "display" else t_units))
+        if basis != "net_room":
+            notes.append("No verdict: program_basis is not net_room. Ask which area basis the targets use.")
+
+    total = {"area_display": round(conv(total_ft2), 2),
+             "area_m2": round(total_ft2 * FT2_TO_M2, 2), "area_ft2": round(total_ft2, 2)}
+    groups = [finish(by_level, conv), finish(by_group, conv), finish(by_level_group, conv)]
+    if state_of_total == "ask_phase":
+        total, groups = None, [None, None, None]
 
     return {
         "status": "ok", "document": doc.Title, "group_by": group_by,
+        "basis": BASIS, "phases": phases, "rooms_in_options": rooms_in_options,
+        "total_status": state_of_total,
         "units": {"display_label": unit_label, "display_readable": units_ok},
         "room_count": len(rows), "status_counts": status_counts,
-        "total": {"area_display": round(conv(total_ft2), 2),
-                  "area_m2": round(total_ft2 * FT2_TO_M2, 2), "area_ft2": round(total_ft2, 2)},
-        "by_level": finish(by_level, conv), "by_group": finish(by_group, conv),
-        "by_level_group": finish(by_level_group, conv),
+        "total": total,
+        "by_level": groups[0], "by_group": groups[1], "by_level_group": groups[2],
         "area_plans": area_plans, "program": program,
         "header": header, "rows": rows, "notes": notes,
     }
