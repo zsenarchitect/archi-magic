@@ -431,6 +431,11 @@ $pathRules = @(
     @{ Rx = [regex]"(?<![`"'])[`"'][^`"'\r\n]*?am-[a-z0-9-]+(/|\\{1,2})$skillParts\b"; CodeOnly = $true; Message = 'reads the folder of another skill' }
     @{ Rx = [regex]'["'']\.\.["'']\s*,\s*["'']am-[a-z0-9-]+["'']'; CodeOnly = $true; Message = 'reads the folder of another skill' }
 )
+# A fenced block, then a code span. A link in them is code, for example handlers[key](doc).
+$fenceRx = [regex]'(?m)^[ \t]*(?<f>`{3,}|~{3,})[^`\r\n]*\r?$(?s:.*?)(?:^[ \t]*\k<f>[`~]*[ \t]*\r?$|\z)'
+$inlineRx = [regex]'(?<!`)(?<q>`+)(?!`)[^\r\n]+?(?<!`)\k<q>(?!`)'
+# Spaces of the same length, so that each index and line number stays.
+$blank = [Text.RegularExpressions.MatchEvaluator] { param($m) $m.Value -replace '[^\r\n]', ' ' }
 # A path into _shared/ that a page names between backquotes.
 $codeSpanRx = [regex]'`[^`\r\n]+`'
 $sharedPathRx = [regex]'(?<![A-Za-z0-9_-])_shared[\\/][^\s`"'']*'
@@ -450,7 +455,8 @@ foreach ($d in $dirs) {
         $where = "$($d.Name) : $rel"
         $c = [IO.File]::ReadAllText($f.FullName)
         $isPage = $f.Extension -eq '.md'
-        $targets = @(if ($isPage) { $linkRx.Matches($c) | ForEach-Object { $_.Groups[1] } })
+        $prose = if ($isPage) { $inlineRx.Replace($fenceRx.Replace($c, $blank), $blank) }
+        $targets = @(if ($isPage) { $linkRx.Matches($prose) | ForEach-Object { $_.Groups[1] } })
         foreach ($g in $targets) {
             $target = $g.Value
             # A URL, a part of the same page, or a placeholder is not a file.
@@ -470,10 +476,11 @@ foreach ($d in $dirs) {
         $spans = @(if ($isPage) { $codeSpanRx.Matches($c) })
         foreach ($span in $spans) {
             foreach ($m in $sharedPathRx.Matches($span.Value)) {
-                $path = $m.Value.TrimEnd('.') -replace '\\', '/'
+                $named = $m.Value.Split('#')[0].TrimEnd('.', ',', ';', ':')
+                $path = $named -replace '\\', '/'
                 if ($path -match '[<>*?|]') { continue }   # a placeholder or a pattern
                 if (-not (Test-Path -LiteralPath (Join-Path $skillFull $path))) {
-                    Add-PathProblem $where $c ($span.Index + $m.Index) "names a file that is not in the skill: $($m.Value.TrimEnd('.'))"
+                    Add-PathProblem $where $c ($span.Index + $m.Index) "names a file that is not in the skill: $named"
                 }
             }
         }
@@ -482,6 +489,11 @@ foreach ($d in $dirs) {
             foreach ($m in $rule.Rx.Matches($c)) {
                 # The link rule above reads link targets.
                 if (@($targets | Where-Object { $m.Index -ge $_.Index -and $m.Index -lt ($_.Index + $_.Length) }).Count) { continue }
+                if ($rule.CodeOnly) {
+                    # The last name in the match is the folder. The own name and a name that is not a skill are good.
+                    $other = [regex]::Matches($m.Value, 'am-[a-z0-9-]+') | Select-Object -Last 1 -ExpandProperty Value
+                    if ($other -eq $d.Name -or -not $seenSkills.ContainsKey($other)) { continue }
+                }
                 Add-PathProblem $where $c $m.Index "$($rule.Message): $($m.Value)"
             }
         }

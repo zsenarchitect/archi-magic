@@ -106,10 +106,13 @@ $AmSharedFiles = @(
     @{ Source = 'scripts/lib/am-log.ps1'; Copy = 'plugins/revit/scripts/lib/am-log.ps1' },
     @{ Source = 'scripts/lib/am-plugins.ps1'; Copy = 'plugins/core/scripts/lib/am-plugins.ps1' },
     @{ Source = 'scripts/lib/am-standards-state.ps1'; Copy = 'plugins/core/scripts/lib/am-standards-state.ps1' },
+    @{ Source = 'scripts/lib/am-standards-state.ps1'; Copy = 'plugins/revit/scripts/lib/am-standards-state.ps1' },
     # am-doctor (core) reads the add-in trust helper at the plugin root the same way.
     @{ Source = 'scripts/lib/revit-addin-trust.ps1'; Copy = 'plugins/core/scripts/lib/revit-addin-trust.ps1' },
     @{ Source = 'scripts/lib/revit-bridge-diagnostic.ps1'; Copy = 'plugins/core/scripts/lib/revit-bridge-diagnostic.ps1' },
     @{ Source = 'scripts/record-standards-check.ps1'; Copy = 'plugins/core/scripts/record-standards-check.ps1' },
+    # am-issue-board and am-naming-standards (plugin revit) record a standards recheck from their own plugin.
+    @{ Source = 'scripts/record-standards-check.ps1'; Copy = 'plugins/revit/scripts/record-standards-check.ps1' },
     # Cross-plugin skill files (plan section A.5): the reader skill holds a checked copy.
     @{ Source = 'plugins/revit/skills/am-schedule-view/scripts/render-table.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/render-table.ps1' },
     @{ Source = 'scripts/lib/am-json.ps1'; Copy = 'plugins/core/skills/am-markup-intake/scripts/lib/am-json.ps1' },
@@ -217,7 +220,7 @@ function Assert-AmSharedFile([string]$Source, [string]$Copy) {
             throw "scripts/lib/shared-files.ps1 : bad entry in `$AmSharedFiles : '$p' must be a path from the repository root with / between names, and no '.' or '..'"
         }
     }
-    if ($Copy -match '/_shared/') { throw "scripts/lib/shared-files.ps1 : bad entry in `$AmSharedFiles : '$Copy' is below _shared/, which only `$AmSharedParts writes" }
+    if ($Copy -match '/_shared[. ]*(/|$)') { throw "scripts/lib/shared-files.ps1 : bad entry in `$AmSharedFiles : '$Copy' is below _shared/, which only `$AmSharedParts writes" }
 }
 
 # Throw unless the entry has the one permitted spelling and the skill folder exists. A different
@@ -263,9 +266,16 @@ function Get-AmSharedPartFiles([string]$Root) {
 
 # The _shared folders of the skills, repo-relative. A folder that is reached through a link is not
 # listed. -LiteralPath: [ ] in the path of the repo is part of the name, not a wildcard.
-function Get-AmSharedFolders([string]$Root) {
+function Get-AmSharedFolders([string]$Root, $Failed = $null) {
     foreach ($plugin in @(Get-ChildItem -LiteralPath (Join-Path $Root 'plugins') -Directory -Force)) {
-        foreach ($skill in @(Get-ChildItem -LiteralPath (Join-Path $plugin.FullName 'skills') -Directory -Force -ErrorAction SilentlyContinue)) {
+        $skills = Join-Path $plugin.FullName 'skills'
+        if (-not (Test-Path -LiteralPath $skills -PathType Container)) { continue }
+        try { $items = @(Get-ChildItem -LiteralPath $skills -Directory -Force -ErrorAction Stop) }
+        catch {
+            if ($null -eq $Failed) { throw }
+            $Failed.Add(@{ Path = "plugins/$($plugin.Name)/skills"; Failure = $_ }); continue
+        }
+        foreach ($skill in $items) {
             $rel = "plugins/$($plugin.Name)/skills/$($skill.Name)/_shared"
             if (-not (Test-Path -LiteralPath (Join-Path $Root $rel) -PathType Container)) { continue }
             if (-not (Test-AmSharedLinkPath $Root $rel)) { $rel }
@@ -283,7 +293,7 @@ function Get-AmSharedOrphans([string]$Root, $Failed = $null) {
         if ($f.Missing) { $missing += $f.Copy }   # keep the old copies of a missing part
         else { [void]$known.Add($f.Copy) }
     }
-    foreach ($rel in @(Get-AmSharedFolders $Root)) {
+    foreach ($rel in @(Get-AmSharedFolders $Root $Failed)) {
         foreach ($path in @(Get-AmSharedTree (Join-Path $Root $rel) $rel $Failed)) {
             if (-not (Test-AmSharedLinkPath $Root $path)) {
                 if ($known.Contains($path)) { continue }

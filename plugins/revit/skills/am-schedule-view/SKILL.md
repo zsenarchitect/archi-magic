@@ -110,8 +110,8 @@ Use Python 3.8 or later. Use the same snapshot file for both routes.
 ### Edit in the browser
 
 ```sh
-python3 "<skill dir>/scripts/schedule_roundtrip.py" grid --schedule snapshot.json --out grid.html
-python3 "<skill dir>/scripts/schedule_roundtrip.py" preview-grid --original snapshot.json --edited schedule-grid-edits.json --out preview.json
+python "<skill dir>/scripts/schedule_roundtrip.py" grid --schedule snapshot.json --out grid.html
+python "<skill dir>/scripts/schedule_roundtrip.py" preview-grid --original snapshot.json --edited schedule-grid-edits.json --out preview.json
 ```
 
 Open `grid.html` in a browser. Edit the cells and click **Download edits**. Then run the second command. Keep the original snapshot file unchanged so its digest still matches the downloaded edits. The grid runs locally and keeps edits while you filter or move between pages.
@@ -119,8 +119,8 @@ Open `grid.html` in a browser. Edit the cells and click **Download edits**. Then
 ### Edit in Excel
 
 ```sh
-python3 "<skill dir>/scripts/schedule_roundtrip.py" export --schedule snapshot.json --out schedule.csv
-python3 "<skill dir>/scripts/schedule_roundtrip.py" preview --original snapshot.json --edited edited.csv --out preview.json
+python "<skill dir>/scripts/schedule_roundtrip.py" export --schedule snapshot.json --out schedule.csv
+python "<skill dir>/scripts/schedule_roundtrip.py" preview --original snapshot.json --edited edited.csv --out preview.json
 ```
 
 Use Excel's text import with UTF-8 and a comma delimiter. Set every column to **Text** before loading. This preserves long IDs and literal values. Keep the original column order. Save the edited sheet as CSV UTF-8. Keep parameter values at 2,000 characters or fewer. Both routes normalize line endings and disregard leading and trailing whitespace during comparison. Existing unmarked Excel snapshots still produce the legacy report.
@@ -128,7 +128,7 @@ Use Excel's text import with UTF-8 and a comma delimiter. Set every column to **
 ### Review the edits
 
 ```sh
-pwsh -NoProfile -File "<skill dir>/scripts/render-table.ps1" -Json preview.json -Out preview.html
+powershell -NoProfile -ExecutionPolicy Bypass -File "<skill dir>/scripts/render-table.ps1" -Json preview.json -Out preview.html
 ```
 
 Then run `scripts/ownership.py` in am-safe-change with `inputs --preview preview.json --out own-inputs.json`.

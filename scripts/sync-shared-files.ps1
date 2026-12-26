@@ -73,7 +73,8 @@ foreach ($o in $orphans) {
         Write-Host "removed   $o"
     } catch { Write-Failure $o $_ }
 }
-foreach ($rel in @(Get-AmSharedFolders $Root)) { Remove-EmptyFolder (Join-Path $Root $rel) $rel }
+# A skills folder that cannot be listed is in $lost already, so this list is not reported again.
+foreach ($rel in @(Get-AmSharedFolders $Root (New-Object 'System.Collections.Generic.List[object]'))) { Remove-EmptyFolder (Join-Path $Root $rel) $rel }
 
 foreach ($f in @($AmSharedFiles) + $parts) {
     try {

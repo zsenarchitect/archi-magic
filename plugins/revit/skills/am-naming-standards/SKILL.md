@@ -212,7 +212,7 @@ Then record the recheck. Run this after any standards
 recheck of the model, so the soft weekly reminder sees it:
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\record-standards-check.ps1 -Project "<central model name>"
+powershell -NoProfile -ExecutionPolicy Bypass -File "<skill dir>\..\..\scripts\record-standards-check.ps1" -Project "<central model name>"
 ```
 
 `Project` is the central model name (`Document.Title`

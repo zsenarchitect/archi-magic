@@ -421,7 +421,8 @@ try {
     $good = 'shared/apps/demo/card.md'; $to = "$skill/references/two.md"
     foreach ($e in @(
             @("./$good", $to), @('shared\apps\demo\card.md', $to), @('../card.md', $to), @('C:/card.md', $to), @('/card.md', $to),
-            @($good, "$skill/references/../two.md"), @($good, "$skill/_shared/two.md"), @($good, '//server/share/two.md'))) {
+            @($good, "$skill/references/../two.md"), @($good, "$skill/_shared/two.md"), @($good, '//server/share/two.md'),
+            @($good, "$skill/_shared./apps/demo/card.md"), @($good, "$skill/_shared"))) {
         Set-Small $lib ($libText + "`r`n`$AmSharedFiles += @{ Source = '$($e[0])'; Copy = '$($e[1])' }`r`n")
         $before = Get-FileText $t
         Expect "break: bad file entry '$($e[0])' to '$($e[1])' -> sync exits 1" (Invoke-Sync $t) $true 'bad entry in \$AmSharedFiles'
@@ -451,6 +452,20 @@ try {
     Expect 'break: folder that cannot be listed -> exit 1' $r $true '(?m)^FAILED [^\r\n]*_shared/denied : \S'
     Expect-Part 'denied folder: one FAILED line only' ([regex]::Matches($r.Out, '(?m)^FAILED ').Count -eq 1)
     Expect-Part 'denied folder: the old file is gone, the copy is written, the folder stays' ((-not [IO.File]::Exists((Join-Path $t "$skill/_shared/old.md"))) -and [IO.File]::ReadAllText((Join-Path $t "$skill/references/one.md")) -ceq 'card' -and [IO.File]::Exists((Join-Path $denied 'x.md')))
+
+    # A skills folder that cannot be listed: one line, and the other work is done.
+    $t = New-SmallTree (Join-Path $Base 'r9')
+    Invoke-Sync $t | Out-Null
+    $denied = Join-Path $t 'plugins/revit/skills'
+    Set-Small (Join-Path $denied 'am-x/_shared/old.md') 'old'
+    Set-Small (Join-Path $t "$skill/references/one.md") 'drift'
+    try {
+        & icacls.exe $denied /deny "*${sid}:(RD)" | Out-Null
+        $r = Invoke-Sync $t
+    } finally { & icacls.exe $denied /remove:d "*$sid" | Out-Null }
+    Expect 'break: skills folder that cannot be listed -> exit 1' $r $true '(?m)^FAILED plugins/revit/skills : \S'
+    Expect-Part 'denied skills folder: one FAILED line only' ([regex]::Matches($r.Out, '(?m)^FAILED ').Count -eq 1)
+    Expect-Part 'denied skills folder: the other copy is written' ([IO.File]::ReadAllText((Join-Path $t "$skill/references/one.md")) -ceq 'card')
 
     # 3. Break: a skill names another with the old namespace.
     $t = New-Tree 'm3'
@@ -717,6 +732,8 @@ try {
         'a = os.path.join(root, "am-doctor", "assets")', 'b = os.path.join(root, "am-doctor", "lib")',
         'c = os.path.join(root, "am-doctor", "data")', 'd = root + "am-doctor/scripts/x.py"',
         'e = "../x/am-doctor\\scripts\\x.py"', 'f = os.path.join(here, "..", "am-doctor")') -join "`n")
+    Set-Text (Join-Path $sd 'x-after.md') "``````text`n[x](y)`n```````n``a[0](b)`` then [x](references/none.md)`n"
+    Set-Text (Join-Path $sd 'scripts\lib\z.py') "a = `"am-research: run am-doctor/scripts/x.py`"`n"
     Set-Text (Join-Path $sd 'scripts\rhino\x_rhino.py') "doc = __rhino_doc__`nprint(1)`n"
     $r = Invoke-Check 'check-skills.ps1' $t @('-Root', $t)
     Expect 'break: link to another skill folder -> red' $r $true 'x-link\.md line 1 : link leaves the skill folder'
@@ -725,6 +742,9 @@ try {
     Expect 'break: Path() into another skill -> red' $r $true 'scripts/lib/x\.py line 1 : reads the folder of another skill'
     Expect 'break: os.path.join into another skill -> red' $r $true 'scripts/lib/x\.py line 2 : reads the folder of another skill'
     Expect 'break: sibling folder in the text -> red' $r $true 'x-sibling\.md line 1 : reads the folder of another skill'
+    Expect 'break: link after a fenced block and a code span -> red, same line number' $r $true 'x-after\.md line 4 : link target is missing: references/none\.md'
+    Expect-Part 'code: the link text in a fence or a span is not a link' ($r.Out -notmatch 'x-after\.md line 2|x-after\.md line 4 : link target is missing: b\b')
+    Expect 'break: own name first, then another skill in one string -> red' $r $true 'scripts/lib/z\.py line 1 : reads the folder of another skill'
     Expect 'break: repository path with backslashes -> red' $r $true 'x-back\.md line 1 : names a repository path'
     Expect 'break: _shared path in code text that is not in the skill -> red' $r $true 'x-part\.md line 2 : names a file that is not in the skill: _shared/apps/none/card\.md'
     Expect 'break: link target that is not a path -> one problem line' $r $true 'x-bad\.md line 1 : link target is not a path'
@@ -742,6 +762,11 @@ try {
     Set-Text (Join-Path $sd 'scripts\lib\x.py') "`"`"`"See am-doctor/scripts/time_log.py for the reason.`"`"`"`na = os.path.join(tempdir, `"am-doctor`")`n"
     Set-Text (Join-Path $sd 'x y.md') "text`n"
     Set-Text (Join-Path $sd 'x-space.md') "[x](x%20y.md)`n"
+    # The own name and a name that is not a skill are not the folder of another skill.
+    Set-Text (Join-Path $sd 'scripts\lib\own.py') (@('a = Path(tempfile.gettempdir()) / "am-research" / "out.html"',
+        'b = Path(tempfile.gettempdir()) / "am-research-cache" / name', 'p = argparse.ArgumentParser(prog="am-research/scripts/x.py")') -join "`n")
+    Set-Text (Join-Path $sd 'x-code.md') (@('Call ``handlers[key](doc)`` with ``[A-Z](-\d+)``.', '``````text', '[x](y)', '``````', '~~~', '[x](z)', '~~~') -join "`n")
+    Set-Text (Join-Path $t 'plugins\revit\skills\am-safe-change\x-anchor.md') "See ``_shared/thinking/scope.md#one-place`` and ``_shared/apps/revit/card.md, then stop``.`n"
     Set-Text (Join-Path $t 'plugins\revit\skills\am-safe-change\x-part.md') "Read ``_shared/apps/revit/card.md``. Then ``<skill dir>\_shared\apps\revit\card.md``.`n"
     Set-Text (Join-Path $sd 'tests\x.md') "[x](../am-research/SKILL.md) plugins/core/skills/am-doctor`n"
     Expect 'legitimate: paths inside the skill folder -> green' (Invoke-Check 'check-skills.ps1' $t @('-Root', $t)) $false 'PASS'
