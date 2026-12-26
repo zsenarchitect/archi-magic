@@ -91,7 +91,7 @@ Run these commands in your private work folder. Write the files there.
 python "<skill dir>/scripts/shared_text_cli.py" wording-preview notes.json rules.json > wording.preview.json
 ```
 
-Then run `scripts/render-table.ps1` in am-schedule-view with `-Json wording.preview.json -Out wording.preview.html`.
+Then run `scripts/render-table.ps1` in am-schedule-view: `powershell -NoProfile -ExecutionPolicy Bypass -File "<am-schedule-view skill folder>\scripts\render-table.ps1" -Json wording.preview.json -Out wording.preview.html`.
 
 Open the HTML preview. Check the before and after text. The preview preserves accepted wording and lists unlisted words for review. Only explicit corrections become proposals. Use an empty dictionary to run only explicit corrections. The preview contains no write steps. Use am-safe-change for any later model edit.
 

@@ -1,8 +1,8 @@
 # Brief for a Revit worker subagent (issue #470)
 
-A worker subagent does not get the session rules. The main session copies these lines into every brief for Revit work.
+A worker subagent does not get the session rules. The main session copies these lines into every brief for Revit work. Before it sends the brief, it replaces `<full path of am-revit-api-docs/SKILL.md>` with the real path.
 
-1. Read `SKILL.md` of am-revit-api-docs, section "Most frequent script failures", before the first script (the main session gives its path). Read it with the Read tool. Do not search the folder.
+1. Read `<full path of am-revit-api-docs/SKILL.md>`, section "Most frequent script failures", before the first script. Read it with the Read tool. Do not search the folder.
 2. Pass `revit=<pid>` on every pyRevit call. The main session gives the pid. If the pid is missing, ask the main session. Do not try other pids.
 3. Run a dry run only. Do a real run only when this brief says the user approved it.
 4. Never answer or replace Keep/Discard in Revit. Only the user decides.
