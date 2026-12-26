@@ -23,11 +23,11 @@ jobs:
         run: |
           npm test --prefix skills/am-model-viewer
           npm run mutate --prefix skills/am-model-viewer
-      - name: Python skill tests (offline, every skills/*/tests with test_*.py)
+      - name: Python skill tests (offline, every skills/*/tests, plugins/*/skills/*/tests and mods/*/tests with test_*.py)
         run: |
           python3 -m pip install --quiet pytest pypdf ezdxf==1.4.5 -r skills/am-markup-intake/requirements-documents.txt -r skills/am-model-viewer/requirements-workspace.txt
           n=0
-          for d in skills/*/tests; do
+          for d in skills/*/tests plugins/*/skills/*/tests mods/*/tests; do
             ls "$d"/test_*.py >/dev/null 2>&1 || continue
             n=$((n+1))
             echo "== $d"
@@ -118,6 +118,10 @@ jobs:
       - name: Repo checks mutation table (every break red, simulated split green)
         run: |
           .\scripts\tests\test-checks.ps1
+          exit $LASTEXITCODE
+      - name: Python test runner also runs mods/*/tests (temp copies)
+        run: |
+          .\scripts\tests\test-run-python-tests.ps1
           exit $LASTEXITCODE
       - name: am-welcome list-skills (fixture installed_plugins.json)
         run: |
